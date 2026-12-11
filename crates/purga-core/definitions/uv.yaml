@@ -1,0 +1,27 @@
+schema: 1
+id: uv
+kind: toolchain
+name: uv
+tags: [python, cache, dev]
+detect:
+  any:
+    - program: uv
+    - path: { env: UV_CACHE_DIR, default: "{cache}/uv" }
+
+targets:
+  - id: cache
+    label: uv cache
+    description: >-
+      Wheels, source distributions and Git checkouts uv downloaded. The next
+      install that needs one downloads it again. With `link-mode = "symlink"`,
+      environments and tools point into the cache: run `uv sync --reinstall`
+      and `uv tool upgrade --reinstall --all` after a clean.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: uv
+      - process: uvx
+    select:
+      path: { env: UV_CACHE_DIR, default: "{cache}/uv" }
+    clean:
+      run_tool: [uv, cache, clean]

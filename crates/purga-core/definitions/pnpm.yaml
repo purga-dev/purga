@@ -1,0 +1,35 @@
+schema: 1
+id: pnpm
+kind: toolchain
+name: pnpm
+tags: [javascript, cache, dev]
+detect:
+  any:
+    - program: pnpm
+    - path: "{cache}/pnpm"
+
+targets:
+  - id: cache
+    label: Metadata cache
+    description: >-
+      Package metadata pnpm downloaded. The next install fetches it again.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: pnpm
+    select:
+      path: "{cache}/pnpm"
+    clean: delete
+
+  - id: store
+    label: Unreferenced store packages
+    description: >-
+      Packages in the content-addressable store that no project references.
+      `pnpm store prune` removes only those.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: pnpm
+    select: none
+    clean:
+      run_tool: [pnpm, store, prune]

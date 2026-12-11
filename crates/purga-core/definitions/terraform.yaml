@@ -1,0 +1,24 @@
+schema: 1
+id: terraform
+kind: toolchain
+name: Terraform
+tags: [terraform, cache, dev]
+detect:
+  any:
+    - program: terraform
+    - path: "{home}/.terraform.d/plugin-cache"
+
+targets:
+  - id: plugin-cache
+    label: Provider plugin cache
+    description: >-
+      Provider binaries shared between working directories. Each working
+      directory links to them, so every project needs `terraform init` again
+      before its next `plan`.
+    risk: risky
+    os: [linux]
+    owners:
+      - process: terraform
+    select:
+      path: "{home}/.terraform.d/plugin-cache"
+    clean: delete

@@ -1,0 +1,52 @@
+schema: 1
+id: cargo
+kind: toolchain
+name: Cargo
+tags: [rust, cache, dev]
+detect:
+  any:
+    - program: cargo
+
+targets:
+  - id: registry-cache
+    label: Downloaded crates
+    description: >-
+      The `.crate` archives Cargo downloaded. The next build that needs one
+      downloads it again.
+    risk: safe
+
+    # Without `CARGO_HOME`, Cargo's home is `.cargo` in the home directory on
+    #  all three, and the layout under it is the same.
+    #  https://github.com/rust-lang/cargo/blob/08aa485f6fb55e8265856645334269e1262f111f/crates/home/src/env.rs#L67-L79
+    os: [linux, macos, windows]
+    owners:
+      - process: cargo
+    select:
+      path: { env: CARGO_HOME, default: "{home}/.cargo", join: registry/cache }
+    clean: delete
+
+  - id: registry-src
+    label: Extracted crate sources
+    description: >-
+      Sources Cargo unpacked from downloaded crates. It unpacks them again
+      from the archives or downloads them.
+    risk: safe
+    os: [linux, macos, windows]
+    owners:
+      - process: cargo
+    select:
+      path: { env: CARGO_HOME, default: "{home}/.cargo", join: registry/src }
+    clean: delete
+
+  - id: git-checkouts
+    label: Git dependency checkouts
+    description: >-
+      Working copies of Git dependencies. Cargo checks them out again from its
+      Git database.
+    risk: safe
+    os: [linux, macos, windows]
+    owners:
+      - process: cargo
+    select:
+      path: { env: CARGO_HOME, default: "{home}/.cargo", join: git/checkouts }
+    clean: delete

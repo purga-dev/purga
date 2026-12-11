@@ -1,0 +1,22 @@
+schema: 1
+id: playwright-go
+kind: toolchain
+name: Playwright for Go
+tags: [testing, go, cache, dev]
+detect:
+  any:
+    - path: "{cache}/ms-playwright-go"
+
+targets:
+  - id: cache
+    label: Driver
+    description: >-
+      The driver Playwright for Go downloaded. Tests fail until its
+      `playwright install` command installs it again.
+    risk: risky
+    os: [linux]
+    owners:
+      - command: ms-playwright-go
+    select:
+      path: "{cache}/ms-playwright-go"
+    clean: delete

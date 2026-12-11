@@ -1,0 +1,39 @@
+schema: 1
+id: projects
+kind: system
+name: Project build artifacts
+tags: [dev, projects]
+detect: always
+targets:
+  - id: artifacts
+    label: Dependency and build directories
+    description: >-
+      Virtual environments, `node_modules`, tool caches and Cargo `target`
+      directories inside projects. The project's own tools recreate them on
+      the next install or build, except Criterion's saved benchmark baselines
+      in `target/criterion`, which measured older code.
+    risk: risky
+    os: [linux, macos, windows]
+    age_days: 7
+    select:
+      projects:
+        roots: ["{home}"]
+        depth: 8
+        names:
+          - .venv
+          - __pycache__
+          - .pytest_cache
+          - .mypy_cache
+          - .ruff_cache
+          - .tox
+          - .nox
+          - .next
+          - .nuxt
+
+        guarded:
+          - name: target
+            marker: Cargo.toml
+
+          - name: node_modules
+            marker: package.json
+    clean: delete

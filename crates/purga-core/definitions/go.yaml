@@ -1,0 +1,39 @@
+schema: 1
+id: go
+kind: toolchain
+name: Go
+tags: [go, cache, dev]
+detect:
+  any:
+    - program: go
+
+targets:
+  - id: build-cache
+    label: Build cache
+    description: >-
+      Compiled packages `go build` reuses. The next build compiles again.
+    risk: safe
+
+    # Go keeps it in its user cache directory, which is `{cache}` on all three.
+    #  https://github.com/golang/go/blob/f2cd93aa0505465c1d30201c806b6d4d3481c5fa/src/cmd/go/internal/cache/default.go#L82-L87
+    #  https://github.com/golang/go/blob/f2cd93aa0505465c1d30201c806b6d4d3481c5fa/src/os/file.go#L498-L545
+    os: [linux, macos, windows]
+    select:
+      path: "{cache}/go-build"
+    clean:
+      run_tool: [go, clean, "-cache"]
+
+  - id: module-download-cache
+    label: Module download cache
+    description: >-
+      Zip files and checksums of downloaded modules, under the module cache.
+      The extracted modules stay; the next build downloads every zip again,
+      and fails offline until it can.
+    risk: safe
+
+    # The default `GOPATH` is `go` in the home directory on all three.
+    #  https://github.com/golang/go/blob/f2cd93aa0505465c1d30201c806b6d4d3481c5fa/src/go/build/build.go#L292-L308
+    os: [linux, macos, windows]
+    select:
+      path: { tool: [go, env, GOMODCACHE], default: "{home}/go/pkg/mod", join: cache }
+    clean: delete

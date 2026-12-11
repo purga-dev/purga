@@ -1,0 +1,22 @@
+schema: 1
+id: cypress
+kind: toolchain
+name: Cypress
+tags: [testing, cache, dev]
+detect:
+  any:
+    - path: { env: CYPRESS_CACHE_FOLDER, default: "{cache}/Cypress" }
+
+targets:
+  - id: cache
+    label: Cypress binaries
+    description: >-
+      Cypress application binaries. Cypress refuses to run until
+      `cypress install` downloads one again.
+    risk: risky
+    os: [linux]
+    owners:
+      - process: Cypress
+    select:
+      path: { env: CYPRESS_CACHE_FOLDER, default: "{cache}/Cypress" }
+    clean: delete

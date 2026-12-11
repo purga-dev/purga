@@ -1,0 +1,22 @@
+schema: 1
+id: zig
+kind: toolchain
+name: Zig
+tags: [zig, cache, dev]
+detect:
+  any:
+    - program: zig
+    - path: "{cache}/zig"
+
+targets:
+  - id: cache
+    label: Zig cache
+    description: >-
+      The global Zig build cache. The next build compiles again.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: zig
+    select:
+      path: "{cache}/zig"
+    clean: delete

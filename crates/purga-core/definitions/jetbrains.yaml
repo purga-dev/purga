@@ -1,0 +1,23 @@
+schema: 1
+id: jetbrains
+kind: application
+name: JetBrains IDEs
+tags: [ide, cache, dev]
+detect:
+  any:
+    - path: "{cache}/JetBrains"
+
+targets:
+  - id: cache
+    label: IDE caches and indexes
+    description: >-
+      Indexes and caches of every JetBrains IDE, and Local History, the IDE's
+      record of earlier file versions, which can't come back. The next start
+      rebuilds the indexes, which takes minutes on a large project.
+    risk: unsafe
+    os: [linux]
+    owners:
+      - command: JetBrains
+    select:
+      path: "{cache}/JetBrains"
+    clean: delete

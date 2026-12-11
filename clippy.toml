@@ -1,0 +1,10 @@
+# A copy of a shared lint config, kept in sync by hand; `Cargo.toml` selects the lints.
+
+# No single-letter name is allowed; an empty list replaces clippy's own default allowlist.
+allowed-idents-below-min-chars = []
+
+# A ceiling for readable call sites; clippy's own default is 7.
+too-many-arguments-threshold = 4
+
+# The lint is silent until this is set.
+excessive-nesting-threshold = 4

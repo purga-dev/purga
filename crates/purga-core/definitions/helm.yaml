@@ -1,0 +1,23 @@
+schema: 1
+id: helm
+kind: toolchain
+name: Helm
+tags: [kubernetes, cache, dev]
+detect:
+  any:
+    - program: helm
+    - path: "{cache}/helm"
+
+targets:
+  - id: cache
+    label: Helm cache
+    description: >-
+      Charts and repository indexes Helm downloaded. The next `helm repo
+      update` or install fetches them again.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: helm
+    select:
+      path: "{cache}/helm"
+    clean: delete

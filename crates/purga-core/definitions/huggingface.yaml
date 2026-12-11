@@ -1,0 +1,21 @@
+schema: 1
+id: huggingface
+kind: toolchain
+name: Hugging Face
+tags: [ml, cache, dev]
+detect:
+  any:
+    - path: { env: HF_HOME, default: "{cache}/huggingface", join: hub }
+
+targets:
+  - id: cache
+    label: Downloaded models and datasets
+    description: >-
+      Models and datasets the Hugging Face libraries downloaded. The access
+      token beside them stays. The next load downloads a model again, several
+      gigabytes for a large one.
+    risk: risky
+    os: [linux]
+    select:
+      path: { env: HF_HOME, default: "{cache}/huggingface", join: hub }
+    clean: delete

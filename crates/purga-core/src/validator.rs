@@ -1,0 +1,350 @@
+//! The command/path validator: `purga`'s hard safety floor.
+//!
+//! Every destructive operation is checked here immediately before execution,
+//! regardless of what a selection file or a definition claims.
+//! The policy is default-deny: a path is deletable only under an explicit
+//! allow anchor, and a command is runnable only if a built-in definition
+//! runs it in the same role.
+//!
+//! Path checks are lexical, apart from denying where a linked denied folder
+//! leads, so `~/.config` linked into a dotfiles folder keeps it safe. The
+//! apply layer must re-check the canonicalized (symlink-resolved) path
+//! against the same policy before touching the filesystem: a symlink inside
+//! an allowed directory can point at a denied one, and only canonicalization
+//! catches that.
+
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use crate::definitions::{self, ITEM_PLACEHOLDER, Target};
+use crate::host::Host;
+use crate::model::Action;
+use crate::places::Places;
+
+/// Why a path or command was rejected. Carries enough context to log and to
+/// show the user, without ever needing to re-derive it.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ValidationError {
+    #[error("path is empty")]
+    EmptyPath,
+    #[error("path is not absolute: {0}")]
+    NotAbsolute(String),
+    #[error("path contains a NUL byte")]
+    NulByte,
+    #[error("path contains a parent-directory (`..`) component: {0}")]
+    ParentTraversal(String),
+    #[error("path `{path}` is denied by policy prefix `{matched_prefix}`")]
+    DeniedPath {
+        path: String,
+        matched_prefix: String,
+    },
+    #[error("path `{0}` is a policy anchor itself and can never be removed")]
+    AnchorItself(String),
+
+    #[error("command is empty")]
+    EmptyCommand,
+    #[error("program `{0}` must be a bare name, not a path")]
+    ProgramWithPath(String),
+    #[error("argument `{0}` contains a forbidden character")]
+    ForbiddenCharacter(String),
+    #[error("argument `{0}` contains a parent-directory (`..`) path component")]
+    ArgumentTraversal(String),
+    #[error("command `{0}` is not one the built-in definitions run")]
+    CommandNotAllowed(String),
+}
+
+/// Credentials, keys and configuration under home: never cleanup targets,
+/// whatever a definition file claims.
+const DENIED_IN_HOME: [&str; 27] = [
+    ".ssh",
+    ".gnupg",
+    ".config",
+    ".aws",
+    ".kube",
+    ".docker",
+    ".cargo/credentials",
+    ".cargo/credentials.toml",
+    ".npmrc",
+    ".pypirc",
+    ".terraform.d/credentials.tfrc.json",
+    ".vault-token",
+    ".cache/huggingface/token",
+    ".password-store",
+    ".pki",
+    ".local/share/keyrings",
+    ".local/share/kwalletd",
+    ".netrc",
+    ".git-credentials",
+    ".mozilla",
+    "Library/Keychains",
+    "Library/Preferences",
+    "Library/Application Support/Firefox",
+    "AppData/Roaming/Microsoft/Credentials",
+    "AppData/Local/Microsoft/Credentials",
+    "AppData/Roaming/Microsoft/Protect",
+    "AppData/Roaming/Mozilla",
+];
+
+/// The only folders `sudo` deletes in, compiled in so no definition layer
+/// can widen them.
+const ELEVATED_ALLOWED: [&str; 1] = ["/var/lib/systemd/coredump"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Allow,
+    Deny,
+}
+
+#[derive(Debug, Clone)]
+struct PathRule {
+    prefix: PathBuf,
+    verdict: Verdict,
+}
+
+/// Longest-prefix-wins path policy: a more specific rule overrides a less
+/// specific one.
+#[derive(Debug, Clone)]
+pub struct PathPolicy {
+    rules: Vec<PathRule>,
+}
+
+impl PathPolicy {
+    /// The built-in policy. `home` is injected (never read from the
+    /// environment here) so tests are deterministic and the policy is
+    /// inspectable for any hypothetical home location.
+    pub fn with_defaults(home: &Path, places: &Places) -> Self {
+        assert!(home.is_absolute(), "home anchor must be an absolute path");
+
+        let mut policy = Self { rules: Vec::new() };
+        policy.allow(home);
+
+        for denied in DENIED_IN_HOME {
+            let path = home.join(denied);
+            if let Ok(target) = fs::canonicalize(&path) {
+                policy.deny(&target);
+            }
+
+            policy.deny(&path);
+        }
+
+        if let Some(xdg_config) = &places.xdg_config {
+            policy.deny(xdg_config);
+        }
+
+        policy.deny(&places.config);
+        policy.deny(&places.state);
+        policy
+    }
+
+    /// `ELEVATED_ALLOWED` on a unix system, nothing elsewhere.
+    pub fn elevated() -> Self {
+        let mut policy = Self { rules: Vec::new() };
+        if cfg!(unix) {
+            for allowed in ELEVATED_ALLOWED {
+                policy.allow(Path::new(allowed));
+            }
+        }
+
+        policy
+    }
+
+    fn allow(&mut self, prefix: &Path) {
+        self.rules.push(PathRule {
+            prefix: prefix.to_path_buf(),
+            verdict: Verdict::Allow,
+        });
+    }
+
+    fn deny(&mut self, prefix: &Path) {
+        self.rules.push(PathRule {
+            prefix: prefix.to_path_buf(),
+            verdict: Verdict::Deny,
+        });
+    }
+
+    /// Lexically validate `path` for destructive use.
+    pub fn check(&self, path: &Path) -> Result<(), ValidationError> {
+        let display = path.display().to_string();
+        if path.as_os_str().is_empty() {
+            return Err(ValidationError::EmptyPath);
+        }
+        if path.as_os_str().as_encoded_bytes().contains(&0) {
+            return Err(ValidationError::NulByte);
+        }
+        if !path.is_absolute() {
+            return Err(ValidationError::NotAbsolute(display));
+        }
+
+        // `..` is rejected outright instead of being normalized away:
+        //  lexical normalization of `a/b/../c` is wrong in the presence of
+        //  symlinks (`a/b` may point elsewhere), so `purga` refuses the input
+        //  and lets the caller resolve the real path first.
+        if path
+            .components()
+            .any(|component| component == Component::ParentDir)
+        {
+            return Err(ValidationError::ParentTraversal(display));
+        }
+
+        let best_match = self
+            .rules
+            .iter()
+            .filter(|rule| path.starts_with(&rule.prefix))
+            .max_by_key(|rule| rule.prefix.components().count());
+
+        let Some(rule) = best_match else {
+            return Err(ValidationError::DeniedPath {
+                path: display,
+                matched_prefix: String::from("<no matching rule>"),
+            });
+        };
+
+        if rule.verdict == Verdict::Deny {
+            return Err(ValidationError::DeniedPath {
+                path: display,
+                matched_prefix: rule.prefix.display().to_string(),
+            });
+        }
+
+        // An allow anchor authorizes contents strictly below it, never the anchor itself.
+        if path.components().eq(rule.prefix.components()) {
+            return Err(ValidationError::AnchorItself(display));
+        }
+
+        // Removing a folder removes every denied path inside it.
+        if let Some(denied) = self
+            .rules
+            .iter()
+            .find(|rule| rule.verdict == Verdict::Deny && rule.prefix.starts_with(path))
+        {
+            return Err(ValidationError::DeniedPath {
+                path: display,
+                matched_prefix: denied.prefix.display().to_string(),
+            });
+        }
+
+        Ok(())
+    }
+}
+
+/// When a command may run: a query runs during the scan and changes
+/// nothing, a clean runs only in `clean` and `apply`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandRole {
+    Query,
+    Clean,
+}
+
+/// Characters that end the argument's life regardless of context. `purga`
+/// execs argv directly (never through a shell), so these have no legitimate
+/// use in tool arguments; rejecting them is pure defense in depth against a
+/// definition or selection file smuggling shell syntax toward a future bug.
+const FORBIDDEN_ARGUMENT_CHARACTERS: [char; 10] =
+    [';', '|', '&', '`', '$', '<', '>', '\n', '\r', '\0'];
+
+/// The commands `purga` may run: exactly the ones the built-in definitions
+/// name, each in its role, so a user definition can run nothing else. An
+/// `{item}` in a command stands for one argument that is not a flag.
+#[derive(Debug, Clone)]
+pub struct CommandPolicy {
+    commands: Vec<(CommandRole, Vec<String>)>,
+}
+
+impl CommandPolicy {
+    pub fn built_in() -> Self {
+        let commands = definitions::built_in_definitions()
+            .iter()
+            .flat_map(|definition| &definition.targets)
+            .flat_map(Target::commands)
+            .map(|command| (command.role, command.argv.to_vec()))
+            .collect();
+
+        Self { commands }
+    }
+
+    /// Validate a full argv (`argv[0]` is the program) for `role`.
+    pub fn check(&self, role: CommandRole, argv: &[String]) -> Result<(), ValidationError> {
+        let Some((program, arguments)) = argv.split_first() else {
+            return Err(ValidationError::EmptyCommand);
+        };
+        if program.contains('/') || program.contains('\\') {
+            // A caller-supplied absolute program path would bypass PATH
+            //  resolution and could point anywhere (e.g. a definition shipping
+            //  `/tmp/evil` named "docker"). Bare names only.
+            return Err(ValidationError::ProgramWithPath(program.clone()));
+        }
+
+        for argument in arguments {
+            if argument.contains(FORBIDDEN_ARGUMENT_CHARACTERS) {
+                return Err(ValidationError::ForbiddenCharacter(argument.clone()));
+            }
+            if argument.split(['/', '\\']).any(|segment| segment == "..") {
+                return Err(ValidationError::ArgumentTraversal(argument.clone()));
+            }
+        }
+
+        let allowed = self
+            .commands
+            .iter()
+            .any(|(allowed_role, allowed)| *allowed_role == role && fills(allowed, argv));
+        if !allowed {
+            return Err(ValidationError::CommandNotAllowed(argv.join(" ")));
+        }
+
+        Ok(())
+    }
+}
+
+/// Whether `argv` is `command` with each `{item}` filled as
+/// [`CommandPolicy`] says.
+fn fills(command: &[String], argv: &[String]) -> bool {
+    command.len() == argv.len()
+        && command.iter().zip(argv).all(|(expected, actual)| {
+            if expected == ITEM_PLACEHOLDER {
+                return !actual.is_empty() && !actual.starts_with('-');
+            }
+
+            actual == expected
+        })
+}
+
+/// The combined validator every action passes through right before execution.
+#[derive(Debug, Clone)]
+pub struct Validator {
+    pub paths: PathPolicy,
+    /// Where a `delete` of a target with `elevate: true` may remove, run
+    /// through `sudo`: only `ELEVATED_ALLOWED`, never home.
+    pub elevated_paths: PathPolicy,
+    pub commands: CommandPolicy,
+}
+
+impl Validator {
+    /// The policy for the host's home and `purga`'s own places on it.
+    pub fn for_host(host: &dyn Host) -> Self {
+        Self::with_defaults(host.home(), &Places::for_host(host))
+    }
+
+    pub fn with_defaults(home: &Path, places: &Places) -> Self {
+        Self {
+            paths: PathPolicy::with_defaults(home, places),
+            elevated_paths: PathPolicy::elevated(),
+            commands: CommandPolicy::built_in(),
+        }
+    }
+
+    pub fn check_action(&self, action: &Action) -> Result<(), ValidationError> {
+        match action {
+            Action::RunTool { argv } => self.commands.check(CommandRole::Clean, argv),
+            Action::Delete { path } => self.paths.check(path),
+        }
+    }
+
+    /// The check for an action of an elevated target: a tool, or a `delete`
+    /// under [`Self::elevated_paths`] alone.
+    pub fn check_elevated(&self, action: &Action) -> Result<(), ValidationError> {
+        match action {
+            Action::RunTool { argv } => self.commands.check(CommandRole::Clean, argv),
+            Action::Delete { path } => self.elevated_paths.check(path),
+        }
+    }
+}

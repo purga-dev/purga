@@ -1,0 +1,23 @@
+schema: 1
+id: terragrunt
+kind: toolchain
+name: Terragrunt
+tags: [terraform, cache, dev]
+detect:
+  any:
+    - program: terragrunt
+    - path: "{cache}/terragrunt"
+
+targets:
+  - id: global-cache
+    label: Global cache
+    description: >-
+      Files Terragrunt keeps for every project. The next run downloads them
+      again.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: terragrunt
+    select:
+      path: "{cache}/terragrunt"
+    clean: delete

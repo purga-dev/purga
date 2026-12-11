@@ -1,0 +1,50 @@
+schema: 1
+id: flatpak
+kind: system
+name: Flatpak
+tags: [packages, desktop]
+detect:
+  any:
+    - program: flatpak
+
+targets:
+  - id: unused-runtimes
+    label: Unused runtimes and extensions
+    description: >-
+      Runtimes and extensions no installed application uses. Installed
+      applications stay.
+    risk: risky
+    os: [linux]
+    select: none
+    clean:
+      run_tool: [flatpak, uninstall, "--unused", "--assumeyes"]
+
+  - id: app-caches
+    label: Application caches
+    description: >-
+      The cache directory of each Flatpak application, kept under
+      `~/.var/app/<id>/cache`. An application that is running is skipped. The
+      application fills its cache again, so a browser loads pages slower for a
+      while.
+    risk: risky
+    os: [linux]
+    select:
+      children:
+        dir: "{home}/.var/app"
+        join: cache
+        busy_if_listed_by: [flatpak, ps, --columns=application]
+    clean: delete
+
+  - id: leftovers
+    label: Data of removed applications
+    description: >-
+      The directory under `~/.var/app` of each Flatpak application that is no
+      longer installed: its settings, its cache and whatever it saved there.
+      Installing the application again starts it from scratch.
+    risk: protected
+    os: [linux]
+    select:
+      unlisted:
+        dir: "{home}/.var/app"
+        listed_by: [flatpak, list, --app, --columns=application]
+    clean: delete

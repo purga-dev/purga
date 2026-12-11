@@ -1,0 +1,22 @@
+schema: 1
+id: discover
+kind: application
+name: Discover
+tags: [desktop, cache]
+detect:
+  any:
+    - path: "{cache}/discover"
+
+targets:
+  - id: cache
+    label: Discover cache
+    description: >-
+      Catalog data the KDE software center cached. It is fetched again on the
+      next start.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: plasma-discover
+    select:
+      path: "{cache}/discover"
+    clean: delete

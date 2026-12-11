@@ -1,0 +1,22 @@
+schema: 1
+id: yarn
+kind: toolchain
+name: Yarn
+tags: [javascript, cache, dev]
+detect:
+  any:
+    - program: yarn
+    - path: "{cache}/yarn"
+
+targets:
+  - id: cache
+    label: Yarn cache
+    description: >-
+      Packages Yarn downloaded. The next install fetches what it needs again.
+    risk: safe
+    os: [linux]
+    owners:
+      - command: yarn
+    select:
+      path: "{cache}/yarn"
+    clean: delete

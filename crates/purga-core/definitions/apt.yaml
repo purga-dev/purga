@@ -1,0 +1,37 @@
+schema: 1
+id: apt
+kind: system
+name: APT
+tags: [packages, system]
+detect:
+  any:
+    - program: apt-get
+
+targets:
+  - id: archives
+    label: Downloaded packages
+    description: >-
+      The `.deb` files APT downloaded to install or upgrade. Installed
+      packages stay.
+    risk: safe
+    os: [linux]
+    elevate: true
+    select: none
+    clean:
+      run_tool: [apt-get, clean]
+    estimate:
+      usage:
+        path: "{root}/var/cache/apt/archives"
+
+  - id: autoremove
+    label: Packages nothing depends on
+    description: >-
+      Packages installed as dependencies that nothing installed needs any
+      more. They are uninstalled; review the list `apt-get autoremove
+      --dry-run` prints first.
+    risk: unsafe
+    os: [linux]
+    elevate: true
+    select: none
+    clean:
+      run_tool: [apt-get, autoremove, "--assumeyes"]

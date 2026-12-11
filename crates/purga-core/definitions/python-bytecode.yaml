@@ -1,0 +1,20 @@
+schema: 1
+id: python-bytecode
+kind: toolchain
+name: Python bytecode
+tags: [python, cache, dev]
+detect:
+  any:
+    - path: "{cache}/python"
+
+targets:
+  - id: cache
+    label: Bytecode cache
+    description: >-
+      Compiled `.pyc` files Python writes here when `PYTHONPYCACHEPREFIX`
+      points at it. Python compiles them again on the next import.
+    risk: safe
+    os: [linux]
+    select:
+      path: "{cache}/python"
+    clean: delete

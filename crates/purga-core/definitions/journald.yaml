@@ -1,0 +1,29 @@
+schema: 1
+id: journald
+kind: system
+name: systemd journal
+tags: [logs, system]
+detect:
+  any:
+    - program: journalctl
+
+targets:
+  - id: vacuum
+    label: Old journal entries
+    description: >-
+      Archived journal files beyond the newest 200 MiB. Older log entries are
+      gone after this. The size is what the journal holds above 200 MiB; the
+      file being written stays, so the tool may free less.
+    risk: risky
+    os: [linux]
+    elevate: true
+    select: none
+    clean:
+      run_tool: [journalctl, "--vacuum-size=200M"]
+    estimate:
+      usage:
+        path: "{root}/var/log/journal"
+
+        # The `200M` above: `journalctl` reads size suffixes in base 1024.
+        #  https://www.freedesktop.org/software/systemd/man/257/journalctl.html#--vacuum-size=
+        keep_bytes: 209715200

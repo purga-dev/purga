@@ -1,0 +1,21 @@
+[package]
+name = "purga-core"
+description = "The library behind purga: cleanup definitions, the safety validator, scan and apply"
+keywords = ["cleanup", "disk", "cache"]
+categories = ["filesystem"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+include_dir = "0.7.4"
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize"] }
+serde_json.workspace = true
+sysinfo = { version = "0.38.4", default-features = false, features = ["system"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true

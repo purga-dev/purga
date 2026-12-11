@@ -1,0 +1,38 @@
+schema: 1
+id: nix
+kind: toolchain
+name: Nix
+tags: [nix, packages, dev]
+detect:
+  any:
+    - program: nix-collect-garbage
+    - path: "{cache}/nix"
+
+targets:
+  - id: dead-paths
+    label: Unreferenced store paths
+    description: >-
+      Store paths no profile generation and no garbage collector root uses.
+      Old generations stay, so a rollback still works. The size counts the
+      paths `nix-store --gc --print-dead` lists; a file also linked from a
+      live path frees nothing.
+    risk: safe
+    os: [linux]
+    select: none
+    clean:
+      run_tool: [nix-collect-garbage]
+    estimate:
+      listed_paths: [nix-store, --gc, --print-dead]
+
+  - id: eval-cache
+    label: Evaluation and download cache
+    description: >-
+      Flake evaluation results and fetched tarballs. The next evaluation or
+      fetch fills it again.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: nix
+    select:
+      path: "{cache}/nix"
+    clean: delete

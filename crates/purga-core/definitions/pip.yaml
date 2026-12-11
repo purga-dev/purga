@@ -1,0 +1,25 @@
+schema: 1
+id: pip
+kind: toolchain
+name: pip
+tags: [python, cache, dev]
+detect:
+  any:
+    - program: pip
+    - path: "{cache}/pip"
+
+targets:
+  - id: cache
+    label: pip cache
+    description: >-
+      Files pip downloaded or built. It fetches or builds what it needs again
+      on the next run.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: pip
+      - process: pip3
+      - command: "-m pip "
+    select:
+      path: "{cache}/pip"
+    clean: delete

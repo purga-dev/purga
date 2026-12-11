@@ -1,0 +1,21 @@
+schema: 1
+id: thumbnails
+kind: system
+name: Thumbnails
+tags: [desktop, cache]
+detect:
+  any:
+    - path: "{cache}/thumbnails"
+
+targets:
+  - id: cache
+    label: Thumbnail cache
+    description: >-
+      Previews file managers made of images and documents. They are made again
+      when a folder is opened.
+    risk: safe
+    os: [linux]
+    select:
+      children:
+        dir: "{cache}/thumbnails"
+    clean: delete

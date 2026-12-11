@@ -1,0 +1,24 @@
+schema: 1
+id: opencode
+kind: application
+name: opencode
+tags: [cache, dev]
+detect:
+  any:
+    - program: opencode
+    - path: "{cache}/opencode"
+
+targets:
+  - id: cache
+    label: opencode cache
+    description: >-
+      Files opencode downloaded or built, and suspended Code Mode runs. It
+      fetches or builds the files again on the next run, but a suspended run
+      can't resume.
+    risk: risky
+    os: [linux]
+    owners:
+      - process: opencode
+    select:
+      path: "{cache}/opencode"
+    clean: delete

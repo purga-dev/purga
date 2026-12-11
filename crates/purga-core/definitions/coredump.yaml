@@ -1,0 +1,24 @@
+schema: 1
+id: coredump
+kind: system
+name: Core dumps
+tags: [logs, system]
+detect:
+  any:
+    - path: "{root}/var/lib/systemd/coredump"
+
+targets:
+  - id: dumps
+    label: Crash dumps
+    description: >-
+      Memory images systemd saved when a program crashed, read by `coredumpctl
+      debug`. A dump newer than three days is kept. `systemd-tmpfiles` removes
+      them after two weeks anyway.
+    risk: risky
+    os: [linux]
+    age_days: 3
+    elevate: true
+    select:
+      children:
+        dir: "{root}/var/lib/systemd/coredump"
+    clean: delete

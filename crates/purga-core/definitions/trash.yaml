@@ -1,0 +1,20 @@
+schema: 1
+id: trash
+kind: system
+name: Trash
+tags: [desktop]
+detect:
+  any:
+    - path: "{data}/Trash"
+
+targets:
+  - id: home-trash
+    label: Home trash
+    description: >-
+      Files moved to the desktop trash, with their restore records. The next
+      file sent to the trash creates the directory again.
+    risk: unsafe
+    os: [linux]
+    select:
+      path: "{data}/Trash"
+    clean: delete

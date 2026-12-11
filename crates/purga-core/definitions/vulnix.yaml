@@ -1,0 +1,19 @@
+schema: 1
+id: vulnix
+kind: toolchain
+name: vulnix
+tags: [nix, security, cache]
+detect:
+  any:
+    - path: "{cache}/vulnix"
+
+targets:
+  - id: cache
+    label: vulnix cache
+    description: >-
+      Vulnerability data vulnix downloaded. The next run downloads it again.
+    risk: safe
+    os: [linux]
+    select:
+      path: "{cache}/vulnix"
+    clean: delete

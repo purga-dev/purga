@@ -1,0 +1,22 @@
+schema: 1
+id: node-gyp
+kind: toolchain
+name: node-gyp
+tags: [javascript, cache, dev]
+detect:
+  any:
+    - path: "{cache}/node-gyp"
+
+targets:
+  - id: cache
+    label: node-gyp cache
+    description: >-
+      Node.js headers node-gyp downloaded to build native modules. The next
+      native build downloads them again.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: node-gyp
+    select:
+      path: "{cache}/node-gyp"
+    clean: delete

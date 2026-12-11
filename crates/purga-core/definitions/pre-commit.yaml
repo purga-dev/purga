@@ -1,0 +1,24 @@
+schema: 1
+id: pre-commit
+kind: toolchain
+name: pre-commit
+tags: [git, cache, dev]
+detect:
+  any:
+    - program: pre-commit
+    - path: { env: PRE_COMMIT_HOME, default: "{cache}/pre-commit" }
+
+targets:
+  - id: environments
+    label: Hook environments
+    description: >-
+      The environments pre-commit installed for each hook. The next commit or
+      `pre-commit run` installs them again, which takes a while on the first
+      commit.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: pre-commit
+    select:
+      path: { env: PRE_COMMIT_HOME, default: "{cache}/pre-commit" }
+    clean: delete

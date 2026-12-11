@@ -1,0 +1,23 @@
+schema: 1
+id: mise
+kind: toolchain
+name: mise
+tags: [cache, dev]
+detect:
+  any:
+    - program: mise
+    - path: "{cache}/mise"
+
+targets:
+  - id: cache
+    label: mise cache
+    description: >-
+      Downloads and build files mise keeps. Installed tools live elsewhere and
+      stay.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: mise
+    select:
+      path: "{cache}/mise"
+    clean: delete

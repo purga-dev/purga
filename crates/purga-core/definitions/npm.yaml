@@ -1,0 +1,46 @@
+schema: 1
+id: npm
+kind: toolchain
+name: npm
+tags: [javascript, cache, dev]
+detect:
+  any:
+    - program: npm
+    - path: "{home}/.npm"
+
+targets:
+  - id: cache
+    label: Package cache
+    description: >-
+      Tarballs and metadata npm downloaded. The next install fetches what it
+      needs again.
+    risk: safe
+    os: [linux]
+    owners:
+      - command: npm-cli.js
+    select:
+      path: { env: NPM_CONFIG_CACHE, default: "{home}/.npm", join: _cacache }
+    clean:
+      run_tool: [npm, cache, clean, --force]
+
+  - id: npx
+    label: npx packages
+    description: >-
+      Packages `npx` installed to run a command once. The next `npx` run
+      installs them again.
+    risk: safe
+    os: [linux]
+    owners:
+      - command: npm-cli.js
+    select:
+      path: { env: NPM_CONFIG_CACHE, default: "{home}/.npm", join: _npx }
+    clean: delete
+
+  - id: logs
+    label: Debug logs
+    description: Logs npm writes after a failed command.
+    risk: safe
+    os: [linux]
+    select:
+      path: { env: NPM_CONFIG_CACHE, default: "{home}/.npm", join: _logs }
+    clean: delete

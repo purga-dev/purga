@@ -1,0 +1,22 @@
+schema: 1
+id: pyright
+kind: toolchain
+name: Pyright
+tags: [python, cache, dev]
+detect:
+  any:
+    - path: "{cache}/pyright-python"
+
+targets:
+  - id: cache
+    label: Downloaded Node.js packages
+    description: >-
+      The Node.js package the pyright wrapper downloaded. The next run
+      downloads it again.
+    risk: safe
+    os: [linux]
+    owners:
+      - command: pyright
+    select:
+      path: "{cache}/pyright-python"
+    clean: delete

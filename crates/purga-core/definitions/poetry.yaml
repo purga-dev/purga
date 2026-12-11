@@ -1,0 +1,23 @@
+schema: 1
+id: poetry
+kind: toolchain
+name: Poetry
+tags: [python, cache, dev]
+detect:
+  any:
+    - program: poetry
+    - path: "{cache}/pypoetry"
+
+targets:
+  - id: cache
+    label: Poetry cache
+    description: >-
+      Packages Poetry downloaded and the virtual environment of every project.
+      `poetry install` fetches the packages and creates an environment again.
+    risk: risky
+    os: [linux]
+    owners:
+      - process: poetry
+    select:
+      path: "{cache}/pypoetry"
+    clean: delete

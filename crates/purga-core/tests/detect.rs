@@ -1,0 +1,1047 @@
+//! The scan against a fake host and real fixture trees: what is offered,
+//! what is held back and why.
+
+use std::fs;
+use std::time::{Duration, SystemTime};
+
+mod common;
+
+use common::{DAY, FakeHost, Sample, TestResult, catalog, delete, home, write};
+use purga_core::definitions::{self, Os};
+use purga_core::detect::{self, NotCleaned, Reason, ScanReport};
+use purga_core::host::{Process, ToolError};
+use purga_core::model::Action;
+use purga_core::validator::{CommandPolicy, Validator};
+use serde_json::json;
+
+const PRUNE: &str = "{ run_tool: [docker, system, prune, --all, --force] }";
+
+fn scan(host: &FakeHost, yaml: &str) -> ScanReport {
+    detect::scan(&catalog(yaml), host, &Validator::for_host(host))
+}
+
+fn path_target(select: &str) -> String {
+    Sample {
+        select: &format!("\n{select}"),
+        ..Sample::default()
+    }
+    .yaml()
+}
+
+fn items(report: &ScanReport) -> Vec<Action> {
+    report
+        .entities
+        .iter()
+        .flat_map(|entity| &entity.targets)
+        .flat_map(|target| &target.items)
+        .map(|item| item.action.clone())
+        .collect()
+}
+
+fn reasons(report: &ScanReport) -> Vec<Reason> {
+    report
+        .not_cleaned
+        .iter()
+        .map(|held| held.reason.clone())
+        .collect()
+}
+
+#[test]
+fn whole_report_serializes_for_scan_json() -> TestResult {
+    let home = home("report-json")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    let host = FakeHost::new(&home);
+
+    let report = scan(&host, &path_target("      path: \"{cache}/sample\""));
+    let size = detect::measure(&home.join(".cache/sample"))?.bytes;
+    let path = home.join(".cache/sample").display().to_string();
+
+    assert!(size > 0);
+    assert_eq!(
+        serde_json::to_value(&report)?,
+        json!({
+            "entities": [{
+                "id": "sample",
+                "name": "Sample",
+                "kind": "toolchain",
+                "tags": [],
+                "origin": { "layer": "user", "file": "sample.yaml" },
+                "targets": [{
+                    "id": "cache",
+                    "label": "Sample cache",
+                    "description": "Files the sample tool downloads again.",
+                    "risk": "safe",
+                    "elevate": false,
+                    "items": [{
+                        "entity_id": "sample",
+                        "target_id": "cache",
+                        "label": path,
+                        "description": "Files the sample tool downloads again.",
+                        "risk": "safe",
+                        "size_bytes": size,
+                        "action": { "verb": "delete", "path": path },
+                    }],
+                }],
+            }],
+            "not_cleaned": [],
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn missing_path_offers_nothing_and_reports_nothing() -> TestResult {
+    let home = home("missing-path")?;
+    let host = FakeHost::new(&home);
+
+    for select in [
+        "path: \"{cache}/sample\"",
+        "children: { dir: \"{cache}/sample\" }",
+    ] {
+        let report = scan(&host, &path_target(&format!("      {select}")));
+
+        assert_eq!(items(&report), []);
+        assert_eq!(report.not_cleaned, []);
+    }
+
+    Ok(())
+}
+
+#[test]
+fn undetected_entity_is_hidden() -> TestResult {
+    let home = home("undetected")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    let host = FakeHost::new(&home);
+    let yaml = Sample {
+        detect: "{ any: [{ program: sample }] }",
+        ..Sample::default()
+    }
+    .yaml();
+
+    assert!(scan(&host, &yaml).entities.is_empty());
+    assert_eq!(scan(&host.with_program("sample"), &yaml).entities.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn path_probe_detects_by_existence() -> TestResult {
+    let home = home("path-probe")?;
+    let host = FakeHost::new(&home);
+    let yaml = Sample {
+        detect: r#"{ any: [{ path: "{data}/sample" }] }"#,
+        ..Sample::default()
+    }
+    .yaml();
+
+    assert!(scan(&host, &yaml).entities.is_empty());
+    fs::create_dir_all(home.join(".local/share/sample"))?;
+    assert_eq!(scan(&host, &yaml).entities.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn target_for_another_system_is_hidden() -> TestResult {
+    let home = home("other-os")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    let mut host = FakeHost::new(&home);
+    host.operating_system = Os::Macos;
+
+    let report = scan(&host, &path_target("      path: \"{cache}/sample\""));
+
+    assert!(report.entities.is_empty());
+    Ok(())
+}
+
+fn everywhere(select: &str) -> String {
+    Sample {
+        os: "[linux, macos, windows]",
+        select: &format!("\n{select}"),
+        ..Sample::default()
+    }
+    .yaml()
+}
+
+#[test]
+fn macos_bases_live_under_library() -> TestResult {
+    let home = home("macos-bases")?;
+    write(&home.join("Library/Caches/sample/blob"), "x")?;
+    write(&home.join("Library/Application Support/sample/blob"), "x")?;
+    write(&home.join(".local/state/sample/blob"), "x")?;
+
+    let mut host = FakeHost::new(&home);
+    host.operating_system = Os::Macos;
+
+    let cache = scan(&host, &everywhere("      path: \"{cache}/sample\""));
+    let data = scan(&host, &everywhere("      path: \"{data}/sample\""));
+    let state = scan(&host, &everywhere("      path: \"{state}/sample\""));
+
+    assert_eq!(items(&cache), [delete(home.join("Library/Caches/sample"))]);
+    assert_eq!(
+        items(&data),
+        [delete(home.join("Library/Application Support/sample"))]
+    );
+    assert_eq!(items(&state), []);
+
+    host.operating_system = Os::Linux;
+    let linux = scan(&host, &everywhere("      path: \"{state}/sample\""));
+    assert_eq!(items(&linux), [delete(home.join(".local/state/sample"))]);
+    Ok(())
+}
+
+#[test]
+fn windows_bases_come_from_the_app_data_variables() -> TestResult {
+    let home = home("windows-bases")?;
+    write(&home.join("AppData/Local/sample/blob"), "x")?;
+    write(&home.join("AppData/Roaming/sample/blob"), "x")?;
+
+    let mut host = FakeHost::new(&home);
+    host.operating_system = Os::Windows;
+    let cache = everywhere("      path: \"{cache}/sample\"");
+
+    assert_eq!(items(&scan(&host, &cache)), []);
+
+    host.env.insert(
+        String::from("LOCALAPPDATA"),
+        home.join("AppData/Local").display().to_string(),
+    );
+    host.env.insert(
+        String::from("APPDATA"),
+        home.join("AppData/Roaming").display().to_string(),
+    );
+    let data = scan(&host, &everywhere("      path: \"{data}/sample\""));
+
+    assert_eq!(
+        items(&scan(&host, &cache)),
+        [delete(home.join("AppData/Local/sample"))]
+    );
+    assert_eq!(items(&data), [delete(home.join("AppData/Roaming/sample"))]);
+
+    // Cargo runs integration tests from the package root, where `tests` exists.
+    host.env
+        .insert(String::from("LOCALAPPDATA"), String::from("tests"));
+    let relative = scan(&host, &everywhere("      path: \"{cache}\""));
+
+    assert_eq!(items(&relative), []);
+    assert_eq!(relative.not_cleaned, []);
+    Ok(())
+}
+
+fn owned_target(owner: &str) -> String {
+    Sample {
+        extra: &format!("    owners:\n      - {owner}\n"),
+        ..Sample::default()
+    }
+    .yaml()
+}
+
+fn process(name: &str, command_line: &str) -> Process {
+    Process {
+        name: name.to_owned(),
+        command_line: command_line.to_owned(),
+    }
+}
+
+fn held_back(reason: Reason) -> NotCleaned {
+    NotCleaned {
+        entity_id: String::from("sample"),
+        target_id: String::from("cache"),
+        item: None,
+        reason,
+    }
+}
+
+#[test]
+fn running_owner_holds_the_target_back() -> TestResult {
+    let home = home("owner-running")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    let mut host = FakeHost::new(&home);
+    host.processes = Some(vec![process("sample", "sample serve")]);
+
+    let report = scan(&host, &owned_target("process: sample"));
+
+    assert_eq!(items(&report), []);
+    assert_eq!(
+        report.not_cleaned,
+        [held_back(Reason::OwnerRunning {
+            owner: String::from("sample")
+        })]
+    );
+    Ok(())
+}
+
+#[test]
+fn owner_that_is_not_running_lets_the_target_through() -> TestResult {
+    let home = home("owner-idle")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    let mut host = FakeHost::new(&home);
+    host.processes = Some(vec![
+        process("other", "other --sample"),
+        process("systemd-journal", ""),
+        process("sample-indexer", ""),
+    ]);
+
+    let report = scan(&host, &owned_target("process: sample-indexer-daemon"));
+
+    assert_eq!(items(&report), [delete(home.join(".cache/sample"))]);
+    Ok(())
+}
+
+#[test]
+fn unreadable_process_list_holds_the_target_back() -> TestResult {
+    let home = home("owner-unknown")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    let mut host = FakeHost::new(&home);
+    host.processes = None;
+
+    let report = scan(&host, &owned_target("process: sample"));
+
+    assert_eq!(items(&report), []);
+    assert_eq!(report.not_cleaned, [held_back(Reason::OwnerUnknown)]);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_configuration_folder_stays_denied_where_it_leads() -> TestResult {
+    let home = home("linked-config")?;
+    write(&home.join("dotfiles/config/sample/blob"), "x")?;
+    std::os::unix::fs::symlink(home.join("dotfiles/config"), home.join(".config"))?;
+
+    let report = scan(
+        &FakeHost::new(&home),
+        &path_target("      path: \"{home}/dotfiles/config/sample\""),
+    );
+
+    assert_eq!(items(&report), []);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_part_holds_the_item_back() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = home("unreadable-part")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+
+    let locked = home.join(".cache/sample/locked");
+    fs::create_dir(&locked)?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+
+    let report = scan(
+        &FakeHost::new(&home),
+        &path_target("      path: \"{cache}/sample\""),
+    );
+
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
+    assert_eq!(items(&report), []);
+    assert!(
+        matches!(reasons(&report).as_slice(), [Reason::Unreadable { .. }]),
+        "{:?}",
+        report.not_cleaned
+    );
+    Ok(())
+}
+
+#[test]
+fn command_owner_matches_a_command_line_fragment() -> TestResult {
+    let home = home("owner-command")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    let mut host = FakeHost::new(&home);
+    host.processes = Some(vec![process("node", "node /usr/lib/npm-cli.js install")]);
+
+    let report = scan(&host, &owned_target("command: npm-cli.js"));
+
+    assert_eq!(
+        reasons(&report),
+        [Reason::OwnerRunning {
+            owner: String::from("npm-cli.js")
+        }]
+    );
+    Ok(())
+}
+
+#[test]
+fn long_process_name_matches_its_truncated_kernel_name() -> TestResult {
+    let home = home("owner-truncated")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    let mut host = FakeHost::new(&home);
+    host.processes = Some(vec![process("sample-indexer-", "")]);
+
+    let report = scan(&host, &owned_target("process: sample-indexer-daemon"));
+
+    assert_eq!(
+        reasons(&report),
+        [Reason::OwnerRunning {
+            owner: String::from("sample-indexer-daemon")
+        }]
+    );
+    Ok(())
+}
+
+const RUNNING: [&str; 3] = ["flatpak", "ps", "--columns=application"];
+
+const BUSY_CACHES: &str = "      children:\n        dir: \"{home}/.var/app\"\n        join: cache\n        busy_if_listed_by: [flatpak, ps, --columns=application]";
+
+#[test]
+fn children_hold_back_an_entry_the_busy_tool_lists() -> TestResult {
+    let home = home("children-busy")?;
+    write(&home.join(".var/app/org.example.Idle/cache/blob"), "x")?;
+    write(&home.join(".var/app/org.example.Open/cache/blob"), "x")?;
+    write(&home.join(".var/app/org.example.Bare/config/settings"), "x")?;
+
+    let host = FakeHost::new(&home).with_tool(&RUNNING, Ok("org.example.Open\n"));
+
+    let report = scan(&host, &path_target(BUSY_CACHES));
+
+    assert_eq!(
+        items(&report),
+        [delete(home.join(".var/app/org.example.Idle/cache"))]
+    );
+    assert_eq!(
+        report.not_cleaned,
+        [NotCleaned {
+            item: Some(
+                home.join(".var/app/org.example.Open/cache")
+                    .display()
+                    .to_string()
+            ),
+            ..held_back(Reason::OwnerRunning {
+                owner: String::from("org.example.Open")
+            })
+        }]
+    );
+    Ok(())
+}
+
+#[test]
+fn children_offer_nothing_when_the_busy_tool_fails() -> TestResult {
+    let home = home("children-busy-fails")?;
+    write(&home.join(".var/app/org.example.Idle/cache/blob"), "x")?;
+    let host = FakeHost::new(&home).with_tool(
+        &RUNNING,
+        Err(ToolError::Status(String::from("exit status: 1"))),
+    );
+
+    let report = scan(&host, &path_target(BUSY_CACHES));
+
+    assert_eq!(items(&report), []);
+    assert_eq!(
+        reasons(&report),
+        [Reason::ToolFailed {
+            message: String::from("exited with exit status: 1")
+        }]
+    );
+    Ok(())
+}
+
+#[test]
+fn age_gate_holds_back_a_recent_item() -> TestResult {
+    let home = home("too-young")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    let mut host = FakeHost::new(&home);
+    let yaml = Sample {
+        extra: "    age_days: 7\n",
+        ..Sample::default()
+    }
+    .yaml();
+
+    host.now = SystemTime::now() + 7 * DAY;
+    assert_eq!(
+        items(&scan(&host, &yaml)),
+        [delete(home.join(".cache/sample"))]
+    );
+
+    host.now = SystemTime::now() + 2 * DAY;
+    let report = scan(&host, &yaml);
+    assert_eq!(items(&report), []);
+    assert_eq!(
+        report.not_cleaned,
+        [NotCleaned {
+            item: Some(home.join(".cache/sample").display().to_string()),
+            ..held_back(Reason::TooYoung {
+                age_days: 7,
+                changed_days_ago: 2
+            })
+        }]
+    );
+    Ok(())
+}
+
+#[test]
+fn children_offer_each_entry() -> TestResult {
+    let home = home("children")?;
+    write(&home.join(".cache/thumbnails/large/a.png"), "x")?;
+    write(&home.join(".cache/thumbnails/normal/b.png"), "x")?;
+    let host = FakeHost::new(&home);
+
+    let report = scan(
+        &host,
+        &path_target("      children: { dir: \"{cache}/thumbnails\" }"),
+    );
+
+    assert_eq!(
+        items(&report),
+        [
+            delete(home.join(".cache/thumbnails/large")),
+            delete(home.join(".cache/thumbnails/normal")),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn environment_path_wins_when_absolute() -> TestResult {
+    let home = home("env-path")?;
+    write(&home.join("custom/_cacache/blob"), "x")?;
+    write(&home.join(".npm/_cacache/blob"), "x")?;
+    let yaml = path_target(
+        "      path: { env: NPM_CONFIG_CACHE, default: \"{home}/.npm\", join: _cacache }",
+    );
+
+    let mut host = FakeHost::new(&home);
+    host.env.insert(
+        String::from("NPM_CONFIG_CACHE"),
+        home.join("custom").display().to_string(),
+    );
+    assert_eq!(
+        items(&scan(&host, &yaml)),
+        [delete(home.join("custom/_cacache"))]
+    );
+
+    host.env.insert(
+        String::from("NPM_CONFIG_CACHE"),
+        String::from("relative/dir"),
+    );
+    assert_eq!(
+        items(&scan(&host, &yaml)),
+        [delete(home.join(".npm/_cacache"))]
+    );
+    Ok(())
+}
+
+#[test]
+fn relative_xdg_value_is_ignored() -> TestResult {
+    let home = home("xdg-relative")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    let mut host = FakeHost::new(&home);
+    host.env
+        .insert(String::from("XDG_CACHE_HOME"), String::from("elsewhere"));
+
+    let report = scan(&host, &path_target("      path: \"{cache}/sample\""));
+
+    assert_eq!(items(&report), [delete(home.join(".cache/sample"))]);
+    Ok(())
+}
+
+#[test]
+fn environment_pointing_at_a_denied_path_is_refused() -> TestResult {
+    let home = home("env-denied")?;
+    write(&home.join(".ssh/id_sample"), "secret")?;
+    let mut host = FakeHost::new(&home);
+    host.env.insert(
+        String::from("SAMPLE_CACHE"),
+        home.join(".ssh").display().to_string(),
+    );
+
+    let report = scan(
+        &host,
+        &path_target("      path: { env: SAMPLE_CACHE, default: \"{cache}/sample\" }"),
+    );
+
+    assert_eq!(items(&report), []);
+    assert!(matches!(
+        reasons(&report).as_slice(),
+        [Reason::Denied { .. }]
+    ));
+    assert!(home.join(".ssh/id_sample").exists());
+    Ok(())
+}
+
+fn projects_target(depth: u32) -> String {
+    path_target(&format!(
+        "      projects:\n        roots: [\"{{home}}\"]\n        depth: {depth}\n        names: [.venv]\n        guarded:\n          - {{ name: target, marker: Cargo.toml }}"
+    ))
+}
+
+#[test]
+fn projects_find_listed_and_guarded_artifacts() -> TestResult {
+    let home = home("projects")?;
+    write(&home.join("code/app/.venv/lib/x.py"), "x")?;
+    write(&home.join("code/crate/Cargo.toml"), "[package]")?;
+    write(&home.join("code/crate/target/debug/bin"), "x")?;
+
+    write(
+        &home.join("code/notes/target/keep.md"),
+        "not a build directory",
+    )?;
+    write(&home.join("code/repo/.git/.venv/x"), "inside git")?;
+
+    let host = FakeHost::new(&home);
+
+    let report = scan(&host, &projects_target(8));
+
+    assert_eq!(
+        items(&report),
+        [
+            delete(home.join("code/app/.venv")),
+            delete(home.join("code/crate/target")),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn projects_stop_at_the_depth_limit() -> TestResult {
+    let home = home("projects-depth")?;
+    write(&home.join("one/.venv/x"), "x")?;
+    write(&home.join("one/two/.venv/x"), "x")?;
+    let host = FakeHost::new(&home);
+
+    let report = scan(&host, &projects_target(2));
+
+    assert_eq!(items(&report), [delete(home.join("one/.venv"))]);
+    Ok(())
+}
+
+#[test]
+fn projects_never_enter_a_denied_directory() -> TestResult {
+    let home = home("projects-denied")?;
+    write(&home.join(".config/tool/.venv/x"), "x")?;
+    let host = FakeHost::new(&home);
+
+    let report = scan(&host, &projects_target(8));
+
+    assert_eq!(items(&report), []);
+    assert_eq!(report.not_cleaned, []);
+    Ok(())
+}
+
+#[test]
+fn projects_never_enter_a_hidden_directory() -> TestResult {
+    let home = home("projects-hidden")?;
+    write(&home.join(".venv/x"), "x")?;
+    write(&home.join(".cache/uv/builds/env/.venv/x"), "x")?;
+    write(&home.join(".npm/_npx/abc/node_modules/package.json"), "{}")?;
+
+    let host = FakeHost::new(&home);
+
+    let report = scan(&host, &projects_target(8));
+
+    assert_eq!(items(&report), [delete(home.join(".venv"))]);
+    Ok(())
+}
+
+#[test]
+fn projects_enter_a_hidden_git_checkout() -> TestResult {
+    let home = home("projects-hidden-checkout")?;
+    write(&home.join("code/app/.app-review/.git"), "gitdir: elsewhere")?;
+    write(&home.join("code/app/.app-review/api/.venv/x"), "x")?;
+    write(&home.join("code/app/.notes/api/.venv/x"), "x")?;
+
+    let host = FakeHost::new(&home);
+
+    let report = scan(&host, &projects_target(8));
+
+    assert_eq!(
+        items(&report),
+        [delete(home.join("code/app/.app-review/api/.venv"))]
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn projects_never_follow_a_symlink() -> TestResult {
+    let home = home("projects-symlink")?;
+    let outside = home.with_file_name("outside");
+    write(&outside.join("project/.venv/x"), "x")?;
+    std::os::unix::fs::symlink(&outside, home.join("link"))?;
+
+    let host = FakeHost::new(&home);
+
+    let report = scan(&host, &projects_target(8));
+
+    assert_eq!(items(&report), []);
+    Ok(())
+}
+
+#[test]
+fn versions_keep_the_newest_file() -> TestResult {
+    let home = home("versions")?;
+    for version in ["1.0", "2.0", "3.0"] {
+        write(
+            &home.join(format!(".local/share/sample/versions/{version}")),
+            "x",
+        )?;
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let host = FakeHost::new(&home);
+
+    let report = scan(
+        &host,
+        &path_target(
+            "      versions:\n        dir: \"{data}/sample/versions\"\n        keep_newest: 1",
+        ),
+    );
+
+    assert_eq!(
+        items(&report),
+        [
+            delete(home.join(".local/share/sample/versions/2.0")),
+            delete(home.join(".local/share/sample/versions/1.0")),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn versions_keep_the_one_the_launcher_runs() -> TestResult {
+    let home = home("versions-launcher")?;
+    for version in ["1.0", "2.0", "3.0"] {
+        write(
+            &home.join(format!(".local/share/sample/versions/{version}/bin")),
+            "x",
+        )?;
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let keeping = |newest: u32| {
+        path_target(&format!(
+            "      versions:\n        dir: \"{{data}}/sample/versions\"\n        keep_newest: {newest}\n        keep_launcher: sample"
+        ))
+    };
+    let target = keeping(1);
+    write(&home.join("bin/sample"), "x")?;
+    let mut host = FakeHost::new(&home);
+
+    let missing = scan(&host, &target);
+
+    host.programs
+        .insert(String::from("sample"), home.join("bin/sample"));
+    let outside = scan(&host, &target);
+
+    host.programs.insert(
+        String::from("sample"),
+        home.join(".local/share/sample/versions/1.0/bin"),
+    );
+    let report = scan(&host, &target);
+
+    let all_kept = scan(&FakeHost::new(&home), &keeping(3));
+
+    for unknown in [missing, outside] {
+        assert_eq!(items(&unknown), []);
+        assert_eq!(
+            reasons(&unknown),
+            [Reason::LauncherUnknown {
+                launcher: String::from("sample")
+            }]
+        );
+    }
+    assert_eq!(
+        items(&report),
+        [delete(home.join(".local/share/sample/versions/2.0"))]
+    );
+    assert_eq!(items(&all_kept), []);
+    assert_eq!(reasons(&all_kept), []);
+    Ok(())
+}
+
+fn volumes() -> String {
+    Sample {
+        select: "{ tool_list: [docker, volume, ls, --filter, dangling=true, --quiet] }",
+        clean: r#"{ run_tool: [docker, volume, rm, "{item}"] }"#,
+        ..Sample::default()
+    }
+    .yaml()
+}
+
+const LIST: [&str; 6] = [
+    "docker",
+    "volume",
+    "ls",
+    "--filter",
+    "dangling=true",
+    "--quiet",
+];
+
+fn remove_volume(name: &str) -> Action {
+    Action::RunTool {
+        argv: ["docker", "volume", "rm", name]
+            .iter()
+            .map(|argument| (*argument).to_owned())
+            .collect(),
+    }
+}
+
+#[test]
+fn tool_list_offers_one_item_per_line() -> TestResult {
+    let home = home("tool-list")?;
+    let host = FakeHost::new(&home).with_tool(&LIST, Ok("beta\nalpha\n\nalpha\n"));
+
+    let report = scan(&host, &volumes());
+
+    assert_eq!(
+        items(&report),
+        [remove_volume("alpha"), remove_volume("beta")]
+    );
+    Ok(())
+}
+
+#[test]
+fn tool_list_item_with_shell_syntax_is_refused() -> TestResult {
+    let home = home("tool-list-hostile")?;
+    let host = FakeHost::new(&home).with_tool(&LIST, Ok("good\nbad;rm -rf ~\n"));
+
+    let report = scan(&host, &volumes());
+
+    assert_eq!(items(&report), [remove_volume("good")]);
+    assert!(matches!(
+        reasons(&report).as_slice(),
+        [Reason::Denied { .. }]
+    ));
+    Ok(())
+}
+
+#[test]
+fn failing_list_tool_is_reported() -> TestResult {
+    let home = home("tool-list-failed")?;
+    let host = FakeHost::new(&home).with_tool(
+        &LIST,
+        Err(ToolError::Status(String::from("exit status: 1"))),
+    );
+
+    let report = scan(&host, &volumes());
+
+    assert_eq!(items(&report), []);
+    assert_eq!(
+        reasons(&report),
+        [Reason::ToolFailed {
+            message: String::from("exited with exit status: 1")
+        }]
+    );
+    Ok(())
+}
+
+#[test]
+fn no_items_target_is_one_tool_call() -> TestResult {
+    let home = home("no-items")?;
+    let host = FakeHost::new(&home);
+
+    let report = scan(
+        &host,
+        &Sample {
+            select: "none",
+            clean: PRUNE,
+            ..Sample::default()
+        }
+        .yaml(),
+    );
+
+    let sizes: Vec<Option<u64>> = report
+        .entities
+        .iter()
+        .flat_map(|entity| &entity.targets)
+        .flat_map(|target| &target.items)
+        .map(|item| item.size_bytes)
+        .collect();
+    assert_eq!(sizes, [None]);
+    Ok(())
+}
+
+#[test]
+fn path_cleaned_by_a_tool_is_measured() -> TestResult {
+    let home = home("tool-path")?;
+    write(&home.join(".cache/uv/archive/blob"), "x")?;
+    let host = FakeHost::new(&home);
+
+    let report = scan(
+        &host,
+        &Sample {
+            select: r#"{ path: "{cache}/uv" }"#,
+            clean: "{ run_tool: [uv, cache, clean] }",
+            ..Sample::default()
+        }
+        .yaml(),
+    );
+
+    let expected = detect::measure(&home.join(".cache/uv"))?.bytes;
+    let found: Vec<(Option<u64>, Action)> = report
+        .entities
+        .iter()
+        .flat_map(|entity| &entity.targets)
+        .flat_map(|target| &target.items)
+        .map(|item| (item.size_bytes, item.action.clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            Some(expected),
+            Action::RunTool {
+                argv: vec![
+                    String::from("uv"),
+                    String::from("cache"),
+                    String::from("clean")
+                ]
+            }
+        )]
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn hard_linked_file_is_counted_once() -> TestResult {
+    let home = home("hard-link")?;
+    let directory = home.join("tree");
+    write(&directory.join("one"), &"x".repeat(64 * 1024))?;
+    let single = detect::measure(&directory)?.bytes;
+
+    fs::hard_link(directory.join("one"), directory.join("two"))?;
+
+    assert_eq!(detect::measure(&directory)?.bytes, single);
+    Ok(())
+}
+
+#[test]
+fn built_in_pack_scans_on_an_empty_home() -> TestResult {
+    let home = home("built-in")?;
+    let host = FakeHost::new(&home)
+        .with_program("uv")
+        .with_program("npm")
+        .with_program("docker")
+        .with_tool(&LIST, Ok(""));
+    let catalog = definitions::load(definitions::built_in_sources(), &CommandPolicy::built_in());
+
+    let report = detect::scan(&catalog, &host, &Validator::for_host(&host));
+
+    let ids: Vec<&str> = report
+        .entities
+        .iter()
+        .map(|entity| entity.id.as_str())
+        .collect();
+    assert_eq!(ids, ["docker", "npm", "projects", "uv"]);
+    assert_eq!(report.not_cleaned, []);
+    Ok(())
+}
+
+/// The sizes of a `docker system prune` target sized by `estimate`.
+fn estimated_sizes(host: &FakeHost, estimate: &str) -> Vec<Option<u64>> {
+    let report = scan(
+        host,
+        &Sample {
+            select: "none",
+            clean: PRUNE,
+            extra: &format!("    estimate:\n{estimate}"),
+            ..Sample::default()
+        }
+        .yaml(),
+    );
+
+    report
+        .entities
+        .iter()
+        .flat_map(|entity| &entity.targets)
+        .flat_map(|target| &target.items)
+        .map(|item| item.size_bytes)
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn usage_estimate_counts_the_readable_files_less_what_is_kept() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = home("estimate-usage")?;
+    let journal = home.join(".cache/journal");
+    write(&journal.join("system/one.journal"), &"x".repeat(64 * 1024))?;
+
+    let file = detect::measure(&journal.join("system/one.journal"))?.bytes;
+
+    let locked = journal.join("partial");
+    fs::create_dir(&locked)?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+
+    let sizes = estimated_sizes(
+        &FakeHost::new(&home),
+        "      usage:\n        path: \"{cache}/journal\"\n        keep_bytes: 4096\n",
+    );
+    let missing = estimated_sizes(
+        &FakeHost::new(&home),
+        "      usage:\n        path: \"{cache}/gone\"\n",
+    );
+
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
+    assert_eq!(sizes, [Some(file - 4096)]);
+    assert_eq!(missing, [Some(0)]);
+    Ok(())
+}
+
+#[cfg(unix)]
+const DEAD_PATHS: [&str; 3] = ["nix-store", "--gc", "--print-dead"];
+
+#[cfg(unix)]
+#[test]
+fn listed_paths_estimate_counts_every_absolute_path_once() -> TestResult {
+    let home = home("estimate-listed")?;
+    let store = home.join("store");
+
+    write(&store.join("aaa-one/lib/blob"), &"x".repeat(64 * 1024))?;
+    write(&store.join("bbb-two"), &"y".repeat(16 * 1024))?;
+    fs::hard_link(store.join("bbb-two"), store.join("ccc-link"))?;
+
+    let expected = detect::measure(&store.join("aaa-one/lib/blob"))?.bytes
+        + detect::measure(&store.join("bbb-two"))?.bytes;
+
+    let listing = format!(
+        "{}\n{}\n{}\nCargo.toml\n{}\n",
+        store.join("aaa-one").display(),
+        store.join("bbb-two").display(),
+        store.join("ccc-link").display(),
+        store.join("ddd-gone").display(),
+    );
+    let host = FakeHost::new(&home).with_tool(&DEAD_PATHS, Ok(&listing));
+
+    let sizes = estimated_sizes(
+        &host,
+        "      listed_paths: [nix-store, --gc, --print-dead]\n",
+    );
+
+    assert_eq!(sizes, [Some(expected)]);
+    Ok(())
+}
+
+const DOCKER_USAGE: [&str; 5] = ["docker", "system", "df", "--format", "json"];
+
+const DOCKER_SIZES: &str = "      tool_sizes:\n        tool: [docker, system, df, --format, json]\n        matching:\n          Type: [Images, Containers, Build Cache]\n        size: Reclaimable\n";
+
+#[test]
+fn a_failed_estimate_leaves_the_size_unknown_and_the_item_offered() -> TestResult {
+    let home = home("estimate-failed")?;
+    let outputs = [
+        Ok(r#"{"Reclaimable":"1.5 parsecs","Type":"Images"}"#),
+        Ok("Cannot connect to the Docker daemon\n"),
+        Err(ToolError::Status(String::from("exit status: 1"))),
+    ];
+
+    for output in outputs {
+        let host = FakeHost::new(&home).with_tool(&DOCKER_USAGE, output.clone());
+
+        assert_eq!(estimated_sizes(&host, DOCKER_SIZES), [None], "{output:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn tool_sizes_estimate_needs_every_matching_field() -> TestResult {
+    let home = home("estimate-tool-sizes-fields")?;
+    let output = r#"{"Reclaimable":"1kB","Type":"Images"}
+{"Reclaimable":"2MB (5%)","Type":"Containers"}
+{"Reclaimable":"20kB"}
+"#;
+    let host = FakeHost::new(&home).with_tool(&DOCKER_USAGE, Ok(output));
+    let every_line = "      tool_sizes:\n        tool: [docker, system, df, --format, json]\n        size: Reclaimable\n";
+
+    assert_eq!(estimated_sizes(&host, DOCKER_SIZES), [Some(2_001_000)]);
+    assert_eq!(estimated_sizes(&host, every_line), [Some(2_021_000)]);
+    Ok(())
+}

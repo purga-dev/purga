@@ -1,0 +1,24 @@
+schema: 1
+id: claude-code
+kind: application
+name: Claude Code
+tags: [cli, dev]
+detect:
+  any:
+    - program: claude
+    - path: "{data}/claude/versions"
+
+targets:
+  - id: old-versions
+    label: Old versions
+    description: >-
+      Binaries of earlier Claude Code versions. The newest one and the one the
+      `claude` launcher points at stay.
+    risk: safe
+    os: [linux]
+    select:
+      versions:
+        dir: "{data}/claude/versions"
+        keep_newest: 1
+        keep_launcher: claude
+    clean: delete

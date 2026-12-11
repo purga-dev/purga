@@ -1,0 +1,22 @@
+schema: 1
+id: playwright
+kind: toolchain
+name: Playwright
+tags: [testing, cache, dev]
+detect:
+  any:
+    - path: { env: PLAYWRIGHT_BROWSERS_PATH, default: "{cache}/ms-playwright" }
+
+targets:
+  - id: cache
+    label: Downloaded browsers
+    description: >-
+      Browsers Playwright downloaded. `playwright install` downloads them
+      again, several hundred megabytes.
+    risk: risky
+    os: [linux]
+    owners:
+      - command: ms-playwright
+    select:
+      path: { env: PLAYWRIGHT_BROWSERS_PATH, default: "{cache}/ms-playwright" }
+    clean: delete
