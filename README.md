@@ -1,0 +1,120 @@
+# `purga`
+
+`purga` frees disk space on Linux, macOS and Windows. It finds caches and build leftovers of the tools you use, shows how much space each one takes, and cleans only what you name. Every path and command goes through a safety check first.
+
+> [!WARNING]
+> `purga` is a beta. Commands, output and file formats may change in any release.
+
+## Install
+
+```sh
+cargo install purga --locked
+```
+
+## Use
+
+### Scan
+
+See what `purga` can clean. This changes nothing:
+
+```sh
+purga scan
+```
+
+```text
+cargo/registry-cache  safe  1.1 GiB  1 item  Downloaded crates
+coredump/dumps  risky  334.4 MiB  29 items  Crash dumps
+go/build-cache  safe  248.0 MiB  1 item  Build cache
+```
+
+<details>
+<summary>The rest of the output</summary>
+
+```text
+npm/cache  safe  488.3 MiB  1 item  Package cache
+pip/cache  safe  324.3 MiB  1 item  pip cache
+projects/artifacts  risky  2.3 GiB  2 items  Dependency and build directories
+trash/home-trash  unsafe  85.8 MiB  1 item  Home trash
+held back  coredump/dumps  1 item, `--json` gives each reason
+```
+
+</details>
+
+Each line shows a target, its risk (`safe`, `risky`, `unsafe` or `protected`), its size and what it is. A `held back` line counts what the scan found but won't offer, such as a cache whose program is running. `purga scan --json` prints the full report.
+
+### Clean
+
+See what cleaning would do, then clean:
+
+```sh
+purga clean npm
+purga clean --yes npm
+```
+
+`purga clean` takes ids or tags of definitions. Without `--yes` it only prints the plan and exits with code 2. Items that need root run under `sudo`, which may ask for your password. It never cleans an `unsafe` or `protected` target; clean those with `purga apply`.
+
+### Apply
+
+`purga apply <selection.json>` cleans the items of a selection file. A selection file is the only way to clean an `unsafe` item, and to confirm a `protected` one.
+
+Each item copies `entity_id`, `target_id` and `action` of one item from `purga scan --json`. A `protected` item also needs its `entity_id/target_id` in `protected_overrides`. Emptying the trash:
+
+```json
+{
+  "schema": 1,
+  "items": [
+    {
+      "entity_id": "trash",
+      "target_id": "home-trash",
+      "action": { "verb": "delete", "path": "/home/me/.local/share/Trash" }
+    }
+  ]
+}
+```
+
+### Lint
+
+Check definition files, the YAML files described under [Definitions](#definitions):
+
+```sh
+purga lint
+purga lint my-tool.yaml
+```
+
+## Definitions
+
+What `purga` can clean lives in YAML files, one per tool. The built-in ones cover package caches such as `npm`, `pip`, `uv`, `cargo` and `go`, Docker, Flatpak, Nix, the systemd journal, core dumps, project build directories and more. Add your own to `definitions/` in the config directory below, no rebuild needed, and check them with `purga lint`.
+
+## Safety
+
+- A validator checks every path and command right before `purga` acts on it, whatever a definition says.
+- Paths outside your home are refused. So are folders with keys and passwords inside your home, such as `~/.ssh`, `~/.gnupg`, `~/.config` (or `$XDG_CONFIG_HOME`), `~/.netrc`, the GNOME keyring, the macOS keychain, the Windows credential store and Firefox profiles.
+- The one exception is core dumps: `sudo rm` removes them one file at a time, only from `/var/lib/systemd/coredump`.
+- Commands are limited to the ones the built-in definitions run, so a definition of your own can't add a new one.
+- Cleaning deletes for good: there's no undo. Every action is written to an operations log.
+
+## Where `purga` keeps its files
+
+The config directory holds your definitions. The state directory holds the operations log.
+
+| Directory | Linux | macOS | Windows |
+| --------- | ----- | ----- | ------- |
+| config | `~/.config/purga` | `~/.config/purga` | `%APPDATA%\purga` |
+| state | `~/.local/state/purga` | `~/Library/Application Support/purga` | `%LOCALAPPDATA%\purga` |
+
+`$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` move them on every system. `$PURGA_CONFIG_DIR` and `$PURGA_STATE_DIR` name the directories themselves and win over the XDG variables.
+
+## Build
+
+```sh
+cargo build --release
+just ci
+```
+
+The workspace has two crates: `purga-core`, the library, and `purga`, the command line.
+
+## License
+
+Copyright (c) 2026-present Danipulok.
+
+`purga` is licensed under the [GNU Affero General Public License, version 3 or later](LICENSE). You can use, change and share it, but a program built on it, a network service included, must be released under the same license with its source.

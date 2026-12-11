@@ -12,6 +12,7 @@ use std::process::Command;
 use common::{FakeHost, Sample, TestResult, home, strings, write};
 use purga::cli::{self, Console, FAILURE, SUCCESS, USAGE};
 use purga_core::host::ToolError;
+use purga_core::model::{Action, Selection};
 
 fn tool() -> String {
     Sample {
@@ -358,6 +359,42 @@ fn clean_skips_unsafe_and_protected_targets() -> TestResult {
         assert!(item.exists());
     }
 
+    Ok(())
+}
+
+#[test]
+fn the_readme_selection_example_applies() -> TestResult {
+    let readme = include_str!("../../../README.md");
+    let example = readme
+        .split("```json\n")
+        .nth(1)
+        .and_then(|rest| rest.split("```").next())
+        .ok_or("the README shows no JSON block")?;
+
+    let mut selection: Selection = serde_json::from_str(example)?;
+    let home = home("readme-example")?;
+    write(&home.join(".local/share/Trash/files/old"), "old")?;
+    for item in &mut selection.items {
+        if let Action::Delete { path } = &mut item.action {
+            *path = home.join(path.strip_prefix("/home/me")?);
+        }
+    }
+
+    let file = home.join("../selection.json");
+    fs::write(&file, serde_json::to_string(&selection)?)?;
+
+    let ran = run(
+        &FakeHost::new(&home),
+        &["apply", &file.display().to_string(), "--dry-run"],
+    )?;
+
+    assert!(!selection.items.is_empty());
+    assert_eq!(
+        (ran.code, ran.stderr),
+        (SUCCESS, String::new()),
+        "{}",
+        ran.stdout
+    );
     Ok(())
 }
 
