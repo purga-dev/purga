@@ -6,6 +6,8 @@ set shell := ["bash", "-uc"]
 #  https://doc.rust-lang.org/std/process/struct.Command.html#method.new
 set windows-shell := ["sh", "-uc"]
 
+version := `sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml`
+
 [doc("Show the recipes")]
 default:
     @just --list
@@ -49,3 +51,63 @@ test-msrv:
     msrv=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
     rustup toolchain install "$msrv" --profile minimal
     cargo "+$msrv" test --workspace --locked
+
+[group("release")]
+[doc("Build the release archive of `purga` for one target triple into `dist/`")]
+[positional-arguments]
+dist target:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name="purga-{{ version }}-$1"
+    executable=purga
+    if [[ "$1" == *windows* ]]; then executable=purga.exe; fi
+
+    rustup target add "$1"
+    cargo build --release --locked -p purga --target "$1"
+
+    rm -rf "dist/$name"
+    mkdir -p "dist/$name"
+    cp LICENSE README.md "target/$1/release/$executable" "dist/$name/"
+    cd dist
+    if [[ "$1" == *windows* ]]; then
+        7z a -bso0 "$name.zip" "$name"
+    else
+        tar -czf "$name.tar.gz" "$name"
+    fi
+    rm -rf "$name"
+
+[group("release")]
+[doc("Check that the tag names the version in `Cargo.toml`")]
+[positional-arguments]
+release-check tag:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "$1" != "v{{ version }}" ]]; then
+        echo "release-check: tag $1 does not name version {{ version }} from Cargo.toml; bump the version or move the tag" >&2
+        exit 1
+    fi
+
+[group("release")]
+[doc("Create the GitHub Release of a tag from the archives in `dist/`, a pre-release when the tag has a `-`")]
+[positional-arguments]
+release-github tag:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    (cd dist && sha256sum -- * > SHA256SUMS)
+    prerelease=""
+    if [[ "$1" == *-* ]]; then prerelease="--prerelease"; fi
+    gh release create "$1" dist/* --verify-tag --title "$1" --notes "$(git cliff --latest)" $prerelease
+
+[group("release")]
+[doc("Publish `purga-core`, then `purga`, skipping a crate whose version crates.io already has")]
+publish:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    agent="purga-release (https://github.com/purga-dev/purga)"
+    for crate in purga-core purga; do
+        if curl --fail --silent --output /dev/null --user-agent "$agent" "https://crates.io/api/v1/crates/$crate/{{ version }}"; then
+            echo "$crate {{ version }} is already on crates.io"
+        else
+            cargo publish --locked -p "$crate"
+        fi
+    done

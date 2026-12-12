@@ -1,2 +1,5 @@
 # Build output of `cargo`
 /target
+
+# Release archives built by `just dist`
+/dist
