@@ -63,7 +63,7 @@ fn deletes_a_selected_item_and_logs_it() -> TestResult {
 
     let mut host = FakeHost::new(&home);
     host.now = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let item = home.join(".cache/sample");
+    let item = home.join(".cache").join("sample");
 
     let report = run(
         &host,
@@ -86,7 +86,7 @@ fn deletes_a_selected_item_and_logs_it() -> TestResult {
         log(&home)?,
         format!(
             "2023-11-14T22:13:20Z\tcleaned\tdelete\tsample/cache\t{size}\t{}\t\n",
-            item.display()
+            item.display().to_string().replace('\\', "\\\\")
         )
     );
     Ok(())

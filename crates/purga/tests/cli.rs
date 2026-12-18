@@ -66,7 +66,7 @@ struct Fixture {
 /// A sample cache of ten bytes and the definition that offers it.
 fn sample_cache(test: &str) -> Result<Fixture, Box<dyn std::error::Error>> {
     let home = home(test)?;
-    let item = home.join(".cache/sample");
+    let item = home.join(".cache").join("sample");
     write(&item.join("blob"), "0123456789")?;
 
     with_definition(&home, &Sample::default().yaml())?;
@@ -80,10 +80,12 @@ fn selection_file(home: &Path, items: &str) -> Result<String, Box<dyn std::error
 }
 
 fn delete_item(item: &Path) -> String {
-    format!(
-        r#"{{"entity_id": "sample", "target_id": "cache", "action": {{"verb": "delete", "path": "{}"}}}}"#,
-        item.display()
-    )
+    serde_json::json!({
+        "entity_id": "sample",
+        "target_id": "cache",
+        "action": {"verb": "delete", "path": item},
+    })
+    .to_string()
 }
 
 const TOOL_ITEM: &str = r#"{"entity_id": "sample", "target_id": "cache", "action": {"verb": "run_tool", "argv": ["apt-get", "clean"]}}"#;
