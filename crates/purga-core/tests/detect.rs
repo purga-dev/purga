@@ -54,7 +54,7 @@ fn whole_report_serializes_for_scan_json() -> TestResult {
 
     let report = scan(&host, &path_target("      path: \"{cache}/sample\""));
     let size = detect::measure(&home.join(".cache/sample"))?.bytes;
-    let path = home.join(".cache/sample").display().to_string();
+    let path = home.join(".cache").join("sample").display().to_string();
 
     assert!(size > 0);
     assert_eq!(
@@ -402,7 +402,10 @@ fn children_hold_back_an_entry_the_busy_tool_lists() -> TestResult {
         report.not_cleaned,
         [NotCleaned {
             item: Some(
-                home.join(".var/app/org.example.Open/cache")
+                home.join(".var")
+                    .join("app")
+                    .join("org.example.Open")
+                    .join("cache")
                     .display()
                     .to_string()
             ),
@@ -458,7 +461,7 @@ fn age_gate_holds_back_a_recent_item() -> TestResult {
     assert_eq!(
         report.not_cleaned,
         [NotCleaned {
-            item: Some(home.join(".cache/sample").display().to_string()),
+            item: Some(home.join(".cache").join("sample").display().to_string()),
             ..held_back(Reason::TooYoung {
                 age_days: 7,
                 changed_days_ago: 2
