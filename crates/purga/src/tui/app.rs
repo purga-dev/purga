@@ -39,6 +39,8 @@ pub enum Screen {
         entity: usize,
         target: usize,
     },
+    /// `y` checks every target [`App::checkable_targets`] lists.
+    ConfirmCheckAll,
     /// `y` applies the checked items.
     ConfirmApply,
     Help,
@@ -184,6 +186,18 @@ impl App {
         }
 
         self
+    }
+
+    /// The targets `check_all` checks: every offered one but an
+    /// unconfirmed protected one.
+    pub fn checkable_targets(&self) -> Vec<TargetIndex> {
+        (0..self.report.entities.len())
+            .flat_map(|entity| self.checkable(entity))
+            .filter_map(|row| match row {
+                Row::Target(entity, target) => Some((entity, target)),
+                Row::Entity(_) | Row::Item(..) => None,
+            })
+            .collect()
     }
 
     /// The checked targets, each once, in report order.
@@ -339,6 +353,17 @@ impl App {
 
                 Request::Nothing
             }
+            Screen::ConfirmCheckAll if keys::typed(key.code, 'y') => {
+                self.check_all();
+                self.screen = Screen::Browse;
+
+                Request::Nothing
+            }
+            Screen::ConfirmCheckAll => {
+                self.screen = Screen::Browse;
+
+                Request::Nothing
+            }
             Screen::ConfirmApply if keys::typed(key.code, 'y') => Request::Apply(self.selection()),
             Screen::ConfirmApply => {
                 self.screen = Screen::Browse;
@@ -388,6 +413,9 @@ impl App {
             }
             Some(Action::Check) => self.toggle(current),
             Some(Action::CheckSafe) => self.check_safe(),
+            Some(Action::CheckAll) if !self.checkable_targets().is_empty() => {
+                self.screen = Screen::ConfirmCheckAll;
+            }
             Some(Action::UncheckAll) => self.checked.clear(),
             Some(Action::Sort) => {
                 self.order = self.order.next();
@@ -399,7 +427,7 @@ impl App {
             }
             Some(Action::Clean) if self.checked.is_empty() => self.nothing_checked = true,
             Some(Action::Clean) => self.screen = Screen::ConfirmApply,
-            None => {}
+            Some(Action::CheckAll) | None => {}
         }
 
         Request::Nothing
@@ -595,11 +623,7 @@ impl App {
         };
 
         if let Row::Entity(entity) = row {
-            let targets: Vec<Row> = self
-                .offered_targets(entity)
-                .into_iter()
-                .filter(|target| self.unconfirmed_protected(*target).is_none())
-                .collect();
+            let targets = self.checkable(entity);
 
             let check = targets
                 .iter()
@@ -653,6 +677,13 @@ impl App {
         ranked.into_iter().map(|row| row.index).collect()
     }
 
+    fn checkable(&self, entity: usize) -> Vec<Row> {
+        self.offered_targets(entity)
+            .into_iter()
+            .filter(|target| self.unconfirmed_protected(*target).is_none())
+            .collect()
+    }
+
     /// The target rows of `entity` that offer at least one item, in row
     /// order.
     fn offered_targets(&self, entity: usize) -> Vec<Row> {
@@ -676,6 +707,12 @@ impl App {
             .into_iter()
             .map(|target| Row::Target(entity, target))
             .collect()
+    }
+
+    fn check_all(&mut self) {
+        for (entity, target) in self.checkable_targets() {
+            self.set(Row::Target(entity, target), true);
+        }
     }
 
     fn check_safe(&mut self) {

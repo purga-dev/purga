@@ -85,6 +85,7 @@ A key is one character or a name: `space`, `enter`, `esc`, `tab`, `backspace`, `
 - `open_all` (`Z`)
 - `check` (`space`)
 - `check_safe` (`a`)
+- `check_all` (`A`)
 - `uncheck_all` (`u`)
 - `sort` (`s`)
 - `reverse` (`S`)

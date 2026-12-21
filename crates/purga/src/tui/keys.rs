@@ -21,6 +21,7 @@ pub enum Action {
     OpenAll,
     Check,
     CheckSafe,
+    CheckAll,
     UncheckAll,
     Sort,
     Reverse,
@@ -31,7 +32,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Down,
         Self::Up,
         Self::First,
@@ -44,6 +45,7 @@ impl Action {
         Self::OpenAll,
         Self::Check,
         Self::CheckSafe,
+        Self::CheckAll,
         Self::UncheckAll,
         Self::Sort,
         Self::Reverse,
@@ -68,6 +70,7 @@ impl Action {
             Self::OpenAll => "open_all",
             Self::Check => "check",
             Self::CheckSafe => "check_safe",
+            Self::CheckAll => "check_all",
             Self::UncheckAll => "uncheck_all",
             Self::Sort => "sort",
             Self::Reverse => "reverse",
@@ -92,6 +95,7 @@ impl Action {
             Self::OpenAll => "open every row",
             Self::Check => "check or uncheck the row",
             Self::CheckSafe => "check every safe target",
+            Self::CheckAll => "check all but unconfirmed protected targets, asks first",
             Self::UncheckAll => "uncheck everything",
             Self::Sort => "sort by size, by risk or by name",
             Self::Reverse => "reverse the order",
@@ -120,6 +124,7 @@ impl Action {
             Self::OpenAll => &[KeyCode::Char('Z')],
             Self::Check => &[KeyCode::Char(' ')],
             Self::CheckSafe => &[KeyCode::Char('a')],
+            Self::CheckAll => &[KeyCode::Char('A')],
             Self::UncheckAll => &[KeyCode::Char('u')],
             Self::Sort => &[KeyCode::Char('s')],
             Self::Reverse => &[KeyCode::Char('S')],

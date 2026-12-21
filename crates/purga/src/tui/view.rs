@@ -14,7 +14,7 @@ use crate::format::{count, format_size, is_problem, total_size};
 
 /// The footer's entries: the actions whose first keys it shows, and what
 /// it calls them.
-const FOOTER: [(&[Action], &str); 12] = [
+const FOOTER: [(&[Action], &str); 13] = [
     (&[Action::Down, Action::Up], "move"),
     (&[Action::Close, Action::Open], "close/open"),
     (&[Action::Check], "check"),
@@ -24,6 +24,7 @@ const FOOTER: [(&[Action], &str); 12] = [
     (&[Action::CloseAll, Action::OpenAll], "close/open all"),
     (&[Action::Sort], "sort"),
     (&[Action::Reverse], "reverse"),
+    (&[Action::CheckAll], "all"),
     (&[Action::Rescan], "rescan"),
     (&[Action::Help], "help"),
     (&[Action::Quit], "quit"),
@@ -110,6 +111,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             let text = format!("`{label}` is protected.\n\ny check it, any other key cancels");
             draw_modal(frame, "Protected", &text);
         }
+        Screen::ConfirmCheckAll => draw_modal(frame, "Check all", &check_all_summary(app)),
         Screen::ConfirmApply => draw_modal(frame, "Clean", &apply_summary(app)),
         Screen::Help => draw_help(frame, app),
     }
@@ -557,6 +559,24 @@ fn apply_summary(app: &App) -> String {
         count(items.len(), "item"),
         total_size(&sizes),
         actions.join("\n"),
+        data_warning(app, &targets)
+    )
+}
+
+fn check_all_summary(app: &App) -> String {
+    let targets = app.checkable_targets();
+    let sizes: Vec<Option<u64>> = targets
+        .iter()
+        .filter_map(|(entity, target)| app.target(*entity, *target))
+        .flat_map(|report| &report.items)
+        .map(|item| item.size_bytes)
+        .collect();
+
+    format!(
+        "Check {}, {} in {}?{}\n\ny checks them, any other key goes back",
+        count(targets.len(), "target"),
+        total_size(&sizes),
+        count(sizes.len(), "item"),
         data_warning(app, &targets)
     )
 }

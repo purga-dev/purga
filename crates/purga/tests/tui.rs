@@ -598,6 +598,7 @@ fn an_empty_scan_says_so() -> TestResult {
 
     mouse(&mut app, MouseEventKind::ScrollDown, 0, 1);
     mouse(&mut app, MouseEventKind::ScrollUp, 0, 1);
+    press(&mut app, "A");
     assert_eq!(screen_text(&mut app)?, empty);
 
     app = app.with_keys(Keymap::parse("rescan: [s]\nsort: [o]\nquit: [x]\n"));
@@ -2370,6 +2371,63 @@ fn a_click_finds_its_row_in_a_scrolled_tree_and_not_below_it() -> TestResult {
     mouse(&mut app, LEFT, 20, top + 1);
     assert_eq!(app.table.selected(), Some(1));
     assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    Ok(())
+}
+
+#[test]
+fn capital_a_checks_every_target_but_an_unconfirmed_protected_one_after_a_warning() -> TestResult {
+    let mut app = sortable("tui-check-all")?;
+
+    press(&mut app, "?");
+    let help = screen_at(&mut app, 80, 24)?;
+    assert!(
+        help.contains("check all but unconfirmed protected targets, asks first"),
+        "{help}"
+    );
+
+    press(&mut app, "?A");
+    let asked = screen_at(&mut app, 140, 20)?;
+    assert_eq!(app.screen, Screen::ConfirmCheckAll);
+    assert!(app.checked_targets().is_empty());
+
+    for line in [
+        "Check 3 targets, 60 B in 3 items?",
+        "Warning, these may hold data you want:",
+        "Sample: Sample notes",
+        "A all",
+    ] {
+        assert!(asked.contains(line), "{asked}");
+    }
+
+    press(&mut app, "x");
+    assert_eq!(app.screen, Screen::Browse);
+    assert!(app.checked_targets().is_empty());
+
+    press(&mut app, "Aн");
+    for target in 0..3 {
+        assert_eq!(app.check(Row::Target(0, target)), Check::Checked);
+    }
+
+    assert_eq!(app.check(Row::Target(1, 0)), Check::Unchecked);
+    assert_eq!(app.screen, Screen::Browse);
+
+    press(&mut app, "u");
+    let protected = app.rows().iter().position(|row| *row == Row::Target(1, 0));
+    app.table.select(protected);
+
+    press(&mut app, " y u");
+    assert_eq!(app.check(Row::Entity(1)), Check::Unchecked);
+
+    press(&mut app, "A");
+    let confirmed = screen_at(&mut app, 140, 20)?;
+    assert!(
+        confirmed.contains("Check 4 targets, 135 B in 5 items?"),
+        "{confirmed}"
+    );
+
+    press(&mut app, "y");
+    assert_eq!(app.check(Row::Target(1, 0)), Check::Checked);
 
     Ok(())
 }
