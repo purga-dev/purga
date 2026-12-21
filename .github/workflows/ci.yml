@@ -30,6 +30,9 @@ jobs:
       - name: Lint
         run: just lint
 
+      - name: Lint the workflows
+        run: just lint-workflows
+
   test:
     name: Test (${{ matrix.os }})
     strategy:

@@ -111,7 +111,7 @@ cargo build --release
 just ci
 ```
 
-The workspace has two crates: `purga-core`, the library, and `purga`, the command line.
+`just ci` also lints the workflows in Docker, so it needs Docker running. The workspace has two crates: `purga-core`, the library, and `purga`, the command line.
 
 ## License
 
