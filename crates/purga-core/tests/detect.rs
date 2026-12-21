@@ -60,6 +60,7 @@ fn whole_report_serializes_for_scan_json() -> TestResult {
     assert_eq!(
         serde_json::to_value(&report)?,
         json!({
+            "schema": 1,
             "entities": [{
                 "id": "sample",
                 "name": "Sample",

@@ -41,9 +41,15 @@ const DECIMAL_UNITS: [(&str, f64); 6] = [
     ("PB", 1e15),
 ];
 
+/// The version of the [`ScanReport`] shape, apart from the files this build
+/// reads, so a change to one never refuses the other.
+pub const REPORT_SCHEMA: u32 = 1;
+
 /// Everything one scan found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ScanReport {
+    /// Always [`REPORT_SCHEMA`], so a reader can tell a later shape apart.
+    pub schema: u32,
     pub entities: Vec<EntityReport>,
     /// Targets and items held back, each with its reason.
     pub not_cleaned: Vec<NotCleaned>,
@@ -147,6 +153,7 @@ pub fn scan(catalog: &Catalog, host: &dyn Host, validator: &Validator) -> ScanRe
     }
 
     ScanReport {
+        schema: REPORT_SCHEMA,
         entities,
         not_cleaned: scanner.not_cleaned,
     }

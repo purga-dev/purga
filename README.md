@@ -40,7 +40,7 @@ held back  coredump/dumps  1 item, `--json` gives each reason
 
 </details>
 
-Each line shows a target, its risk (`safe`, `risky`, `unsafe` or `protected`), its size and what it is. A `held back` line counts what the scan found but won't offer, such as a cache whose program is running. `purga scan --json` prints the full report.
+Each line shows a target, its risk (`safe`, `risky`, `unsafe` or `protected`), its size and what it is. A `held back` line counts what the scan found but won't offer, such as a cache whose program is running. `purga scan --json` prints the full report, whose `schema` field gives the version of its shape.
 
 ### Clean
 
