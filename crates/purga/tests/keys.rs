@@ -4,7 +4,7 @@
 mod common;
 
 use common::{TestResult, home};
-use purga::tui::keys::{Action, Keymap, KeysError};
+use purga::tui::keys::{self, Action, Keymap, KeysError};
 use ratatui::crossterm::event::KeyCode;
 
 #[test]
@@ -211,4 +211,40 @@ fn the_readme_names_every_action_and_its_example_parses() -> TestResult {
     }
 
     Ok(())
+}
+
+#[test]
+fn a_cyrillic_letter_runs_the_action_of_the_latin_key_in_its_place() -> TestResult {
+    let keys = Keymap::default();
+
+    assert_eq!(keys.action(KeyCode::Char('о')), Some(Action::Down));
+    assert_eq!(keys.action(KeyCode::Char('ф')), Some(Action::CheckSafe));
+    assert_eq!(keys.action(KeyCode::Char('й')), Some(Action::Quit));
+
+    assert_eq!(keys.action(KeyCode::Char('λ')), None);
+
+    let rebound = Keymap::parse("help: [H]\nrescan: [s]\ncheck: [ы]\n")?;
+    assert_eq!(rebound.action(KeyCode::Char('Р')), Some(Action::Help));
+    assert_eq!(rebound.action(KeyCode::Char('і')), Some(Action::Rescan));
+    assert_eq!(rebound.action(KeyCode::Char('ы')), Some(Action::Check));
+
+    let file = "open: [o]\nclose: [']']\nhelp: [\"'\"]\ncheck: ['\\']\nrescan: ['|']\n";
+    let punctuation = Keymap::parse(file)?;
+
+    assert_eq!(punctuation.action(KeyCode::Char('ў')), Some(Action::Open));
+
+    assert_eq!(punctuation.action(KeyCode::Char('ї')), Some(Action::Close));
+    assert_eq!(punctuation.action(KeyCode::Char('є')), Some(Action::Help));
+    assert_eq!(punctuation.action(KeyCode::Char('ґ')), Some(Action::Check));
+    assert_eq!(punctuation.action(KeyCode::Char('Ґ')), Some(Action::Rescan));
+
+    Ok(())
+}
+
+#[test]
+fn y_is_also_the_cyrillic_letter_in_its_place() {
+    assert!(keys::typed(KeyCode::Char('y'), 'y'));
+    assert!(keys::typed(KeyCode::Char('н'), 'y'));
+    assert!(!keys::typed(KeyCode::Char('n'), 'y'));
+    assert!(!keys::typed(KeyCode::Enter, 'y'));
 }

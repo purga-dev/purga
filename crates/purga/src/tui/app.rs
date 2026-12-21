@@ -10,7 +10,7 @@ use purga_core::model::{CleanupItem, Risk, SelectedItem, Selection};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::widgets::TableState;
 
-use super::keys::{Action, Keymap, KeysError};
+use super::keys::{self, Action, Keymap, KeysError};
 
 /// A visible row, by its indices into the scan report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -250,7 +250,7 @@ impl App {
 
         match self.screen {
             Screen::Browse => self.browse(key.code),
-            Screen::ConfirmProtected { entity, target } if key.code == KeyCode::Char('y') => {
+            Screen::ConfirmProtected { entity, target } if keys::typed(key.code, 'y') => {
                 self.confirm(entity, target);
                 self.screen = Screen::Browse;
 
@@ -261,9 +261,7 @@ impl App {
 
                 Request::Nothing
             }
-            Screen::ConfirmApply if key.code == KeyCode::Char('y') => {
-                Request::Apply(self.selection())
-            }
+            Screen::ConfirmApply if keys::typed(key.code, 'y') => Request::Apply(self.selection()),
             Screen::ConfirmApply => {
                 self.screen = Screen::Browse;
 

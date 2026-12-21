@@ -59,7 +59,9 @@ Run `purga` with no command in a terminal. It scans and shows what it found as a
 
 ### Key bindings
 
-To rebind the keys of the tree, write `keys.yaml` in the [config directory](#where-purga-keeps-its-files). An action the file names gets exactly the keys listed. Every other action keeps its defaults, minus any key the file took. `ctrl-c` always quits. `r` reads the file again, so an edit counts without restarting.
+The keys of the tree work with a Russian, Ukrainian or Belarusian layout on. A Cyrillic letter runs the action of the Latin key in its place. On the Belarusian layout, `і` runs the action of `s`, its place on the Ukrainian layout, not of `b`. The macOS Ukrainian layout swaps `и` and `і`, so there the key in the place of `s` runs the action of `b`, and the other way round.
+
+To rebind them, write `keys.yaml` in the [config directory](#where-purga-keeps-its-files). An action the file names gets exactly the keys listed. Every other action keeps its defaults, minus any key the file took. `ctrl-c` always quits. `r` reads the file again, so an edit counts without restarting.
 
 ```yaml
 down: [n, down]

@@ -1449,11 +1449,13 @@ fn a_symbol_typed_with_altgr_runs_its_rebound_key() -> TestResult {
 
     press(&mut app, "a");
     press(&mut app, "d");
-    let request = app.handle(KeyEvent::new(KeyCode::Char('y'), ctrl_alt));
-    assert_eq!(
-        (request, &app.screen),
-        (Request::Nothing, &Screen::ConfirmApply)
-    );
+    for letter in ['y', 'н'] {
+        let request = app.handle(KeyEvent::new(KeyCode::Char(letter), ctrl_alt));
+        assert_eq!(
+            (request, &app.screen),
+            (Request::Nothing, &Screen::ConfirmApply)
+        );
+    }
 
     press(&mut app, "n");
     app.handle(KeyEvent::new(KeyCode::Char('#'), ctrl_alt));
@@ -1536,6 +1538,18 @@ fn a_refused_keys_file_is_named_in_the_header_and_explained_in_the_help() -> Tes
         help.contains("keys.yaml not used, the defaults hold: `jump` is not an action"),
         "{help}"
     );
+
+    Ok(())
+}
+
+#[test]
+fn a_cyrillic_y_answers_both_questions() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-cyrillic-y")?;
+
+    press(&mut app, "jj н");
+    assert_eq!(app.check(Row::Target(0, 1)), Check::Checked);
+
+    assert!(matches!(press(&mut app, "dн"), Request::Apply(_)));
 
     Ok(())
 }

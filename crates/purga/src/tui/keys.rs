@@ -192,7 +192,16 @@ impl Keymap {
         Ok(Self { bindings })
     }
 
+    /// A character no binding takes is tried again as the Latin key at its
+    /// place on the keyboard, so the keys work with a Cyrillic layout on.
     pub fn action(&self, key: KeyCode) -> Option<Action> {
+        self.bound(key).or_else(|| match key {
+            KeyCode::Char(typed) => self.bound(KeyCode::Char(latin(typed)?)),
+            _ => None,
+        })
+    }
+
+    fn bound(&self, key: KeyCode) -> Option<Action> {
         self.bindings
             .iter()
             .find(|(bound, _)| *bound == key)
@@ -239,6 +248,30 @@ fn bind(
     Ok(())
 }
 
+/// The Cyrillic letters of the Russian, Ukrainian and Belarusian layouts beside the QWERTY keys
+/// they share a place with; `і` is on `s` as in Ukrainian, Belarusian has it on `b`.
+/// https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/2ec770a0085bf776de749e185ca40e50213fb21f/symbols/ru
+/// https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/2ec770a0085bf776de749e185ca40e50213fb21f/symbols/ua
+/// https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/2ec770a0085bf776de749e185ca40e50213fb21f/symbols/by
+const CYRILLIC: [(&str, &str); 2] = [
+    (
+        "йцукенгшщзхъфывапролджэячсмитьбюёіїєўґ",
+        "qwertyuiop[]asdfghjkl;'zxcvbnm,.`s]'o\\",
+    ),
+    (
+        "ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁІЇЄЎҐ",
+        "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~S}\"O|",
+    ),
+];
+
+fn latin(typed: char) -> Option<char> {
+    CYRILLIC.iter().find_map(|(cyrillic, qwerty)| {
+        let place = cyrillic.chars().position(|letter| letter == typed)?;
+
+        qwerty.chars().nth(place)
+    })
+}
+
 fn parse_key(name: &str) -> Option<KeyCode> {
     let mut characters = name.chars();
     if let (Some(single), None) = (characters.next(), characters.next()) {
@@ -262,5 +295,14 @@ fn label(key: KeyCode) -> String {
             .iter()
             .find(|(_, known)| *known == other)
             .map_or_else(|| other.to_string(), |(name, _)| (*name).to_owned()),
+    }
+}
+
+/// Whether `key` is `wanted`, or the Cyrillic letter at its place, for the
+/// answers no `keys.yaml` rebinds.
+pub fn typed(key: KeyCode, wanted: char) -> bool {
+    match key {
+        KeyCode::Char(character) => character == wanted || latin(character) == Some(wanted),
+        _ => false,
     }
 }
