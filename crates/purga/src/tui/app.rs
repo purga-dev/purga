@@ -63,10 +63,45 @@ pub enum Request {
     Apply(Selection),
 }
 
+/// What the tree is sorted by; each starts in its natural direction:
+/// largest, riskiest, or A to Z first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortKey {
+    Size,
+    Risk,
+    Name,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Order {
+    pub key: SortKey,
+    /// The natural direction turned around.
+    pub reversed: bool,
+}
+
+impl Order {
+    /// The next key, in its natural direction.
+    fn next(self) -> Self {
+        let key = match self.key {
+            SortKey::Size => SortKey::Risk,
+            SortKey::Risk => SortKey::Name,
+            SortKey::Name => SortKey::Size,
+        };
+
+        Self {
+            key,
+            reversed: false,
+        }
+    }
+}
+
 /// A row to order, by its index among its siblings.
 struct Ranked {
     index: usize,
     size: Option<u64>,
+    risk: Option<Risk>,
+    /// The text the row shows, lowercased.
+    name: String,
 }
 
 type ItemIndex = (usize, usize, usize);
@@ -111,6 +146,7 @@ pub struct App {
     last_click: Option<RowClick>,
     /// How many lines of help are scrolled off its top.
     pub help_scroll: u16,
+    pub order: Order,
 }
 
 impl App {
@@ -132,6 +168,10 @@ impl App {
             table_area: Rect::default(),
             last_click: None,
             help_scroll: 0,
+            order: Order {
+                key: SortKey::Size,
+                reversed: false,
+            },
         }
     }
 
@@ -171,17 +211,19 @@ impl App {
             .max()
     }
 
-    /// The visible rows, largest first.
+    /// The visible rows, in [`Self::order`].
     pub fn rows(&self) -> Vec<Row> {
         let mut rows = Vec::new();
 
-        let entities = largest_first(self.report.entities.iter().enumerate().map(
+        let entities = self.ordered(self.report.entities.iter().enumerate().map(
             |(index, entity)| {
                 let sizes = entity.targets.iter().flat_map(|target| &target.items);
 
                 Ranked {
                     index,
                     size: known_size(sizes.map(|item| item.size_bytes)),
+                    risk: self.highest_risk(index),
+                    name: entity.name.to_lowercase(),
                 }
             },
         ));
@@ -219,9 +261,11 @@ impl App {
             return;
         };
 
-        let items = largest_first(report.items.iter().enumerate().map(|(index, item)| Ranked {
+        let items = self.ordered(report.items.iter().enumerate().map(|(index, item)| Ranked {
             index,
             size: item.size_bytes,
+            risk: Some(item.risk),
+            name: item.action.subject().to_lowercase(),
         }));
 
         rows.extend(
@@ -345,6 +389,14 @@ impl App {
             Some(Action::Check) => self.toggle(current),
             Some(Action::CheckSafe) => self.check_safe(),
             Some(Action::UncheckAll) => self.checked.clear(),
+            Some(Action::Sort) => {
+                self.order = self.order.next();
+                self.select_row(current);
+            }
+            Some(Action::Reverse) => {
+                self.order.reversed = !self.order.reversed;
+                self.select_row(current);
+            }
             Some(Action::Clean) if self.checked.is_empty() => self.nothing_checked = true,
             Some(Action::Clean) => self.screen = Screen::ConfirmApply,
             None => {}
@@ -584,6 +636,23 @@ impl App {
         (is_protected && !is_confirmed).then_some(Row::Target(entity, target))
     }
 
+    /// Indices in [`Self::order`], unknown sizes after known ones; a tie
+    /// keeps report order, and a reversed order turns the whole list around.
+    fn ordered(&self, ranked: impl Iterator<Item = Ranked>) -> Vec<usize> {
+        let mut ranked: Vec<Ranked> = ranked.collect();
+        match self.order.key {
+            SortKey::Size => ranked.sort_by_key(|row| std::cmp::Reverse(row.size)),
+            SortKey::Risk => ranked.sort_by_key(|row| std::cmp::Reverse(row.risk)),
+            SortKey::Name => ranked.sort_by(|left, right| left.name.cmp(&right.name)),
+        }
+
+        if self.order.reversed {
+            ranked.reverse();
+        }
+
+        ranked.into_iter().map(|row| row.index).collect()
+    }
+
     /// The target rows of `entity` that offer at least one item, in row
     /// order.
     fn offered_targets(&self, entity: usize) -> Vec<Row> {
@@ -599,9 +668,11 @@ impl App {
             .map(|(index, target)| Ranked {
                 index,
                 size: known_size(target.items.iter().map(|item| item.size_bytes)),
+                risk: Some(target.risk),
+                name: target.label.to_lowercase(),
             });
 
-        largest_first(sized)
+        self.ordered(sized)
             .into_iter()
             .map(|target| Row::Target(entity, target))
             .collect()
@@ -690,14 +761,6 @@ impl App {
             protected_overrides,
         }
     }
-}
-
-/// Indices, largest first and unknown sizes last; a tie keeps report order.
-fn largest_first(ranked: impl Iterator<Item = Ranked>) -> Vec<usize> {
-    let mut ranked: Vec<Ranked> = ranked.collect();
-    ranked.sort_by_key(|row| std::cmp::Reverse(row.size));
-
-    ranked.into_iter().map(|row| row.index).collect()
 }
 
 /// The sum of the known sizes; `None` when no size is known.

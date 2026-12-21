@@ -22,6 +22,8 @@ pub enum Action {
     Check,
     CheckSafe,
     UncheckAll,
+    Sort,
+    Reverse,
     Clean,
     Rescan,
     Help,
@@ -29,7 +31,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::Down,
         Self::Up,
         Self::First,
@@ -43,6 +45,8 @@ impl Action {
         Self::Check,
         Self::CheckSafe,
         Self::UncheckAll,
+        Self::Sort,
+        Self::Reverse,
         Self::Clean,
         Self::Rescan,
         Self::Help,
@@ -65,6 +69,8 @@ impl Action {
             Self::Check => "check",
             Self::CheckSafe => "check_safe",
             Self::UncheckAll => "uncheck_all",
+            Self::Sort => "sort",
+            Self::Reverse => "reverse",
             Self::Clean => "clean",
             Self::Rescan => "rescan",
             Self::Help => "help",
@@ -87,6 +93,8 @@ impl Action {
             Self::Check => "check or uncheck the row",
             Self::CheckSafe => "check every safe target",
             Self::UncheckAll => "uncheck everything",
+            Self::Sort => "sort by size, by risk or by name",
+            Self::Reverse => "reverse the order",
             Self::Clean => "review the checked items and clean them",
             Self::Rescan => "scan again",
             Self::Help => "show the keys",
@@ -113,6 +121,8 @@ impl Action {
             Self::Check => &[KeyCode::Char(' ')],
             Self::CheckSafe => &[KeyCode::Char('a')],
             Self::UncheckAll => &[KeyCode::Char('u')],
+            Self::Sort => &[KeyCode::Char('s')],
+            Self::Reverse => &[KeyCode::Char('S')],
             Self::Clean => &[KeyCode::Enter, KeyCode::Char('d')],
             Self::Rescan => &[KeyCode::Char('r')],
             Self::Help => &[KeyCode::Char('?')],

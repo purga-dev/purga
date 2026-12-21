@@ -8,13 +8,13 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row as TableRow, Table, Wrap};
 
-use super::app::{App, Check, CleanRun, Row, Screen};
+use super::app::{App, Check, CleanRun, Row, Screen, SortKey};
 use super::keys::{Action, Keymap};
 use crate::format::{count, format_size, is_problem, total_size};
 
 /// The footer's entries: the actions whose first keys it shows, and what
 /// it calls them.
-const FOOTER: [(&[Action], &str); 10] = [
+const FOOTER: [(&[Action], &str); 12] = [
     (&[Action::Down, Action::Up], "move"),
     (&[Action::Close, Action::Open], "close/open"),
     (&[Action::Check], "check"),
@@ -22,6 +22,8 @@ const FOOTER: [(&[Action], &str); 10] = [
     (&[Action::UncheckAll], "none"),
     (&[Action::Clean], "clean"),
     (&[Action::CloseAll, Action::OpenAll], "close/open all"),
+    (&[Action::Sort], "sort"),
+    (&[Action::Reverse], "reverse"),
     (&[Action::Rescan], "rescan"),
     (&[Action::Help], "help"),
     (&[Action::Quit], "quit"),
@@ -294,7 +296,22 @@ fn draw_table(frame: &mut Frame, app: &mut App, area: Rect) {
     let last_offset = rows.len().saturating_sub(shown);
     *app.table.offset_mut() = app.table.offset().min(last_offset);
 
-    let titles = ["Name", "Risk", "Size", "Items"];
+    let title = |name: &'static str, key: SortKey| {
+        if key != app.order.key {
+            return Cell::from(name);
+        }
+
+        let arrow = if app.order.reversed { "▲" } else { "▼" };
+
+        Cell::from(format!("{name} {arrow}"))
+    };
+
+    let titles = [
+        title("Name", SortKey::Name),
+        title("Risk", SortKey::Risk),
+        title("Size", SortKey::Size),
+        Cell::from("Items"),
+    ];
 
     let columns = COLUMNS
         .iter()

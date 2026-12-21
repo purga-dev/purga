@@ -17,7 +17,7 @@ use purga_core::apply::{self, ItemOutcome, Mode, Outcome, Refusal};
 use purga_core::definitions::Catalog;
 use purga_core::detect;
 use purga_core::host::{Host, ToolError};
-use purga_core::model::{Action, SelectedItem, Selection};
+use purga_core::model::{Action, Risk, SelectedItem, Selection};
 use purga_core::validator::Validator;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -600,7 +600,7 @@ fn an_empty_scan_says_so() -> TestResult {
     mouse(&mut app, MouseEventKind::ScrollUp, 0, 1);
     assert_eq!(screen_text(&mut app)?, empty);
 
-    app = app.with_keys(Keymap::parse("rescan: [s]\nquit: [x]\n"));
+    app = app.with_keys(Keymap::parse("rescan: [s]\nsort: [o]\nquit: [x]\n"));
     let rebound = screen_text(&mut app)?;
     assert!(rebound.contains("s scans again, x quits."), "{rebound}");
 
@@ -1135,6 +1135,152 @@ fn a_checks_only_the_safe_targets() -> TestResult {
     Ok(())
 }
 
+/// Size and name each put every level in an order unlike the scan's, and the names mix
+/// upper and lower case, so a sort that minded case would give yet another order.
+fn sortable(test: &str) -> Result<App, Box<dyn std::error::Error>> {
+    let home = home(test)?;
+    for name in ["safe", "risky", "unsafe"] {
+        write(&home.join(format!(".cache/{name}/blob")), "0123456789")?;
+    }
+
+    let host = FakeHost::new(&home);
+    let mut report = detect::scan(&catalog(THREE_RISKS), &host, &Validator::for_host(&host));
+    let sample = report.entities.first_mut().ok_or("no entity")?;
+    for (target, size) in sample.targets.iter_mut().zip([30, 10, 20]) {
+        let item = target.items.first_mut().ok_or("no item")?;
+        item.size_bytes = Some(size);
+    }
+
+    let builds = sample.targets.get_mut(1).ok_or("no target")?;
+    builds.label = String::from("sample builds");
+
+    let mut another = sample.clone();
+    another.name = String::from("another");
+    another.targets.truncate(1);
+
+    let target = another.targets.first_mut().ok_or("no target")?;
+    target.risk = Risk::Protected;
+
+    let mut second = target.items.first().ok_or("no item")?.clone();
+    second.action = Action::Delete {
+        path: home.join(".cache").join("Zzz"),
+    };
+
+    second.size_bytes = Some(5);
+    target.items.insert(0, second);
+
+    let first = target.items.last_mut().ok_or("no item")?;
+    first.size_bytes = Some(70);
+
+    report.entities.push(another);
+
+    let mut app = App::new(report, Vec::new());
+    press(&mut app, "jl");
+
+    Ok(app)
+}
+
+type Step = (
+    &'static str,
+    &'static str,
+    [usize; 2],
+    [usize; 3],
+    [usize; 2],
+);
+
+#[test]
+fn s_sorts_by_size_risk_or_name_and_capital_s_turns_the_order_around() -> TestResult {
+    let mut app = sortable("tui-sort")?;
+
+    // Keys and column title, then the order of the entities, of `Sample`'s
+    //  targets and of `another`'s items.
+    let steps: [Step; 6] = [
+        ("", "Size ▼", [1, 0], [0, 2, 1], [1, 0]),
+        ("s", "Risk ▼", [1, 0], [2, 1, 0], [0, 1]),
+        ("S", "Risk ▲", [0, 1], [0, 1, 2], [1, 0]),
+        ("Ss", "Name ▼", [1, 0], [1, 0, 2], [1, 0]),
+        ("S", "Name ▲", [0, 1], [2, 0, 1], [0, 1]),
+        ("sS", "Size ▲", [0, 1], [1, 2, 0], [0, 1]),
+    ];
+
+    for (keys, column, entities, targets, items) in steps {
+        press(&mut app, keys);
+
+        let rows = app.rows();
+        let screen = screen_at(&mut app, 140, 20)?;
+
+        assert!(screen.contains("s sort"), "{keys}\n{screen}");
+        assert!(screen.contains(column), "{keys}\n{screen}");
+        assert_eq!(screen.matches(['▼', '▲']).count(), 1, "{keys}\n{screen}");
+        assert!(screen.contains("S reverse"), "{keys}\n{screen}");
+
+        let order =
+            |pick: fn(&Row) -> Option<usize>| rows.iter().filter_map(pick).collect::<Vec<_>>();
+
+        assert_eq!(
+            order(|row| match row {
+                Row::Entity(entity) => Some(*entity),
+                _ => None,
+            }),
+            entities,
+            "{keys}"
+        );
+
+        assert_eq!(
+            order(|row| match row {
+                Row::Target(0, target) => Some(*target),
+                _ => None,
+            }),
+            targets,
+            "{keys}"
+        );
+
+        assert_eq!(
+            order(|row| match row {
+                Row::Item(1, 0, item) => Some(*item),
+                _ => None,
+            }),
+            items,
+            "{keys}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn s_and_capital_s_keep_the_cursor_on_its_row() -> TestResult {
+    let mut app = sortable("tui-sort-cursor")?;
+
+    for key in ["S", "s"] {
+        let before = app.table.selected();
+        press(&mut app, key);
+
+        let selected = app
+            .table
+            .selected()
+            .and_then(|index| app.rows().get(index).copied());
+
+        assert_ne!(app.table.selected(), before, "{key}");
+        assert_eq!(selected, Some(Row::Target(1, 0)), "{key}");
+    }
+
+    Ok(())
+}
+
+#[test]
+fn a_rescan_keeps_the_order() -> TestResult {
+    let Scanned { mut app, host, .. } = scanned("tui-sort-rescan")?;
+    press(&mut app, "sS");
+
+    let mut app = tui::rescan(&host, &app);
+
+    let screen = screen_at(&mut app, 140, 20)?;
+    assert!(screen.contains("Risk ▲"), "{screen}");
+
+    Ok(())
+}
+
 #[test]
 fn space_on_a_partly_checked_entity_checks_the_rest() -> TestResult {
     let home = home("tui-partly")?;
@@ -1568,7 +1714,7 @@ fn question_mark_lists_the_keys_until_a_key_other_than_up_or_down() -> TestResul
     press(&mut app, "?");
     assert_eq!(app.screen, Screen::Help);
 
-    let help = screen_text(&mut app)?;
+    let help = screen_at(&mut app, 100, 40)?;
     assert!(help.contains("show the keys"));
     assert!(help.contains("q, esc, ctrl-c  quit"), "{help}");
 
@@ -1630,7 +1776,7 @@ fn a_rebound_key_runs_its_action_and_is_listed() -> TestResult {
     assert!(browse.contains("n/↑ move"), "{browse}");
 
     press(&mut app, "?");
-    let help = screen_text(&mut app)?;
+    let help = screen_at(&mut app, 100, 40)?;
     assert!(help.contains("n               move down"), "{help}");
     assert!(help.contains("x, ctrl-c       quit"), "{help}");
 

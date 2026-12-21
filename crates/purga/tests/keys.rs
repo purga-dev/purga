@@ -256,7 +256,7 @@ fn a_cyrillic_letter_runs_the_action_of_the_latin_key_in_its_place() -> TestResu
 
     assert_eq!(keys.action(KeyCode::Char('λ')), None);
 
-    let rebound = Keymap::parse("help: [H]\nrescan: [s]\ncheck: [ы]\n")?;
+    let rebound = Keymap::parse("help: [H]\nrescan: [s]\nsort: [o]\ncheck: [ы]\n")?;
     assert_eq!(rebound.action(KeyCode::Char('Р')), Some(Action::Help));
     assert_eq!(rebound.action(KeyCode::Char('і')), Some(Action::Rescan));
     assert_eq!(rebound.action(KeyCode::Char('ы')), Some(Action::Check));
