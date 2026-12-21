@@ -13,13 +13,25 @@ use serde::{Deserialize, Serialize};
 /// There is deliberately no `Default` impl and no `#[serde(default)]`
 /// anywhere this type is used: a definition that omits `risk`
 /// must fail to parse, never silently fall back to a permissive value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Risk {
     Safe,
     Risky,
     Unsafe,
     Protected,
+}
+
+impl Risk {
+    /// The name a definition file spells it with.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Safe => "safe",
+            Self::Risky => "risky",
+            Self::Unsafe => "unsafe",
+            Self::Protected => "protected",
+        }
+    }
 }
 
 /// A fully resolved, concrete action, after per-OS branch selection and

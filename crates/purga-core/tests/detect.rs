@@ -772,6 +772,7 @@ fn volumes() -> String {
     Sample {
         select: "{ tool_list: [docker, volume, ls, --filter, dangling=true, --quiet] }",
         clean: r#"{ run_tool: [docker, volume, rm, "{item}"] }"#,
+        risk: "unsafe",
         ..Sample::default()
     }
     .yaml()
@@ -854,6 +855,7 @@ fn no_items_target_is_one_tool_call() -> TestResult {
         &Sample {
             select: "none",
             clean: PRUNE,
+            risk: "unsafe",
             ..Sample::default()
         }
         .yaml(),
@@ -953,6 +955,7 @@ fn estimated_sizes(host: &FakeHost, estimate: &str) -> Vec<Option<u64>> {
         &Sample {
             select: "none",
             clean: PRUNE,
+            risk: "unsafe",
             extra: &format!("    estimate:\n{estimate}"),
             ..Sample::default()
         }

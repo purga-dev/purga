@@ -1,7 +1,6 @@
-//! How sizes, counts and risks read on a terminal.
+//! How sizes, counts and outcomes read on a terminal.
 
 use purga_core::apply::{ItemOutcome, Outcome};
-use purga_core::model::Risk;
 
 const SIZE_UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
 
@@ -12,15 +11,6 @@ pub fn count(number: usize, noun: &str) -> String {
     }
 
     format!("{number} {noun}s")
-}
-
-pub fn risk_name(risk: Risk) -> &'static str {
-    match risk {
-        Risk::Safe => "safe",
-        Risk::Risky => "risky",
-        Risk::Unsafe => "unsafe",
-        Risk::Protected => "protected",
-    }
 }
 
 /// The known sizes added up in binary units, `at least` when one is unknown.
