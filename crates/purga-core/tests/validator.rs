@@ -72,6 +72,12 @@ fn denies_root() {
 }
 
 #[test]
+#[should_panic(expected = "below the filesystem root")]
+fn refuses_a_home_that_is_the_filesystem_root() {
+    PathPolicy::with_defaults(Path::new(ROOT), &places());
+}
+
+#[test]
 fn denies_other_users_home() {
     assert!(matches!(
         paths().check(&absolute("home/mallory/.cache")),

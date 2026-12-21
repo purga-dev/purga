@@ -113,7 +113,10 @@ impl PathPolicy {
     /// environment here) so tests are deterministic and the policy is
     /// inspectable for any hypothetical home location.
     pub fn with_defaults(home: &Path, places: &Places) -> Self {
-        assert!(home.is_absolute(), "home anchor must be an absolute path");
+        assert!(
+            home.is_absolute() && home.parent().is_some(),
+            "home anchor must be an absolute folder below the filesystem root"
+        );
 
         let mut policy = Self { rules: Vec::new() };
         policy.allow(home);

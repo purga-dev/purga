@@ -74,6 +74,13 @@ pub struct Console<'out> {
     pub stderr: &'out mut dyn Write,
 }
 
+/// Whether `arguments` name a command that reads the home: help, the version,
+/// a usage error and `lint` of named files do not.
+pub fn reads_home(arguments: &[OsString]) -> bool {
+    Arguments::try_parse_from(arguments)
+        .is_ok_and(|parsed| !matches!(parsed.command, Command::Lint { files } if !files.is_empty()))
+}
+
 /// Parse `arguments` (the program name first), run the command and return
 /// the exit code.
 pub fn run(arguments: Vec<OsString>, host: &dyn Host, console: &mut Console) -> u8 {
