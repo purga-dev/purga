@@ -454,13 +454,27 @@ fn lint_without_files_checks_every_layer() -> TestResult {
 }
 
 #[test]
-fn the_binary_prints_its_help() -> TestResult {
-    let output = Command::new(env!("CARGO_BIN_EXE_purga"))
-        .arg("--help")
-        .output()?;
+fn the_binary_needs_no_home_for_help_or_a_named_file() -> TestResult {
+    let definition = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../purga-core/definitions/npm.yaml"
+    );
 
-    assert!(output.status.success());
-    assert!(String::from_utf8(output.stdout)?.contains("clean"));
+    for (arguments, expected) in [
+        (vec!["--help"], "clean"),
+        (vec!["lint", definition], "1 definition"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_purga"))
+            .args(&arguments)
+            .env_clear()
+            .env("HOME", "/")
+            .env("USERPROFILE", "/")
+            .output()?;
+
+        assert!(output.status.success(), "{arguments:?}");
+        assert!(String::from_utf8(output.stdout)?.contains(expected));
+    }
+
     Ok(())
 }
 
@@ -477,5 +491,57 @@ fn the_binary_finds_nothing_in_an_empty_home() -> TestResult {
 
     assert_eq!(output.status.code(), Some(i32::from(SUCCESS)));
     assert_eq!(String::from_utf8(output.stdout)?, "nothing to clean\n");
+    Ok(())
+}
+
+#[test]
+fn the_binary_refuses_a_root_a_relative_or_a_file_home() -> TestResult {
+    let working = home("binary-bad-home")?;
+    let regular_file = working.join("a-file");
+    fs::write(&regular_file, "")?;
+
+    for home in ["/", ".", &regular_file.display().to_string()] {
+        let output = Command::new(env!("CARGO_BIN_EXE_purga"))
+            .current_dir(&working)
+            .arg("lint")
+            .env_clear()
+            .env("HOME", home)
+            .env("USERPROFILE", home)
+            .output()?;
+
+        let stderr = String::from_utf8(output.stderr)?;
+        assert_eq!(
+            output.status.code(),
+            Some(i32::from(FAILURE)),
+            "{home}: {stderr}"
+        );
+        assert!(stderr.contains(&format!("`{home}`")), "{stderr}");
+        assert_eq!(String::from_utf8(output.stdout)?, "");
+    }
+
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn the_binary_refuses_a_home_that_links_to_the_root() -> TestResult {
+    let link = home("binary-home-links-to-root")?.join("root");
+    std::os::unix::fs::symlink("/", &link)?;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_purga"))
+        .args(["scan"])
+        .env_clear()
+        .env("HOME", &link)
+        .output()?;
+
+    let stderr = String::from_utf8(output.stderr)?;
+    assert_eq!(output.status.code(), Some(i32::from(FAILURE)), "{stderr}");
+    assert!(
+        stderr.contains(&format!("`{}`", link.display())),
+        "{stderr}"
+    );
+
+    assert_eq!(String::from_utf8(output.stdout)?, "");
+
     Ok(())
 }
