@@ -301,6 +301,28 @@ fn clean_without_yes_prints_the_plan_and_changes_nothing() -> TestResult {
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn clean_without_yes_fails_when_it_would_refuse_everything() -> TestResult {
+    let home = home("clean-refuses-everything")?;
+    write(&home.join(".ssh/sample/id_ed25519"), "key")?;
+    std::os::unix::fs::symlink(home.join(".ssh"), home.join(".cache"))?;
+    with_definition(&home, &Sample::default().yaml())?;
+
+    let ran = run(&FakeHost::new(&home), &["clean", "sample"])?;
+
+    assert_eq!(ran.code, FAILURE);
+    assert!(
+        ran.stdout.starts_with("refused  sample/cache  "),
+        "{}",
+        ran.stdout
+    );
+
+    assert_eq!(ran.stderr, "");
+
+    Ok(())
+}
+
 #[test]
 fn clean_yes_cleans_an_entity_named_by_tag() -> TestResult {
     let home = home("clean-tag")?;

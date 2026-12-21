@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use purga_core::apply::{self, ApplyError, ApplyReport, Mode, Plan};
+use purga_core::apply::{self, ApplyError, ApplyReport, Mode, Outcome, Plan};
 use purga_core::definitions::{self, Catalog, Layer, LoadProblem, Origin, Source};
 use purga_core::detect::{self, ScanReport, TargetReport};
 
@@ -222,7 +222,17 @@ impl Context<'_> {
             return self.run_plan(&plan, Mode::Apply, console);
         }
 
-        finish(plan.run(Mode::DryRun), console)?;
+        let report = plan.run(Mode::DryRun).map_err(CliError::Apply)?;
+        let code = print_outcomes(&report, console.stdout)?;
+
+        if !report
+            .outcomes
+            .iter()
+            .any(|item| item.outcome == Outcome::Planned)
+        {
+            return Ok(code);
+        }
+
         writeln!(
             console.stderr,
             "purga: nothing changed; pass `--yes` to clean"
