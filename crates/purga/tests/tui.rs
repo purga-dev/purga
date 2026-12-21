@@ -1432,7 +1432,7 @@ fn the_review_warns_about_an_unsafe_target_and_not_a_risky_one() -> TestResult {
 }
 
 #[test]
-fn question_mark_lists_the_keys_until_the_next_key() -> TestResult {
+fn question_mark_lists_the_keys_until_a_key_other_than_up_or_down() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-help")?;
 
     press(&mut app, "?");
@@ -1577,6 +1577,52 @@ fn a_long_key_list_keeps_a_gap_before_its_action() -> TestResult {
 
     let safe = format!("{:<24}the tool rebuilds it by itself", "safe");
     assert!(help.contains(&safe), "{help}");
+
+    Ok(())
+}
+
+#[test]
+fn help_taller_than_the_screen_scrolls_with_the_move_keys() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-help-scroll")?;
+    let tail = "Nothing is cleaned before the review screen gets `y`.";
+
+    press(&mut app, "?k");
+    let tall = screen_at(&mut app, 100, 40)?;
+    assert!(tall.contains(" Keys "), "{tall}");
+    assert!(tall.contains(tail), "{tall}");
+
+    let top = screen_at(&mut app, 100, 20)?;
+    assert!(top.contains(" Keys, ↓ shows more "), "{top}");
+    assert!(top.contains("↓, j"), "{top}");
+    assert!(!top.contains(tail), "{top}");
+
+    press(&mut app, &"j".repeat(30));
+    let bottom = screen_at(&mut app, 100, 20)?;
+
+    assert!(bottom.contains(" Keys "), "{bottom}");
+    assert!(!bottom.contains("shows more"), "{bottom}");
+    assert!(bottom.contains(tail), "{bottom}");
+
+    press(&mut app, "k");
+    let scrolled_up = screen_at(&mut app, 100, 20)?;
+    assert!(scrolled_up.contains("shows more"), "{scrolled_up}");
+    assert_eq!(app.screen, Screen::Help);
+
+    press(&mut app, "x");
+    assert_eq!(app.screen, Screen::Browse);
+
+    press(&mut app, "?");
+    let again = screen_at(&mut app, 100, 20)?;
+    assert!(again.contains("↓, j"), "{again}");
+
+    app = app.with_keys(Keymap::parse("down: [n]\n"));
+    let rebound = screen_at(&mut app, 100, 20)?;
+    assert!(rebound.contains(" Keys, n shows more "), "{rebound}");
+
+    press(&mut app, "n");
+    let one_line = screen_at(&mut app, 100, 20)?;
+    assert!(!one_line.contains("move down"), "{one_line}");
+    assert!(one_line.contains("move up"), "{one_line}");
 
     Ok(())
 }

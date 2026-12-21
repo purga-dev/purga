@@ -109,6 +109,8 @@ pub struct App {
     /// click finds its row.
     pub table_area: Rect,
     last_click: Option<RowClick>,
+    /// How many lines of help are scrolled off its top.
+    pub help_scroll: u16,
 }
 
 impl App {
@@ -129,6 +131,7 @@ impl App {
             keys_problem: None,
             table_area: Rect::default(),
             last_click: None,
+            help_scroll: 0,
         }
     }
 
@@ -299,7 +302,11 @@ impl App {
                 Request::Nothing
             }
             Screen::Help => {
-                self.screen = Screen::Browse;
+                match self.keys.action(key.code) {
+                    Some(Action::Down) => self.help_scroll = self.help_scroll.saturating_add(1),
+                    Some(Action::Up) => self.help_scroll = self.help_scroll.saturating_sub(1),
+                    _ => self.screen = Screen::Browse,
+                }
 
                 Request::Nothing
             }
@@ -318,7 +325,10 @@ impl App {
         match self.keys.action(code) {
             Some(Action::Quit) => return Request::Quit,
             Some(Action::Rescan) => return Request::Rescan,
-            Some(Action::Help) => self.screen = Screen::Help,
+            Some(Action::Help) => {
+                self.help_scroll = 0;
+                self.screen = Screen::Help;
+            }
             Some(Action::Down) => self.move_down(rows.len()),
             Some(Action::Up) => self.move_up(),
             Some(Action::Open) => self.expand(current),

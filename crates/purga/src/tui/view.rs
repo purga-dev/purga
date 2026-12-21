@@ -108,7 +108,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             draw_modal(frame, "Protected", &text);
         }
         Screen::ConfirmApply => draw_modal(frame, "Clean", &apply_summary(app)),
-        Screen::Help => draw_modal(frame, "Keys", &help_text(app)),
+        Screen::Help => draw_help(frame, app),
     }
 }
 
@@ -737,9 +737,53 @@ fn finished_row(cells: FinishedCells) -> TableRow<'static> {
     ])
 }
 
-/// A box over the tree: the protected question, the review or the keys.
 fn draw_modal(frame: &mut Frame, title: &str, text: &str) {
-    let outer = frame.area();
+    let Modal {
+        area, paragraph, ..
+    } = modal(frame.area(), text);
+
+    frame.render_widget(Clear, area);
+    frame.render_widget(
+        paragraph.block(Block::bordered().title(format!(" {title} "))),
+        area,
+    );
+}
+
+/// Help scrolls when it is taller than the screen, and its title names
+/// the key that shows the rest.
+fn draw_help(frame: &mut Frame, app: &mut App) {
+    let text = help_text(app);
+    let Modal {
+        area,
+        paragraph,
+        hidden,
+    } = modal(frame.area(), &text);
+
+    app.help_scroll = app.help_scroll.min(hidden);
+
+    let title = match app.keys.labels(Action::Down).first() {
+        Some(down) if app.help_scroll < hidden => format!(" Keys, {down} shows more "),
+        _ => String::from(" Keys "),
+    };
+
+    frame.render_widget(Clear, area);
+    frame.render_widget(
+        paragraph
+            .scroll((app.help_scroll, 0))
+            .block(Block::bordered().title(title)),
+        area,
+    );
+}
+
+/// A centered box and the paragraph it shows.
+struct Modal {
+    area: Rect,
+    paragraph: Paragraph<'static>,
+    /// How many lines of the paragraph the screen leaves out.
+    hidden: u16,
+}
+
+fn modal(outer: Rect, text: &str) -> Modal {
     let widest = text
         .lines()
         .map(|line| line.chars().count())
@@ -762,9 +806,9 @@ fn draw_modal(frame: &mut Frame, title: &str, text: &str) {
         .flex(Flex::Center)
         .areas(row);
 
-    frame.render_widget(Clear, area);
-    frame.render_widget(
-        paragraph.block(Block::bordered().title(format!(" {title} "))),
+    Modal {
         area,
-    );
+        paragraph,
+        hidden: height.saturating_sub(area.height),
+    }
 }
