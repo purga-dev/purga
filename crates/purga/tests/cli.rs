@@ -436,7 +436,24 @@ fn lint_reports_each_problem_and_fails() -> TestResult {
 
     assert_eq!(ran.code, FAILURE);
     assert!(ran.stdout.contains("bad.yaml"), "{}", ran.stdout);
-    assert!(ran.stdout.ends_with("0 definitions, 1 problems\n"));
+    assert!(ran.stdout.ends_with("0 definitions, 1 problem\n"));
+    Ok(())
+}
+
+#[test]
+fn lint_counts_one_definition_in_the_singular() -> TestResult {
+    let home = home("lint-one")?;
+    let file = home.join("../one.yaml");
+    write(&file, &Sample::default().yaml())?;
+
+    let ran = run(
+        &FakeHost::new(&home),
+        &["lint", &file.display().to_string()],
+    )?;
+
+    assert_eq!(ran.code, SUCCESS, "{}", ran.stdout);
+    assert_eq!(ran.stdout, "1 definition, 0 problems\n");
+
     Ok(())
 }
 

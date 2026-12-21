@@ -23,7 +23,8 @@ use crate::format::{count, is_problem, outcome_line, total_size};
 pub const SUCCESS: u8 = 0;
 /// Something was refused, failed or is invalid.
 pub const FAILURE: u8 = 1;
-/// The command line itself is wrong, or `clean` ran without `--yes`.
+/// The command line itself is wrong, or `clean` ran without `--yes` with
+/// anything to clean.
 pub const USAGE: u8 = 2;
 
 /// The user layer's folder inside `purga`'s config directory.
@@ -34,7 +35,8 @@ const USER_DEFINITIONS: &str = "definitions";
     name = "purga",
     version,
     about = "Safe, declarative disk cleanup",
-    arg_required_else_help = true
+    arg_required_else_help = true,
+    help_expected = true
 )]
 struct Arguments {
     #[command(subcommand)]
@@ -51,6 +53,7 @@ enum Command {
     },
     /// Apply a selection file; only items a fresh scan still offers are cleaned.
     Apply {
+        /// The JSON file naming the items to clean.
         selection: PathBuf,
         /// Run every check and print the plan; change and log nothing.
         #[arg(long)]
@@ -58,7 +61,7 @@ enum Command {
     },
     /// Clean the safe and risky targets of the named entities or tags, for timers and scripts.
     Clean {
-        /// Clean for real; without it, print the plan and exit with 2.
+        /// Clean for real; without it, print the plan and exit with 2 when there is anything to clean.
         #[arg(long)]
         yes: bool,
         /// Entity ids or tags.
@@ -66,7 +69,10 @@ enum Command {
         names: Vec<String>,
     },
     /// Check definition files; with none given, every layer.
-    Lint { files: Vec<PathBuf> },
+    Lint {
+        /// Definition files to check.
+        files: Vec<PathBuf>,
+    },
 }
 
 pub struct Console<'out> {
@@ -232,9 +238,9 @@ impl Context<'_> {
 
         writeln!(
             console.stdout,
-            "{} definitions, {} problems",
-            catalog.definitions.len(),
-            catalog.problems.len()
+            "{}, {}",
+            count(catalog.definitions.len(), "definition"),
+            count(catalog.problems.len(), "problem")
         )?;
 
         if catalog.problems.is_empty() {
