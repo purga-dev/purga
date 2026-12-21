@@ -57,6 +57,20 @@ purga clean --yes npm
 
 Run `purga` with no command in a terminal. It scans and shows what it found as a tree: each target with its risk and size, and the items inside it. `space` checks a row, `enter` shows what the checked items will do, and `y` cleans them. Checking a `protected` target asks you to confirm it first. `?` lists every key, `q` or `ctrl-c` quits.
 
+### Key bindings
+
+To rebind the keys of the tree, write `keys.yaml` in the [config directory](#where-purga-keeps-its-files). An action the file names gets exactly the keys listed. Every other action keeps its defaults, minus any key the file took. `ctrl-c` always quits. `r` reads the file again, so an edit counts without restarting.
+
+```yaml
+down: [n, down]
+check_safe: [x]
+quit: [q, Q]
+```
+
+A key is one character or a name: `space`, `enter`, `esc`, `tab`, `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`. Put a punctuation key in quotes, such as `['#']`, since YAML reads some of them as syntax. The actions are `down`, `up`, `open`, `close`, `check`, `check_safe`, `uncheck_all`, `clean`, `rescan`, `help`, `quit`.
+
+Some files aren't used: one with an unknown action or key, an empty list, one key for two actions, or an action left with no key. Then the header says so, and `?` shows why.
+
 ### Apply
 
 `purga apply <selection.json>` cleans the items of a selection file. Besides the tree, a selection file is the only way to clean an `unsafe` item and to confirm a `protected` one.
@@ -103,7 +117,7 @@ What `purga` can clean lives in YAML files, one per tool. The built-in ones cove
 
 ## Where `purga` keeps its files
 
-The config directory holds your definitions. The state directory holds the operations log.
+The config directory holds your definitions and `keys.yaml`. The state directory holds the operations log.
 
 | Directory | Linux | macOS | Windows |
 | --------- | ----- | ----- | ------- |

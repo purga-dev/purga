@@ -11,6 +11,7 @@ use purga_core::apply::{self, ApplyError, Mode};
 use purga_core::detect;
 use purga_core::host::{Host, ToolError};
 use purga_core::model::Selection;
+use purga_core::places::Places;
 use purga_core::validator::Validator;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
@@ -18,6 +19,7 @@ use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{self, EnterAlternateScreen};
 
 use self::app::{App, CleanRun, Request, Screen};
+use self::keys::Keymap;
 use crate::cli;
 use crate::format::count;
 
@@ -44,14 +46,16 @@ struct Session<'run> {
     host: &'run dyn Host,
 }
 
-/// Load the definitions afresh and scan with them, so a definition file
-/// edited while the tree is open counts on the next scan.
+/// Load the definitions and `keys.yaml` afresh and scan with them, so a
+/// file edited while the tree is open counts on the next scan; a refused
+/// `keys.yaml` leaves the default keys and says why.
 pub fn scan(host: &dyn Host) -> App {
     let catalog = cli::load_catalog(host);
     let report = detect::scan(&catalog, host, &Validator::for_host(host));
     let problems = catalog.problems.iter().map(ToString::to_string).collect();
+    let keys = Keymap::load(&Places::for_host(host).config.join("keys.yaml"));
 
-    App::new(report, problems)
+    App::new(report, problems).with_keys(keys)
 }
 
 impl Session<'_> {

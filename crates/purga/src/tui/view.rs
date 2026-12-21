@@ -9,7 +9,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row as TableRow, Table, Wrap};
 
 use super::app::{App, Check, CleanRun, Row, Screen};
-use super::keys::Action;
+use super::keys::{Action, Keymap};
 use crate::format::{count, format_size, is_problem, total_size};
 
 /// The footer's entries: the actions whose first keys it shows, and what
@@ -46,7 +46,7 @@ const NARROW_COLUMNS: &[usize] = &[0, 2];
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     if let Screen::Clean(run) = &app.screen {
-        draw_clean(frame, run);
+        draw_clean(frame, run, &app.keys);
         return;
     }
 
@@ -62,9 +62,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     let footer_room = FOOTER_LINES.min(sixth);
     let footer_lines = if app.nothing_checked {
-        vec![nothing_checked_text()]
+        vec![nothing_checked_text(&app.keys)]
     } else {
-        footer_lines(area.width, footer_room)
+        footer_lines(&app.keys, area.width, footer_room)
     };
 
     let footer_height = u16::try_from(footer_lines.len().clamp(1, footer_room)).unwrap_or(1);
@@ -108,7 +108,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             draw_modal(frame, "Protected", &text);
         }
         Screen::ConfirmApply => draw_modal(frame, "Clean", &apply_summary(app)),
-        Screen::Help => draw_modal(frame, "Keys", &help_text()),
+        Screen::Help => draw_modal(frame, "Keys", &help_text(app)),
     }
 }
 
@@ -167,27 +167,37 @@ fn header_line(app: &App) -> Line<'static> {
         ));
     }
 
+    if app.keys_problem.is_some() {
+        spans.push(Span::styled(
+            "  keys.yaml not used, ? says why",
+            Style::new().fg(Color::Yellow),
+        ));
+    }
+
     Line::from(spans)
 }
 
-fn first_label(action: Action) -> String {
-    action.labels().into_iter().next().unwrap_or_default()
+fn first_label(keys: &Keymap, action: Action) -> String {
+    keys.labels(action).into_iter().next().unwrap_or_default()
 }
 
-fn nothing_checked_text() -> String {
+fn nothing_checked_text(keys: &Keymap) -> String {
     format!(
         "Nothing is checked: {} checks the row, {} every safe target",
-        first_label(Action::Check),
-        first_label(Action::CheckSafe)
+        first_label(keys, Action::Check),
+        first_label(keys, Action::CheckSafe)
     )
 }
 
 /// The footer's entries.
-fn footer_entries() -> Vec<String> {
+fn footer_entries(keys: &Keymap) -> Vec<String> {
     FOOTER
         .iter()
         .map(|(actions, name)| {
-            let firsts: Vec<String> = actions.iter().map(|action| first_label(*action)).collect();
+            let firsts: Vec<String> = actions
+                .iter()
+                .map(|action| first_label(keys, *action))
+                .collect();
 
             format!("{} {name}", firsts.join("/"))
         })
@@ -196,8 +206,8 @@ fn footer_entries() -> Vec<String> {
 
 /// The footer in at most `room` lines; when it does not fit, help and
 /// quit move to the front so they stay on screen.
-fn footer_lines(width: u16, room: usize) -> Vec<String> {
-    let mut entries = footer_entries();
+fn footer_lines(keys: &Keymap, width: u16, room: usize) -> Vec<String> {
+    let mut entries = footer_entries(keys);
     let lines = packed(&entries, width);
     if lines.len() <= room {
         return lines;
@@ -227,12 +237,26 @@ fn packed(entries: &[String], width: u16) -> Vec<String> {
     lines
 }
 
-fn help_text() -> String {
-    let width = 16;
-    let mut text = String::new();
-    for action in Action::ALL {
-        let labels = action.labels().join(", ");
-        text.push_str(&format!("{labels:<width$}{}\n", action.describe()));
+fn help_text(app: &App) -> String {
+    let mut text = app
+        .keys_problem
+        .as_ref()
+        .map_or_else(String::new, |problem| {
+            format!("keys.yaml not used, the defaults hold: {problem}\n\n")
+        });
+
+    let labels: Vec<String> = Action::ALL
+        .into_iter()
+        .map(|action| app.keys.labels(action).join(", "))
+        .collect();
+
+    let width = labels
+        .iter()
+        .map(|label| label.chars().count() + 2)
+        .fold(16, usize::max);
+
+    for (action, label) in Action::ALL.into_iter().zip(&labels) {
+        text.push_str(&format!("{label:<width$}{}\n", action.describe()));
     }
 
     text.push_str("\nRisk, what cleaning costs:\n");
@@ -251,8 +275,8 @@ fn draw_table(frame: &mut Frame, app: &mut App, area: Rect) {
         frame.render_widget(
             Paragraph::new(format!(
                 "Nothing to clean was found. {} scans again, {} quits.",
-                first_label(Action::Rescan),
-                first_label(Action::Quit)
+                first_label(&app.keys, Action::Rescan),
+                first_label(&app.keys, Action::Quit)
             )),
             area,
         );
@@ -519,7 +543,7 @@ fn section(title: &str) -> Block<'_> {
         ))
 }
 
-fn draw_clean(frame: &mut Frame, run: &CleanRun) {
+fn draw_clean(frame: &mut Frame, run: &CleanRun, keys: &Keymap) {
     let area = frame.area();
 
     // The reason a run stopped can be long, so the summary wraps, and half the
@@ -542,7 +566,7 @@ fn draw_clean(frame: &mut Frame, run: &CleanRun) {
     frame.render_widget(
         Paragraph::new(format!(
             "any key scans again, {} quits",
-            first_label(Action::Quit)
+            first_label(keys, Action::Quit)
         ))
         .style(Style::new().fg(Color::DarkGray)),
         footer,
