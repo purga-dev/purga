@@ -106,6 +106,7 @@ pub fn run(arguments: Vec<OsString>, host: &dyn Host, console: &mut Console) -> 
     result.unwrap_or_else(|error| {
         // Nothing is left to report to when standard error is gone too.
         let _ = writeln!(console.stderr, "purga: {error}");
+
         FAILURE
     })
 }
@@ -152,6 +153,7 @@ impl Context<'_> {
         }
 
         print_scan(&report, console.stdout)?;
+
         Ok(SUCCESS)
     }
 
@@ -165,8 +167,10 @@ impl Context<'_> {
             path: selection_path.display().to_string(),
             message,
         };
+
         let text = fs::read_to_string(selection_path)
             .map_err(|error| selection_error(error.to_string()))?;
+
         let selection: Selection =
             serde_json::from_str(&text).map_err(|error| selection_error(error.to_string()))?;
 
@@ -194,6 +198,7 @@ impl Context<'_> {
             .iter()
             .filter(|name| !is_known(&catalog, name))
             .collect();
+
         if !unknown.is_empty() {
             for name in unknown {
                 writeln!(
@@ -222,6 +227,7 @@ impl Context<'_> {
             console.stderr,
             "purga: nothing changed; pass `--yes` to clean"
         )?;
+
         Ok(USAGE)
     }
 
@@ -304,6 +310,7 @@ fn with_read_problems(sources: Vec<Source>, mut problems: Vec<LoadProblem>) -> C
     let mut catalog = definitions::load(sources, &CommandPolicy::built_in());
     problems.append(&mut catalog.problems);
     catalog.problems = problems;
+
     catalog
 }
 
@@ -327,6 +334,7 @@ fn headless_selection(
         names.contains(entity.id.as_str())
             || entity.tags.iter().any(|tag| names.contains(tag.as_str()))
     });
+
     for entity in entities {
         for target in &entity.targets {
             if matches!(target.risk, Risk::Unsafe | Risk::Protected) {
@@ -337,6 +345,7 @@ fn headless_selection(
                     target.id,
                     target.risk.name()
                 )?;
+
                 continue;
             }
 

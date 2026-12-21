@@ -14,6 +14,7 @@ use purga_core::validator::{CommandPolicy, Validator};
 
 fn scan(host: &FakeHost) -> ScanReport {
     let catalog = definitions::load(definitions::built_in_sources(), &CommandPolicy::built_in());
+
     detect::scan(&catalog, host, &Validator::for_host(host))
 }
 
@@ -35,6 +36,7 @@ fn flatpak_home(test: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let home = home(test)?;
     write(&home.join(".var/app/org.example.Gone/config/settings"), "x")?;
     write(&home.join(".var/app/org.example.Kept/config/settings"), "x")?;
+
     Ok(home)
 }
 
@@ -51,6 +53,7 @@ fn flatpak_offers_the_data_of_removed_applications_only() -> TestResult {
         offered(&report, "flatpak", "leftovers"),
         [delete(home.join(".var/app/org.example.Gone"))]
     );
+
     Ok(())
 }
 
@@ -69,18 +72,21 @@ fn flatpak_holds_back_the_cache_of_a_running_application() -> TestResult {
         offered(&report, "flatpak", "app-caches"),
         [delete(home.join(".var/app/org.example.Idle/cache"))]
     );
+
     let held: Vec<&Reason> = report
         .not_cleaned
         .iter()
         .filter(|held| held.target_id == "app-caches")
         .map(|held| &held.reason)
         .collect();
+
     assert_eq!(
         held,
         [&Reason::OwnerRunning {
             owner: String::from("org.example.Busy")
         }]
     );
+
     Ok(())
 }
 
@@ -108,6 +114,7 @@ fn flatpak_offers_real_folders_only() -> TestResult {
 
     assert_eq!(offered(&report, "flatpak", "app-caches"), []);
     assert_eq!(offered(&report, "flatpak", "leftovers"), []);
+
     Ok(())
 }
 
@@ -127,6 +134,7 @@ fn only_these_targets_are_unsafe_or_protected() {
                 .map(|target| format!("{}/{} {:?}", loaded.definition.id, target.id, target.risk))
         })
         .collect();
+
     held.sort();
 
     assert_eq!(
@@ -152,6 +160,7 @@ fn only_these_commands_run() {
         .flat_map(|target| target.commands())
         .map(|command| format!("{:?} {}", command.role, command.argv.join(" ")))
         .collect();
+
     commands.sort();
     commands.dedup();
 
@@ -199,8 +208,10 @@ fn flatpak_offers_no_leftover_when_the_application_list_fails_or_is_empty() -> T
             .iter()
             .map(|held| held.target_id.as_str())
             .collect();
+
         assert!(held.contains(&"leftovers"), "{held:?}");
     }
+
     Ok(())
 }
 
@@ -233,12 +244,15 @@ fn go_offers_its_caches_on_macos_and_windows() -> TestResult {
                 ],
             }]
         );
+
         assert_eq!(
             offered(&report, "go", "module-download-cache"),
             [delete(home.join("go/pkg/mod/cache"))]
         );
+
         std::fs::remove_dir_all(cache.join("go-build"))?;
     }
+
     Ok(())
 }
 
@@ -258,6 +272,7 @@ fn go_module_cache_is_where_go_says() -> TestResult {
         offered(&report, "go", "module-download-cache"),
         [delete(modules.join("cache"))]
     );
+
     Ok(())
 }
 
@@ -277,22 +292,27 @@ fn cargo_offers_its_caches_on_macos_and_windows_unless_cargo_runs() -> TestResul
             name: String::from("cargo"),
             command_line: String::from("cargo build"),
         }]);
+
         let building = scan(&host);
 
         assert_eq!(
             offered(&idle, "cargo", "registry-cache"),
             [delete(home.join(".cargo/registry/cache"))]
         );
+
         assert_eq!(
             offered(&idle, "cargo", "registry-src"),
             [delete(home.join(".cargo/registry/src"))]
         );
+
         assert_eq!(
             offered(&idle, "cargo", "git-checkouts"),
             [delete(home.join(".cargo/git/checkouts"))]
         );
+
         assert_eq!(offered(&building, "cargo", "registry-cache"), []);
     }
+
     Ok(())
 }
 
@@ -318,7 +338,9 @@ fn docker_estimates_what_prune_removes_and_not_the_volumes() -> TestResult {
         .filter(|item| item.entity_id == "docker" && item.target_id == "unused")
         .map(|item| item.size_bytes)
         .collect();
+
     assert_eq!(sizes, [Some(1_500_002_250)]);
+
     Ok(())
 }
 
@@ -352,6 +374,7 @@ fn npm_holds_back_its_caches_while_npm_or_an_npx_package_runs() -> TestResult {
         assert_eq!(offered(&report, "npm", "cache"), []);
         assert_eq!(offered(&report, "npm", "npx"), []);
     }
+
     Ok(())
 }
 

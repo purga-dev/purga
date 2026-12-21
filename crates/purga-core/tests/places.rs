@@ -38,6 +38,7 @@ fn each_system_has_its_own_place() -> TestResult {
             xdg_config: None,
         }
     );
+
     assert_eq!(
         Places::for_host(&host_on(&home, Os::Macos, &[])),
         Places {
@@ -49,6 +50,7 @@ fn each_system_has_its_own_place() -> TestResult {
             xdg_config: None,
         }
     );
+
     assert_eq!(
         Places::for_host(&host_on(&home, Os::Windows, &windows_env)),
         Places {
@@ -57,6 +59,7 @@ fn each_system_has_its_own_place() -> TestResult {
             xdg_config: None,
         }
     );
+
     Ok(())
 }
 
@@ -72,6 +75,7 @@ fn windows_without_its_variables_uses_the_home_app_data() -> TestResult {
             xdg_config: None,
         }
     );
+
     Ok(())
 }
 
@@ -98,6 +102,7 @@ fn xdg_variables_move_both_on_every_system() -> TestResult {
             "{operating_system:?}"
         );
     }
+
     Ok(())
 }
 
@@ -121,6 +126,7 @@ fn purga_variables_win_over_xdg() -> TestResult {
             xdg_config: Some(home.clone()),
         }
     );
+
     Ok(())
 }
 
@@ -139,5 +145,6 @@ fn a_relative_variable_is_ignored() -> TestResult {
         Places::for_host(&host_on(&home, Os::Linux, &env)),
         Places::for_host(&host_on(&home, Os::Linux, &[]))
     );
+
     Ok(())
 }

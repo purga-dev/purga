@@ -395,6 +395,7 @@ impl fmt::Display for Layer {
             Self::BuiltIn => "built-in",
             Self::User => "user",
         };
+
         formatter.write_str(name)
     }
 }
@@ -465,6 +466,7 @@ fn parse(text: &str) -> Result<Definition, serde_saphyr::Error> {
     //  would silently become `false`.
     //  https://yaml.org/type/bool.html
     options.strict_booleans = true;
+
     serde_saphyr::from_str_with_options(text, options)
 }
 
@@ -577,6 +579,7 @@ impl Target {
                 argv,
             })
             .collect();
+
         if let Clean::RunTool(argv) = &self.clean {
             commands.push(TargetCommand {
                 role: CommandRole::Clean,
@@ -637,6 +640,7 @@ impl Target {
                 argv: argv.join(" "),
                 reason,
             };
+
             commands.check(role, &filled).map_err(refused)?;
 
             if role != CommandRole::Clean {
@@ -694,6 +698,7 @@ impl Target {
                 | Selector::Versions(_)
                 | Selector::Projects(_)
         );
+
         if path_items {
             return Err(TargetInvalid::ToolWithPathItems);
         }
@@ -752,6 +757,7 @@ fn check_projects(projects: &Projects) -> Result<(), TargetInvalid> {
         .guarded
         .iter()
         .flat_map(|guard| [&guard.name, &guard.marker]);
+
     if let Some(name) = projects
         .names
         .iter()
@@ -785,15 +791,18 @@ fn check_path_spec(spec: &PathSpec) -> Result<(), PathInvalid> {
                 && env_path.env.chars().all(|character| {
                     character.is_ascii_uppercase() || character.is_ascii_digit() || character == '_'
                 });
+
             if !valid_name {
                 return Err(PathInvalid::Env(env_path.env.clone()));
             }
 
             check_template(&env_path.default)?;
+
             check_join(env_path.join.as_deref())
         }
         PathSpec::Tool(tool_path) => {
             check_template(&tool_path.default)?;
+
             check_join(tool_path.join.as_deref())
         }
     }
@@ -808,6 +817,7 @@ fn check_join(join: Option<&str>) -> Result<(), PathInvalid> {
         && join
             .split(['/', '\\'])
             .all(|segment| !segment.is_empty() && segment != "..");
+
     if !valid {
         return Err(PathInvalid::Join(join.to_owned()));
     }
@@ -867,6 +877,7 @@ pub fn load(sources: Vec<Source>, commands: &CommandPolicy) -> Catalog {
                     origin: source.origin,
                     message: error.to_string(),
                 });
+
                 continue;
             }
         };
@@ -876,6 +887,7 @@ pub fn load(sources: Vec<Source>, commands: &CommandPolicy) -> Catalog {
                 origin: source.origin,
                 reason,
             });
+
             continue;
         }
 
@@ -886,6 +898,7 @@ pub fn load(sources: Vec<Source>, commands: &CommandPolicy) -> Catalog {
                 first: first.origin.clone(),
                 origin: source.origin,
             });
+
             continue;
         }
 
@@ -906,6 +919,7 @@ pub fn load(sources: Vec<Source>, commands: &CommandPolicy) -> Catalog {
     }
 
     catalog.definitions = merged.into_values().collect();
+
     catalog
 }
 
@@ -921,7 +935,9 @@ pub fn built_in_sources() -> Vec<Source> {
             text: String::from_utf8_lossy(file.contents()).into_owned(),
         })
         .collect();
+
     sources.sort_by(|left, right| left.origin.file.cmp(&right.origin.file));
+
     sources
 }
 
@@ -953,6 +969,7 @@ pub fn read_layer(layer: Layer, directory: &Path) -> LayerFiles {
                 origin: origin(directory),
                 message: error.to_string(),
             };
+
             return LayerFiles {
                 sources: Vec::new(),
                 problems: vec![problem],
@@ -968,6 +985,7 @@ pub fn read_layer(layer: Layer, directory: &Path) -> LayerFiles {
                 .is_some_and(|extension| extension == DEFINITION_EXTENSION)
         })
         .collect();
+
     files.sort();
 
     let mut sources = Vec::new();

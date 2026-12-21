@@ -138,6 +138,7 @@ impl PathPolicy {
 
         policy.deny(&places.config);
         policy.deny(&places.state);
+
         policy
     }
 
@@ -309,6 +310,7 @@ impl CommandPolicy {
         let Some((program, arguments)) = argv.split_first() else {
             return Err(ValidationError::EmptyCommand);
         };
+
         if program.contains('/') || program.contains('\\') {
             // A caller-supplied absolute program path would bypass PATH
             //  resolution and could point anywhere (e.g. a definition shipping
@@ -329,6 +331,7 @@ impl CommandPolicy {
             .commands
             .iter()
             .any(|allowed| allowed.role == role && fills(&allowed.argv, argv));
+
         if !allowed {
             return Err(ValidationError::CommandNotAllowed(argv.join(" ")));
         }

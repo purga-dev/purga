@@ -47,6 +47,7 @@ impl Places {
     pub fn for_host(host: &dyn Host) -> Self {
         let config = absolute_env(host, PURGA_CONFIG_DIR)
             .unwrap_or_else(|| config_base(host).join(APP_FOLDER));
+
         let state = absolute_env(host, PURGA_STATE_DIR)
             .unwrap_or_else(|| state_base(host).join(APP_FOLDER));
 
@@ -64,6 +65,7 @@ fn config_base(host: &dyn Host) -> PathBuf {
     }
 
     let home = host.home();
+
     match host.operating_system() {
         Os::Linux | Os::Macos => home.join(XDG_CONFIG_DEFAULT),
         Os::Windows => absolute_env(host, APPDATA).unwrap_or_else(|| home.join(WINDOWS_ROAMING)),
@@ -76,6 +78,7 @@ fn state_base(host: &dyn Host) -> PathBuf {
     }
 
     let home = host.home();
+
     match host.operating_system() {
         Os::Linux => home.join(XDG_STATE_DEFAULT),
         Os::Macos => home.join(MACOS_APPLICATION_SUPPORT),

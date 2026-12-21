@@ -224,6 +224,7 @@ fn refuses_duplicate_target_id() {
         sample.target(),
         sample.target()
     );
+
     assert_eq!(
         invalid(&text),
         Some(Invalid::DuplicateTarget(String::from("cache")))
@@ -237,6 +238,7 @@ fn refuses_empty_description() {
         ..Sample::default()
     }
     .yaml();
+
     assert_eq!(
         target_invalid(&text),
         Some(TargetInvalid::Empty("description"))
@@ -264,6 +266,7 @@ fn accepts_elevated_delete() {
         ..Sample::default()
     }
     .yaml();
+
     assert_loads(&text);
 }
 
@@ -311,6 +314,7 @@ fn refuses_tool_list_whose_tool_ignores_the_item() {
         ..Sample::default()
     }
     .yaml();
+
     assert_eq!(target_invalid(&text), Some(TargetInvalid::ListWithoutItem));
 }
 
@@ -322,6 +326,7 @@ fn refuses_tool_list_whose_listing_tool_is_not_allowed() {
         ..Sample::default()
     }
     .yaml();
+
     assert!(matches!(
         target_invalid(&text),
         Some(TargetInvalid::Command { .. })
@@ -346,6 +351,7 @@ fn refuses_template_outside_the_closed_bases() {
         ..Sample::default()
     }
     .yaml();
+
     for text in [
         selecting("{ path: /etc/sample }"),
         selecting("{ children: { dir: /etc/sample } }"),
@@ -401,6 +407,7 @@ fn refuses_template_with_a_second_placeholder() {
 fn refuses_join_that_climbs_out() {
     let text =
         selecting(r#"{ path: { env: SAMPLE_HOME, default: "{home}/.sample", join: ../.ssh } }"#);
+
     assert_eq!(
         target_invalid(&text),
         Some(TargetInvalid::Path(PathInvalid::Join(String::from(
@@ -417,6 +424,7 @@ fn refuses_children_join_that_leaves_the_entry() {
         let text = selecting(&format!(
             "{{ children: {{ dir: \"{{cache}}/sample\", join: '{join}' }} }}"
         ));
+
         assert_eq!(
             target_invalid(&text),
             Some(TargetInvalid::Path(PathInvalid::Join(join.to_owned()))),
@@ -467,6 +475,7 @@ fn refuses_empty_owner() {
         ..Sample::default()
     }
     .yaml();
+
     assert_eq!(target_invalid(&text), Some(TargetInvalid::Empty("owners")));
 }
 
@@ -545,6 +554,7 @@ fn duplicate_id_in_one_layer_keeps_the_first_file() {
             .first()
             .is_some_and(|loaded| loaded.definition.name == "First")
     );
+
     assert!(matches!(
         catalog.problems.as_slice(),
         [LoadProblem::DuplicateId { id, .. }] if id == "sample"
@@ -565,6 +575,7 @@ fn user_layer_replaces_built_in() {
             .first()
             .is_some_and(|loaded| loaded.definition.name == "User")
     );
+
     assert_eq!(catalog.definitions.len(), 1);
 }
 
@@ -589,6 +600,7 @@ fn broken_user_file_leaves_the_built_in_in_place() {
             .first()
             .is_some_and(|loaded| loaded.definition.name == "Built-in")
     );
+
     assert_eq!(catalog.problems.len(), 1);
 }
 
@@ -608,6 +620,7 @@ fn refuses_probe_that_runs_a_tool() {
         ..Sample::default()
     }
     .yaml();
+
     assert_eq!(invalid(&text), Some(Invalid::ProbeRunsTool));
 }
 
@@ -623,6 +636,7 @@ fn refuses_tool_cleaning_path_items() {
             ..Sample::default()
         }
         .yaml();
+
         assert_eq!(
             target_invalid(&text),
             Some(TargetInvalid::ToolWithPathItems),
@@ -642,6 +656,7 @@ fn an_estimate_needs_a_target_with_no_items_and_an_allowed_listing() {
         }
         .yaml()
     };
+
     let collect_garbage = "{ run_tool: [nix-collect-garbage] }";
 
     assert_loads(&estimated(
@@ -649,6 +664,7 @@ fn an_estimate_needs_a_target_with_no_items_and_an_allowed_listing() {
         collect_garbage,
         "{ listed_paths: [nix-store, --gc, --print-dead] }",
     ));
+
     assert_eq!(
         target_invalid(&estimated(
             r#"{ path: "{cache}/sample" }"#,
@@ -657,6 +673,7 @@ fn an_estimate_needs_a_target_with_no_items_and_an_allowed_listing() {
         )),
         Some(TargetInvalid::EstimateWithItems)
     );
+
     assert!(matches!(
         target_invalid(&estimated(
             "none",

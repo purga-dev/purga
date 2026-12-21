@@ -86,6 +86,7 @@ fn whole_report_serializes_for_scan_json() -> TestResult {
             "not_cleaned": [],
         })
     );
+
     Ok(())
 }
 
@@ -120,6 +121,7 @@ fn undetected_entity_is_hidden() -> TestResult {
 
     assert!(scan(&host, &yaml).entities.is_empty());
     assert_eq!(scan(&host.with_program("sample"), &yaml).entities.len(), 1);
+
     Ok(())
 }
 
@@ -136,6 +138,7 @@ fn path_probe_detects_by_existence() -> TestResult {
     assert!(scan(&host, &yaml).entities.is_empty());
     fs::create_dir_all(home.join(".local/share/sample"))?;
     assert_eq!(scan(&host, &yaml).entities.len(), 1);
+
     Ok(())
 }
 
@@ -149,6 +152,7 @@ fn target_for_another_system_is_hidden() -> TestResult {
     let report = scan(&host, &path_target("      path: \"{cache}/sample\""));
 
     assert!(report.entities.is_empty());
+
     Ok(())
 }
 
@@ -180,11 +184,13 @@ fn macos_bases_live_under_library() -> TestResult {
         items(&data),
         [delete(home.join("Library/Application Support/sample"))]
     );
+
     assert_eq!(items(&state), []);
 
     host.operating_system = Os::Linux;
     let linux = scan(&host, &everywhere("      path: \"{state}/sample\""));
     assert_eq!(items(&linux), [delete(home.join(".local/state/sample"))]);
+
     Ok(())
 }
 
@@ -204,25 +210,30 @@ fn windows_bases_come_from_the_app_data_variables() -> TestResult {
         String::from("LOCALAPPDATA"),
         home.join("AppData/Local").display().to_string(),
     );
+
     host.env.insert(
         String::from("APPDATA"),
         home.join("AppData/Roaming").display().to_string(),
     );
+
     let data = scan(&host, &everywhere("      path: \"{data}/sample\""));
 
     assert_eq!(
         items(&scan(&host, &cache)),
         [delete(home.join("AppData/Local/sample"))]
     );
+
     assert_eq!(items(&data), [delete(home.join("AppData/Roaming/sample"))]);
 
     // Cargo runs integration tests from the package root, where `tests` exists.
     host.env
         .insert(String::from("LOCALAPPDATA"), String::from("tests"));
+
     let relative = scan(&host, &everywhere("      path: \"{cache}\""));
 
     assert_eq!(items(&relative), []);
     assert_eq!(relative.not_cleaned, []);
+
     Ok(())
 }
 
@@ -266,6 +277,7 @@ fn running_owner_holds_the_target_back() -> TestResult {
             owner: String::from("sample")
         })]
     );
+
     Ok(())
 }
 
@@ -283,6 +295,7 @@ fn owner_that_is_not_running_lets_the_target_through() -> TestResult {
     let report = scan(&host, &owned_target("process: sample-indexer-daemon"));
 
     assert_eq!(items(&report), [delete(home.join(".cache/sample"))]);
+
     Ok(())
 }
 
@@ -297,6 +310,7 @@ fn unreadable_process_list_holds_the_target_back() -> TestResult {
 
     assert_eq!(items(&report), []);
     assert_eq!(report.not_cleaned, [held_back(Reason::OwnerUnknown)]);
+
     Ok(())
 }
 
@@ -313,6 +327,7 @@ fn a_linked_configuration_folder_stays_denied_where_it_leads() -> TestResult {
     );
 
     assert_eq!(items(&report), []);
+
     Ok(())
 }
 
@@ -340,6 +355,7 @@ fn an_unreadable_part_holds_the_item_back() -> TestResult {
         "{:?}",
         report.not_cleaned
     );
+
     Ok(())
 }
 
@@ -358,6 +374,7 @@ fn command_owner_matches_a_command_line_fragment() -> TestResult {
             owner: String::from("sample/cli.js")
         }]
     );
+
     Ok(())
 }
 
@@ -395,6 +412,7 @@ fn long_process_name_matches_its_truncated_kernel_name() -> TestResult {
             owner: String::from("sample-indexer-daemon")
         }]
     );
+
     Ok(())
 }
 
@@ -417,6 +435,7 @@ fn children_hold_back_an_entry_the_busy_tool_lists() -> TestResult {
         items(&report),
         [delete(home.join(".var/app/org.example.Idle/cache"))]
     );
+
     assert_eq!(
         report.not_cleaned,
         [NotCleaned {
@@ -433,6 +452,7 @@ fn children_hold_back_an_entry_the_busy_tool_lists() -> TestResult {
             })
         }]
     );
+
     Ok(())
 }
 
@@ -454,6 +474,7 @@ fn children_offer_nothing_when_the_busy_tool_fails() -> TestResult {
             message: String::from("exited with exit status: 1")
         }]
     );
+
     Ok(())
 }
 
@@ -487,6 +508,7 @@ fn age_gate_holds_back_a_recent_item() -> TestResult {
             })
         }]
     );
+
     Ok(())
 }
 
@@ -509,6 +531,7 @@ fn children_offer_each_entry() -> TestResult {
             delete(home.join(".cache/thumbnails/normal")),
         ]
     );
+
     Ok(())
 }
 
@@ -526,6 +549,7 @@ fn environment_path_wins_when_absolute() -> TestResult {
         String::from("NPM_CONFIG_CACHE"),
         home.join("custom").display().to_string(),
     );
+
     assert_eq!(
         items(&scan(&host, &yaml)),
         [delete(home.join("custom/_cacache"))]
@@ -535,10 +559,12 @@ fn environment_path_wins_when_absolute() -> TestResult {
         String::from("NPM_CONFIG_CACHE"),
         String::from("relative/dir"),
     );
+
     assert_eq!(
         items(&scan(&host, &yaml)),
         [delete(home.join(".npm/_cacache"))]
     );
+
     Ok(())
 }
 
@@ -553,6 +579,7 @@ fn relative_xdg_value_is_ignored() -> TestResult {
     let report = scan(&host, &path_target("      path: \"{cache}/sample\""));
 
     assert_eq!(items(&report), [delete(home.join(".cache/sample"))]);
+
     Ok(())
 }
 
@@ -570,6 +597,7 @@ fn relative_tool_answer_is_ignored() -> TestResult {
     );
 
     assert_eq!(items(&report), [delete(home.join(".cache/sample"))]);
+
     Ok(())
 }
 
@@ -601,6 +629,7 @@ fn a_query_the_policy_refuses_never_runs_even_in_a_hand_built_catalog() -> TestR
         &host,
         &validator,
     );
+
     let answered = detect::scan(
         &unchecked(&Selector::Path(PathSpec::Tool(ToolPath {
             tool: strings(&query),
@@ -615,8 +644,10 @@ fn a_query_the_policy_refuses_never_runs_even_in_a_hand_built_catalog() -> TestR
         reasons(&listed).as_slice(),
         [Reason::Denied { .. }]
     ));
+
     assert_eq!(items(&answered), [delete(home.join(".cache/sample"))]);
     assert_eq!(*host.runs.borrow(), Vec::<Vec<String>>::new());
+
     Ok(())
 }
 
@@ -640,7 +671,9 @@ fn environment_pointing_at_a_denied_path_is_refused() -> TestResult {
         reasons(&report).as_slice(),
         [Reason::Denied { .. }]
     ));
+
     assert!(home.join(".ssh/id_sample").exists());
+
     Ok(())
 }
 
@@ -661,10 +694,12 @@ fn projects_find_listed_and_guarded_artifacts() -> TestResult {
         &home.join("code/notes/target/keep.md"),
         "not a build directory",
     )?;
+
     write(
         &home.join("code/notes/target/.venv/x"),
         "under a guarded name",
     )?;
+
     write(&home.join("code/repo/.git/.venv/x"), "inside git")?;
 
     let host = FakeHost::new(&home);
@@ -678,6 +713,7 @@ fn projects_find_listed_and_guarded_artifacts() -> TestResult {
             delete(home.join("code/crate/target")),
         ]
     );
+
     Ok(())
 }
 
@@ -691,6 +727,7 @@ fn projects_stop_at_the_depth_limit() -> TestResult {
     let report = scan(&host, &projects_target(2));
 
     assert_eq!(items(&report), [delete(home.join("one/.venv"))]);
+
     Ok(())
 }
 
@@ -705,6 +742,7 @@ fn projects_never_enter_a_denied_directory() -> TestResult {
 
     assert_eq!(items(&report), []);
     assert_eq!(report.not_cleaned, []);
+
     Ok(())
 }
 
@@ -720,6 +758,7 @@ fn projects_never_enter_a_hidden_directory() -> TestResult {
     let report = scan(&host, &projects_target(8));
 
     assert_eq!(items(&report), [delete(home.join(".venv"))]);
+
     Ok(())
 }
 
@@ -738,6 +777,7 @@ fn projects_enter_a_hidden_git_checkout() -> TestResult {
         items(&report),
         [delete(home.join("code/app/.app-review/api/.venv"))]
     );
+
     Ok(())
 }
 
@@ -754,6 +794,7 @@ fn projects_never_follow_a_symlink() -> TestResult {
     let report = scan(&host, &projects_target(8));
 
     assert_eq!(items(&report), []);
+
     Ok(())
 }
 
@@ -765,6 +806,7 @@ fn versions_keep_the_newest_file() -> TestResult {
             &home.join(format!(".local/share/sample/versions/{version}")),
             "x",
         )?;
+
         std::thread::sleep(Duration::from_millis(20));
     }
     let host = FakeHost::new(&home);
@@ -783,6 +825,7 @@ fn versions_keep_the_newest_file() -> TestResult {
             delete(home.join(".local/share/sample/versions/1.0")),
         ]
     );
+
     Ok(())
 }
 
@@ -794,6 +837,7 @@ fn versions_keep_the_one_the_launcher_runs() -> TestResult {
             &home.join(format!(".local/share/sample/versions/{version}/bin")),
             "x",
         )?;
+
         std::thread::sleep(Duration::from_millis(20));
     }
     let keeping = |newest: u32| {
@@ -801,6 +845,7 @@ fn versions_keep_the_one_the_launcher_runs() -> TestResult {
             "      versions:\n        dir: \"{{data}}/sample/versions\"\n        keep_newest: {newest}\n        keep_launcher: sample"
         ))
     };
+
     let target = keeping(1);
     write(&home.join("bin/sample"), "x")?;
     let mut host = FakeHost::new(&home);
@@ -809,12 +854,14 @@ fn versions_keep_the_one_the_launcher_runs() -> TestResult {
 
     host.programs
         .insert(String::from("sample"), home.join("bin/sample"));
+
     let outside = scan(&host, &target);
 
     host.programs.insert(
         String::from("sample"),
         home.join(".local/share/sample/versions/1.0/bin"),
     );
+
     let report = scan(&host, &target);
 
     let all_kept = scan(&FakeHost::new(&home), &keeping(3));
@@ -832,8 +879,10 @@ fn versions_keep_the_one_the_launcher_runs() -> TestResult {
         items(&report),
         [delete(home.join(".local/share/sample/versions/2.0"))]
     );
+
     assert_eq!(items(&all_kept), []);
     assert_eq!(reasons(&all_kept), []);
+
     Ok(())
 }
 
@@ -876,6 +925,7 @@ fn tool_list_offers_one_item_per_line() -> TestResult {
         items(&report),
         [remove_volume("alpha"), remove_volume("beta")]
     );
+
     Ok(())
 }
 
@@ -891,6 +941,7 @@ fn tool_list_item_with_shell_syntax_is_refused() -> TestResult {
         reasons(&report).as_slice(),
         [Reason::Denied { .. }]
     ));
+
     Ok(())
 }
 
@@ -911,6 +962,7 @@ fn failing_list_tool_is_reported() -> TestResult {
             message: String::from("exited with exit status: 1")
         }]
     );
+
     Ok(())
 }
 
@@ -937,7 +989,9 @@ fn no_items_target_is_one_tool_call() -> TestResult {
         .flat_map(|target| &target.items)
         .map(|item| item.size_bytes)
         .collect();
+
     assert_eq!(sizes, [None]);
+
     Ok(())
 }
 
@@ -965,6 +1019,7 @@ fn path_cleaned_by_a_tool_is_measured() -> TestResult {
         .flat_map(|target| &target.items)
         .map(|item| (item.size_bytes, item.action.clone()))
         .collect();
+
     assert_eq!(
         found,
         [(
@@ -978,6 +1033,7 @@ fn path_cleaned_by_a_tool_is_measured() -> TestResult {
             }
         )]
     );
+
     Ok(())
 }
 
@@ -992,6 +1048,7 @@ fn hard_linked_file_is_counted_once() -> TestResult {
     fs::hard_link(directory.join("one"), directory.join("two"))?;
 
     assert_eq!(detect::measure(&directory)?.bytes, single);
+
     Ok(())
 }
 
@@ -1003,6 +1060,7 @@ fn built_in_pack_scans_on_an_empty_home() -> TestResult {
         .with_program("npm")
         .with_program("docker")
         .with_tool(&LIST, Ok(""));
+
     let catalog = definitions::load(definitions::built_in_sources(), &CommandPolicy::built_in());
 
     let report = detect::scan(&catalog, &host, &Validator::for_host(&host));
@@ -1012,8 +1070,10 @@ fn built_in_pack_scans_on_an_empty_home() -> TestResult {
         .iter()
         .map(|entity| entity.id.as_str())
         .collect();
+
     assert_eq!(ids, ["docker", "npm", "projects", "uv"]);
     assert_eq!(report.not_cleaned, []);
+
     Ok(())
 }
 
@@ -1059,6 +1119,7 @@ fn usage_estimate_counts_the_readable_files_less_what_is_kept() -> TestResult {
         &FakeHost::new(&home),
         "      usage:\n        path: \"{cache}/journal\"\n        keep_bytes: 4096\n",
     );
+
     let missing = estimated_sizes(
         &FakeHost::new(&home),
         "      usage:\n        path: \"{cache}/gone\"\n",
@@ -1067,6 +1128,7 @@ fn usage_estimate_counts_the_readable_files_less_what_is_kept() -> TestResult {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
     assert_eq!(sizes, [Some(file - 4096)]);
     assert_eq!(missing, [Some(0)]);
+
     Ok(())
 }
 
@@ -1093,6 +1155,7 @@ fn listed_paths_estimate_counts_every_absolute_path_once() -> TestResult {
         store.join("ccc-link").display(),
         store.join("ddd-gone").display(),
     );
+
     let host = FakeHost::new(&home).with_tool(&DEAD_PATHS, Ok(&listing));
 
     let sizes = estimated_sizes(
@@ -1101,6 +1164,7 @@ fn listed_paths_estimate_counts_every_absolute_path_once() -> TestResult {
     );
 
     assert_eq!(sizes, [Some(expected)]);
+
     Ok(())
 }
 
@@ -1122,6 +1186,7 @@ fn a_failed_estimate_leaves_the_size_unknown_and_the_item_offered() -> TestResul
 
         assert_eq!(estimated_sizes(&host, DOCKER_SIZES), [None], "{output:?}");
     }
+
     Ok(())
 }
 
@@ -1132,10 +1197,12 @@ fn tool_sizes_estimate_needs_every_matching_field() -> TestResult {
 {"Reclaimable":"2MB (5%)","Type":"Containers"}
 {"Reclaimable":"20kB"}
 "#;
+
     let host = FakeHost::new(&home).with_tool(&DOCKER_USAGE, Ok(output));
     let every_line = "      tool_sizes:\n        tool: [docker, system, df, --format, json]\n        size: Reclaimable\n";
 
     assert_eq!(estimated_sizes(&host, DOCKER_SIZES), [Some(2_001_000)]);
     assert_eq!(estimated_sizes(&host, every_line), [Some(2_021_000)]);
+
     Ok(())
 }
