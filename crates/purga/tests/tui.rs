@@ -1,0 +1,1446 @@
+//! The tree's keys against a real scan of fixture files, and what a
+//! frame shows, drawn into a buffer.
+
+#[path = "../../purga-core/tests/common/mod.rs"]
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::{FakeHost, Sample, TestResult, catalog, home, write};
+use purga::tui;
+use purga::tui::app::{App, Check, CleanRun, Request, Row, Screen};
+use purga::tui::view;
+use purga_core::apply::{self, ItemOutcome, Mode, Outcome, Refusal};
+use purga_core::definitions::Catalog;
+use purga_core::detect;
+use purga_core::host::{Host, ToolError};
+use purga_core::model::{Action, SelectedItem, Selection};
+use purga_core::validator::Validator;
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::style::{Color, Modifier, Style};
+
+/// A safe cache and a protected one, each holding one directory.
+const TWO_TARGETS: &str = "\
+schema: 1
+id: sample
+kind: toolchain
+name: Sample
+detect: always
+targets:
+  - id: cache
+    label: Sample cache
+    description: Files the sample tool downloads again.
+    risk: safe
+    os: [linux]
+    select:
+      path: \"{cache}/sample\"
+    clean: delete
+  - id: keep
+    label: Sample keep
+    description: Files the sample tool cannot download again.
+    risk: protected
+    os: [linux]
+    select:
+      path: \"{cache}/keep\"
+    clean: delete
+";
+
+/// The user definitions directory `purga` reads under a fake Linux home.
+fn definitions(home: &Path) -> PathBuf {
+    home.join(".config/purga/definitions")
+}
+
+struct Scanned {
+    app: App,
+    catalog: Catalog,
+    host: FakeHost,
+}
+
+fn scanned(test: &str) -> Result<Scanned, Box<dyn std::error::Error>> {
+    let home = home(test)?;
+    write(&home.join(".cache/sample/blob"), "0123456789")?;
+    write(&home.join(".cache/keep/blob"), "0123456789")?;
+    write(&definitions(&home).join("sample.yaml"), TWO_TARGETS)?;
+
+    let host = FakeHost::new(&home);
+    let catalog = catalog(TWO_TARGETS);
+    let report = detect::scan(&catalog, &host, &Validator::for_host(&host));
+
+    Ok(Scanned {
+        app: App::new(report, Vec::new()),
+        catalog,
+        host,
+    })
+}
+
+/// The result screen of a run of `total` items.
+fn ended(total: usize, finished: Vec<ItemOutcome>, stopped: Option<String>) -> Screen {
+    Screen::Clean(CleanRun {
+        finished,
+        stopped,
+        total,
+    })
+}
+
+fn press(app: &mut App, keys: &str) -> Request {
+    let mut request = Request::Nothing;
+    for key in keys.chars() {
+        request = app.handle(KeyEvent::from(KeyCode::Char(key)));
+    }
+
+    request
+}
+
+fn applied(request: Request) -> Result<Selection, Box<dyn std::error::Error>> {
+    match request {
+        Request::Apply(selection) => Ok(selection),
+        other => Err(format!("expected an apply request, got {other:?}").into()),
+    }
+}
+
+fn screen_text(app: &mut App) -> Result<String, Box<dyn std::error::Error>> {
+    screen_at(app, 100, 20)
+}
+
+fn screen_at(app: &mut App, width: u16, height: u16) -> Result<String, Box<dyn std::error::Error>> {
+    let mut terminal = Terminal::new(TestBackend::new(width, height))?;
+    terminal.draw(|frame| view::draw(frame, app))?;
+
+    let buffer = terminal.backend().buffer();
+    let width = usize::from(buffer.area.width);
+    let symbols: Vec<&str> = buffer
+        .content()
+        .iter()
+        .map(ratatui::buffer::Cell::symbol)
+        .collect();
+
+    Ok(symbols
+        .chunks(width)
+        .map(|line| line.concat())
+        .collect::<Vec<String>>()
+        .join("\n"))
+}
+
+/// The color and modifiers of the first cell of `text` on the first screen
+/// line holding `line`.
+fn style_of(
+    app: &mut App,
+    line: &str,
+    text: &str,
+) -> Result<Option<Style>, Box<dyn std::error::Error>> {
+    let mut terminal = Terminal::new(TestBackend::new(100, 20))?;
+    terminal.draw(|frame| view::draw(frame, app))?;
+
+    let buffer = terminal.backend().buffer();
+    let length = text.chars().count();
+
+    Ok(buffer
+        .content()
+        .chunks(usize::from(buffer.area.width))
+        .find(|row| {
+            row.iter()
+                .map(ratatui::buffer::Cell::symbol)
+                .collect::<String>()
+                .contains(line)
+        })
+        .and_then(|row| {
+            row.windows(length).find(|cells| {
+                cells
+                    .iter()
+                    .map(ratatui::buffer::Cell::symbol)
+                    .collect::<String>()
+                    == text
+            })
+        })
+        .and_then(|cells| cells.first())
+        .map(|cell| Style::new().fg(cell.fg).add_modifier(cell.modifier)))
+}
+
+#[test]
+fn entities_start_open_and_targets_closed() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-rows")?;
+
+    assert_eq!(
+        app.rows(),
+        vec![Row::Entity(0), Row::Target(0, 0), Row::Target(0, 1)]
+    );
+
+    press(&mut app, "jjjj");
+    assert_eq!(app.table.selected(), Some(2));
+
+    Ok(())
+}
+
+#[test]
+fn opening_a_target_lists_its_items_and_closing_returns_to_it() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-open")?;
+
+    press(&mut app, "jlj");
+    assert_eq!(app.rows().get(2), Some(&Row::Item(0, 0, 0)));
+    assert_eq!(app.table.selected(), Some(2));
+
+    press(&mut app, "h");
+    assert_eq!(app.table.selected(), Some(1));
+
+    press(&mut app, "h");
+    assert_eq!(app.rows().get(2), Some(&Row::Target(0, 1)));
+    assert_eq!(app.table.selected(), Some(1));
+
+    Ok(())
+}
+
+#[test]
+fn checking_an_entity_skips_its_protected_target() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-entity")?;
+
+    press(&mut app, " ");
+
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+    assert_eq!(app.check(Row::Target(0, 1)), Check::Unchecked);
+    assert_eq!(app.check(Row::Entity(0)), Check::Partly);
+    assert_eq!(app.screen, Screen::Browse);
+
+    Ok(())
+}
+
+#[test]
+fn a_protected_target_is_checked_only_after_y() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-protected")?;
+
+    press(&mut app, "jj ");
+    assert_eq!(
+        app.screen,
+        Screen::ConfirmProtected {
+            entity: 0,
+            target: 1
+        }
+    );
+
+    let asked = screen_text(&mut app)?;
+    assert!(asked.contains("`Sample keep` is protected."), "{asked}");
+
+    press(&mut app, "n");
+    assert_eq!(app.screen, Screen::Browse);
+    assert_eq!(app.check(Row::Target(0, 1)), Check::Unchecked);
+
+    press(&mut app, " y");
+    assert_eq!(app.check(Row::Target(0, 1)), Check::Checked);
+
+    press(&mut app, "  ");
+    assert_eq!(app.screen, Screen::Browse);
+    assert_eq!(app.check(Row::Target(0, 1)), Check::Checked);
+
+    Ok(())
+}
+
+#[test]
+fn clean_waits_for_a_checked_item_and_for_y() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-confirm")?;
+
+    press(&mut app, "d");
+    assert_eq!(app.screen, Screen::Browse);
+
+    press(&mut app, "a");
+    press(&mut app, "dx");
+    assert_eq!(app.screen, Screen::Browse);
+
+    let selection = applied(press(&mut app, "dy"))?;
+    let targets: Vec<&str> = selection
+        .items
+        .iter()
+        .map(|item| item.target_id.as_str())
+        .collect();
+
+    assert_eq!(targets, vec!["cache"]);
+
+    Ok(())
+}
+
+#[test]
+fn the_selection_passes_apply_with_its_protected_override() -> TestResult {
+    let Scanned {
+        mut app,
+        catalog,
+        host,
+    } = scanned("tui-apply")?;
+
+    let selection = applied(press(&mut app, " jj ydy"))?;
+    let report = apply::plan(&selection, &catalog, &host)?.run(Mode::DryRun)?;
+
+    let outcomes: Vec<&Outcome> = report.outcomes.iter().map(|item| &item.outcome).collect();
+    assert_eq!(outcomes, vec![&Outcome::Planned, &Outcome::Planned]);
+
+    Ok(())
+}
+
+#[test]
+fn a_rescan_reads_the_definitions_again() -> TestResult {
+    let home = home("tui-rescan")?;
+    write(&home.join(".cache/sample/blob"), "0123456789")?;
+    let host = FakeHost::new(&home);
+
+    let has_sample = |app: &App| {
+        app.report
+            .entities
+            .iter()
+            .any(|entity| entity.id == "sample")
+    };
+
+    let mut first = tui::scan(&host);
+    assert!(!has_sample(&first));
+    assert_eq!(press(&mut first, "r"), Request::Rescan);
+
+    write(&definitions(&home).join("sample.yaml"), TWO_TARGETS)?;
+    write(&definitions(&home).join("broken.yaml"), "schema: 1\nid: [")?;
+
+    let again = tui::scan(&host);
+    assert!(has_sample(&again));
+    assert_eq!(again.problems.len(), 1, "{:?}", again.problems);
+
+    Ok(())
+}
+
+#[test]
+fn a_clean_reads_the_definitions_as_they_are_now() -> TestResult {
+    let Scanned { mut app, host, .. } = scanned("tui-edited")?;
+    let selection = applied(press(&mut app, "ady"))?;
+
+    let protected = TWO_TARGETS.replace("risk: safe", "risk: protected");
+    write(&definitions(&host.home).join("sample.yaml"), &protected)?;
+
+    let run = tui::clean(&selection, &host, &mut || Ok(host.validate_sudo()))?;
+    let outcomes: Vec<&Outcome> = run.finished.iter().map(|item| &item.outcome).collect();
+
+    assert_eq!(
+        outcomes,
+        [&Outcome::Refused {
+            refusal: Refusal::ProtectedWithoutOverride
+        }]
+    );
+
+    assert!(host.home.join(".cache/sample/blob").exists());
+
+    Ok(())
+}
+
+#[test]
+fn ctrl_or_alt_with_a_key_does_nothing() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-modifiers")?;
+    press(&mut app, "a");
+
+    for modifiers in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+        for code in [KeyCode::Char('d'), KeyCode::Enter, KeyCode::Char('q')] {
+            let request = app.handle(KeyEvent::new(code, modifiers));
+            assert_eq!((request, &app.screen), (Request::Nothing, &Screen::Browse));
+        }
+    }
+
+    press(&mut app, "d");
+    let request = app.handle(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL));
+    assert_eq!(
+        (request, &app.screen),
+        (Request::Nothing, &Screen::ConfirmApply)
+    );
+
+    press(&mut app, "n");
+    app.handle(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::SHIFT));
+    assert_eq!(app.screen, Screen::Help);
+
+    Ok(())
+}
+
+#[test]
+fn the_frame_shows_targets_with_risk_and_the_checked_total() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-frame")?;
+
+    press(&mut app, "a");
+    let text = screen_text(&mut app)?;
+
+    assert!(text.contains(" in 1 item"), "{text}");
+
+    assert!(!text.contains("checked 0 B"), "{text}");
+    assert!(text.contains("[x] ▸ Sample cache"), "{text}");
+    assert!(text.contains("[ ] ▸ Sample keep"), "{text}");
+    assert!(text.contains("protected"), "{text}");
+
+    assert_eq!(
+        style_of(&mut app, "Sample keep", "protected")?,
+        Some(Style::new().fg(Color::Red).add_modifier(Modifier::BOLD))
+    );
+
+    assert_eq!(
+        style_of(&mut app, "Sample cache", "safe")?,
+        Some(Style::new().fg(Color::Green))
+    );
+
+    for (line, text, style) in [
+        (
+            "found",
+            "purga",
+            Style::new().fg(Color::Reset).add_modifier(Modifier::BOLD),
+        ),
+        (
+            "Items",
+            "Risk",
+            Style::new()
+                .fg(Color::Reset)
+                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+        ),
+        (
+            "▾ Sample",
+            "Sample",
+            Style::new()
+                .fg(Color::Reset)
+                .add_modifier(Modifier::BOLD | Modifier::REVERSED),
+        ),
+    ] {
+        assert_eq!(style_of(&mut app, line, text)?, Some(style), "{text}");
+    }
+
+    assert_eq!(
+        style_of(&mut app, "↓/↑ move", "↓/↑ move")?,
+        Some(Style::new().fg(Color::DarkGray))
+    );
+
+    assert!(text.contains("user sample.yaml, tags: "), "{text}");
+    assert!(text.contains("↓/↑ move"), "{text}");
+
+    for (width, height) in [(30, 10), (60, 12)] {
+        let short = screen_at(&mut app, width, height)?;
+        assert!(short.contains("Sample keep"), "{width}x{height}\n{short}");
+    }
+
+    Ok(())
+}
+
+#[test]
+fn the_review_names_the_count_and_the_actions() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-review")?;
+
+    press(&mut app, "ad");
+    let text = screen_text(&mut app)?;
+
+    assert!(text.contains("Clean 1 item, "), "{text}");
+    assert!(text.contains("delete: 1 item"), "{text}");
+
+    let small = screen_at(&mut app, 60, 9)?;
+    let after_question = small
+        .lines()
+        .find(|line| line.contains("Clean 1 item"))
+        .and_then(|line| line.split_once('?'))
+        .and_then(|(_, rest)| rest.split_once('│'));
+
+    assert!(
+        after_question.is_some_and(|(inside, _)| inside.trim().is_empty()),
+        "{small}"
+    );
+
+    Ok(())
+}
+
+#[test]
+fn an_empty_scan_says_so() -> TestResult {
+    let home = home("tui-empty")?;
+    let host = FakeHost::new(&home);
+    let catalog = catalog(TWO_TARGETS);
+    let mut app = App::new(
+        detect::scan(&catalog, &host, &Validator::for_host(&host)),
+        Vec::new(),
+    );
+
+    assert!(screen_text(&mut app)?.contains("Nothing to clean was found. r scans again, q quits."));
+
+    Ok(())
+}
+
+#[test]
+fn a_finished_clean_shows_each_item_and_ends_on_any_key() -> TestResult {
+    let Scanned {
+        mut app,
+        catalog,
+        host,
+    } = scanned("tui-clean")?;
+
+    let selection = applied(press(&mut app, "ady"))?;
+
+    let report = apply::plan(&selection, &catalog, &host)?.run(Mode::Apply)?;
+    app.screen = ended(1, report.outcomes, None);
+    let done = screen_text(&mut app)?;
+
+    assert!(done.contains("Finished, 1 of 1 done, "), "{done}");
+    assert!(!done.contains(" 0 B freed"), "{done}");
+    assert!(
+        has_line(&done, &["sample/cache", "cleaned", "delete "]),
+        "{done}"
+    );
+
+    assert!(done.contains("any key scans again, q quits"), "{done}");
+    for section in [" purga, Result ", " Done ", "Result"] {
+        assert!(done.contains(section), "{section}: {done}");
+    }
+
+    for (line, text, style) in [
+        (
+            "sample/cache",
+            "cleaned",
+            Style::new()
+                .fg(Color::LightGreen)
+                .add_modifier(Modifier::BOLD),
+        ),
+        ("sample/cache", "delete ", Style::new().fg(Color::DarkGray)),
+        (
+            "Finished",
+            " freed",
+            Style::new()
+                .fg(Color::LightGreen)
+                .add_modifier(Modifier::BOLD),
+        ),
+        (
+            "purga, Result",
+            "purga, Result",
+            Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+        ),
+        ("purga, Result", "┌", Style::new().fg(Color::DarkGray)),
+        ("any key", "any key", Style::new().fg(Color::DarkGray)),
+        (
+            "Action",
+            "Target",
+            Style::new()
+                .fg(Color::Reset)
+                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+        ),
+    ] {
+        assert_eq!(style_of(&mut app, line, text)?, Some(style), "{text}");
+    }
+
+    app.screen = ended(
+        1,
+        Vec::new(),
+        Some(String::from("the run stopped: disk full")),
+    );
+
+    let stopped = screen_text(&mut app)?;
+
+    assert!(stopped.contains("the run stopped: disk full"), "{stopped}");
+    assert!(stopped.contains("Stopped, 0 of 1 done"), "{stopped}");
+    assert!(!stopped.contains("Finished"), "{stopped}");
+
+    assert_eq!(
+        style_of(&mut app, "disk full", "the run stopped")?,
+        Some(
+            Style::new()
+                .fg(Color::LightRed)
+                .add_modifier(Modifier::BOLD)
+        )
+    );
+
+    assert_eq!(
+        style_of(&mut app, "Nothing was cleaned.", "Nothing was cleaned.")?,
+        Some(Style::new().fg(Color::DarkGray))
+    );
+
+    assert_eq!(press(&mut app, "j"), Request::Rescan);
+    assert_eq!(press(&mut app, "q"), Request::Quit);
+    assert_eq!(app.handle(KeyEvent::from(KeyCode::Esc)), Request::Quit);
+
+    Ok(())
+}
+
+#[test]
+fn the_message_screen_centers_its_line() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(40, 9))?;
+    terminal.draw(|frame| view::draw_message(frame, "Scanning…"))?;
+
+    let buffer = terminal.backend().buffer();
+    let rows: Vec<String> = buffer
+        .content()
+        .chunks(40)
+        .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
+        .collect();
+
+    let line = rows.get(4).ok_or("no middle row")?;
+    let left = line.len() - line.trim_start().len();
+    let right = line.len() - line.trim_end().len();
+
+    assert_eq!(line.trim(), "Scanning…", "{rows:?}");
+    assert!(left.abs_diff(right) <= 1, "{left} left, {right} right");
+
+    Ok(())
+}
+
+/// Whether one line of `text` holds every one of `parts`, in that order.
+fn has_line(text: &str, parts: &[&str]) -> bool {
+    text.lines().any(|line| {
+        let mut rest = line;
+
+        parts.iter().all(|part| {
+            rest.find(part)
+                .map(|start| rest = rest.get(start + part.len()..).unwrap_or_default())
+                .is_some()
+        })
+    })
+}
+
+fn details_top(text: &str) -> Option<usize> {
+    text.lines().position(|line| line.contains(" Details "))
+}
+
+#[test]
+fn the_details_pane_fits_its_text_and_says_what_the_risk_means() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-details")?;
+
+    press(&mut app, "j");
+    let target = screen_at(&mut app, 300, 20)?;
+    press(&mut app, "lj");
+    let item = screen_at(&mut app, 300, 20)?;
+
+    assert!(
+        target.contains("risk safe: the tool rebuilds it by itself"),
+        "{target}"
+    );
+
+    assert!(
+        item.contains("risk safe: the tool rebuilds it by itself"),
+        "{item}"
+    );
+
+    assert_eq!(details_top(&target), Some(15), "{target}");
+    assert_eq!(details_top(&item), Some(15), "{item}");
+
+    let tall = screen_at(&mut app, 24, 60)?;
+    assert_eq!(details_top(&tall), Some(51), "{tall}");
+
+    Ok(())
+}
+
+#[test]
+fn a_path_too_long_for_the_details_pane_keeps_the_risk_line() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-details-long")?;
+
+    press(&mut app, "jlj");
+    let item = screen_at(&mut app, 30, 20)?;
+
+    assert!(item.contains("risk safe"), "{item}");
+
+    Ok(())
+}
+
+#[test]
+fn a_folded_entity_shows_the_highest_risk_of_its_targets() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-highest-risk")?;
+
+    press(&mut app, "h");
+    assert!(!app.is_open(Row::Entity(0)));
+
+    let folded = screen_text(&mut app)?;
+    let entity = folded
+        .lines()
+        .find(|line| line.contains("Sample"))
+        .ok_or("no entity row")?;
+
+    assert!(entity.contains("protected"), "{folded}");
+    assert!(folded.contains("highest risk inside protected"), "{folded}");
+
+    Ok(())
+}
+
+#[test]
+fn u_unchecks_every_row() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-uncheck-all")?;
+
+    press(&mut app, "a");
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    press(&mut app, "u");
+    assert_eq!(app.check(Row::Entity(0)), Check::Unchecked);
+
+    Ok(())
+}
+
+#[test]
+fn the_review_warns_about_a_target_that_may_hold_data() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-review-warning")?;
+
+    press(&mut app, "a");
+    press(&mut app, "d");
+    let safe = screen_text(&mut app)?;
+    press(&mut app, "x");
+
+    press(&mut app, "jj y");
+    press(&mut app, "d");
+    let review = screen_text(&mut app)?;
+
+    assert!(!safe.contains("Warning"), "{safe}");
+    assert!(
+        review.contains("Warning, these may hold data you want:"),
+        "{review}"
+    );
+
+    assert!(review.contains("  Sample: Sample keep"), "{review}");
+
+    Ok(())
+}
+
+#[test]
+fn clean_with_nothing_checked_says_how_to_check_until_the_next_key() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-nothing-checked")?;
+
+    assert_eq!(press(&mut app, "d"), Request::Nothing);
+    assert_eq!(app.screen, Screen::Browse);
+    let notice = screen_text(&mut app)?;
+
+    assert!(
+        notice.contains("Nothing is checked: space checks the row, a every safe target"),
+        "{notice}"
+    );
+
+    assert_eq!(
+        style_of(&mut app, "Nothing is checked", "Nothing is checked")?,
+        Some(Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD))
+    );
+
+    press(&mut app, "j");
+    let next = screen_text(&mut app)?;
+
+    assert!(!next.contains("Nothing is checked"), "{next}");
+    assert!(next.contains("space check"), "{next}");
+
+    Ok(())
+}
+
+#[test]
+fn a_refused_or_failed_item_shows_its_reason_and_the_run_ends_in_red() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-refused-row")?;
+    app.screen = ended(
+        2,
+        vec![
+            ItemOutcome {
+                entity_id: String::from("sample"),
+                target_id: String::from("cache"),
+                action: Action::RunTool {
+                    argv: vec![String::from("tool"), String::from("prune")],
+                },
+                outcome: Outcome::Refused {
+                    refusal: Refusal::NotOffered,
+                },
+            },
+            ItemOutcome {
+                entity_id: String::from("sample"),
+                target_id: String::from("keep"),
+                action: Action::RunTool {
+                    argv: vec![String::from("tool"), String::from("wipe")],
+                },
+                outcome: Outcome::Failed {
+                    message: String::from("exit status 1"),
+                },
+            },
+        ],
+        None,
+    );
+
+    let screen = screen_text(&mut app)?;
+
+    assert!(
+        has_line(
+            &screen,
+            &[
+                "sample/cache",
+                "refused",
+                "the scan no longer offers this item: run_tool tool prune"
+            ]
+        ),
+        "{screen}"
+    );
+
+    assert!(screen.contains("2 items refused or failed"), "{screen}");
+
+    for (line, text, modifier) in [
+        ("sample/cache", "refused", Modifier::BOLD),
+        ("sample/cache", "run_tool", Modifier::empty()),
+        ("sample/keep", "failed", Modifier::BOLD),
+        ("sample/keep", "run_tool", Modifier::empty()),
+        ("refused or failed", "2 items", Modifier::BOLD),
+    ] {
+        assert_eq!(
+            style_of(&mut app, line, text)?,
+            Some(Style::new().fg(Color::LightRed).add_modifier(modifier)),
+            "{line}: {text}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn an_80_column_result_shows_why_the_run_stopped_and_why_an_item_failed() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-narrow-result")?;
+    app.screen = ended(
+        2,
+        vec![ItemOutcome {
+            entity_id: String::from("npm"),
+            target_id: String::from("cache"),
+            action: Action::Delete {
+                path: PathBuf::from("/home/alice/.npm/_cacache/content-v2"),
+            },
+            outcome: Outcome::Failed {
+                message: String::from("Permission denied (os error 13)"),
+            },
+        }],
+        Some(String::from(
+            "cannot write the operations log `/home/alice/.local/state/purga/operations.log`: No space left on device (os error 28)",
+        )),
+    );
+
+    let screen = screen_at(&mut app, 80, 10)?;
+
+    assert!(screen.contains("No space left on device"), "{screen}");
+    assert!(screen.contains("Permission denied"), "{screen}");
+
+    Ok(())
+}
+
+#[test]
+fn every_screen_keeps_its_key_text_from_small_to_large_terminals() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-sizes")?;
+    press(&mut app, "a");
+
+    for (width, height) in [(30, 10), (80, 24), (220, 60)] {
+        app.screen = Screen::Browse;
+        let browse = screen_at(&mut app, width, height)?;
+
+        press(&mut app, "d");
+        let review = screen_at(&mut app, width, height)?;
+
+        applied(press(&mut app, "y"))?;
+        app.screen = ended(1, Vec::new(), None);
+        let clean = screen_at(&mut app, width, height)?;
+
+        let size = format!("{width}x{height}");
+
+        assert!(browse.contains("Sample"), "{size}\n{browse}");
+        assert!(review.contains("y clean"), "{size}\n{review}");
+        assert!(review.contains("back"), "{size}\n{review}");
+        assert!(clean.contains("Finished"), "{size}\n{clean}");
+
+        assert!(browse.contains("? help"), "{size}\n{browse}");
+        assert!(browse.contains("q quit"), "{size}\n{browse}");
+
+        assert_eq!(browse.contains("Items"), width >= 70, "{size}\n{browse}");
+        assert_eq!(browse.contains("Risk"), width >= 50, "{size}\n{browse}");
+    }
+
+    Ok(())
+}
+
+#[test]
+fn the_clean_table_reads_target_size_result_and_action_from_the_left() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-clean-wide")?;
+    app.screen = ended(
+        1,
+        vec![ItemOutcome {
+            entity_id: String::from("sample"),
+            target_id: String::from("store"),
+            action: Action::RunTool {
+                argv: vec![String::from("tool"), String::from("prune")],
+            },
+            outcome: Outcome::Cleaned { size_bytes: None },
+        }],
+        None,
+    );
+
+    let wide = screen_at(&mut app, 160, 20)?;
+    let row = wide
+        .lines()
+        .find(|line| line.contains("sample/store"))
+        .ok_or("no row")?;
+
+    assert!(
+        has_line(
+            row,
+            &["sample/store", "unknown", "cleaned", "run_tool tool prune"]
+        ),
+        "{wide}"
+    );
+
+    assert!(row.starts_with("│sample/store"), "{wide}");
+    assert!(!row.contains("size unknown"), "{wide}");
+    assert!(
+        wide.contains("Finished, 1 of 1 done, size unknown freed"),
+        "{wide}"
+    );
+
+    app.screen = ended(
+        1,
+        vec![ItemOutcome {
+            entity_id: String::from("sample"),
+            target_id: String::from("cache"),
+            action: Action::RunTool {
+                argv: vec![String::from("tool"), String::from("prune")],
+            },
+            outcome: Outcome::Cleaned {
+                size_bytes: Some(8192),
+            },
+        }],
+        None,
+    );
+
+    let known = screen_at(&mut app, 160, 20)?;
+    assert!(
+        has_line(&known, &["sample/cache", "8.0 KiB", "cleaned"]),
+        "{known}"
+    );
+
+    Ok(())
+}
+
+/// A size-unknown target declared before an empty one.
+const UNKNOWN_THEN_EMPTY: &str = "\
+schema: 1
+id: sample
+kind: toolchain
+name: Sample
+detect: always
+targets:
+  - id: tool
+    label: Sample tool
+    description: A cache the sample tool cleans itself.
+    risk: safe
+    os: [linux]
+    select: none
+    clean:
+      run_tool: [apt-get, clean]
+  - id: cache
+    label: Sample cache
+    description: Files the sample tool downloads again.
+    risk: safe
+    os: [linux]
+    select:
+      path: \"{cache}/sample\"
+    clean: delete
+";
+
+/// One target of each risk `a` must tell apart.
+const THREE_RISKS: &str = "\
+schema: 1
+id: sample
+kind: toolchain
+name: Sample
+detect: always
+targets:
+  - id: safe
+    label: Sample downloads
+    description: Files the sample tool downloads again.
+    risk: safe
+    os: [linux]
+    select:
+      path: \"{cache}/safe\"
+    clean: delete
+  - id: risky
+    label: Sample builds
+    description: Files the sample tool may need again.
+    risk: risky
+    os: [linux]
+    select:
+      path: \"{cache}/risky\"
+    clean: delete
+  - id: unsafe
+    label: Sample notes
+    description: Files the user may want.
+    risk: unsafe
+    os: [linux]
+    select:
+      path: \"{cache}/unsafe\"
+    clean: delete
+";
+
+#[test]
+fn a_checks_only_the_safe_targets() -> TestResult {
+    let home = home("tui-a-safe")?;
+    for name in ["safe", "risky", "unsafe"] {
+        write(&home.join(format!(".cache/{name}/blob")), "0123456789")?;
+    }
+
+    let host = FakeHost::new(&home);
+    let report = detect::scan(&catalog(THREE_RISKS), &host, &Validator::for_host(&host));
+    let mut app = App::new(report, Vec::new());
+
+    press(&mut app, "a");
+
+    assert_eq!(app.checked_targets(), [(0, 0)]);
+
+    assert_eq!(
+        style_of(&mut app, "Sample builds", "risky")?,
+        Some(Style::new().fg(Color::Yellow))
+    );
+
+    assert_eq!(
+        style_of(&mut app, "Sample notes", "unsafe")?,
+        Some(Style::new().fg(Color::LightRed))
+    );
+
+    Ok(())
+}
+
+#[test]
+fn space_on_a_partly_checked_entity_checks_the_rest() -> TestResult {
+    let home = home("tui-partly")?;
+    for name in ["safe", "risky", "unsafe"] {
+        write(&home.join(format!(".cache/{name}/blob")), "0123456789")?;
+    }
+
+    let host = FakeHost::new(&home);
+    let report = detect::scan(&catalog(THREE_RISKS), &host, &Validator::for_host(&host));
+    let mut app = App::new(report, Vec::new());
+
+    press(&mut app, "j k ");
+
+    assert_eq!(app.check(Row::Entity(0)), Check::Checked);
+
+    Ok(())
+}
+
+#[test]
+fn a_target_of_unknown_size_comes_after_an_empty_one() -> TestResult {
+    let home = home("tui-unknown-last")?;
+    write(&home.join(".cache/sample"), "")?;
+
+    let host = FakeHost::new(&home);
+    let report = detect::scan(
+        &catalog(UNKNOWN_THEN_EMPTY),
+        &host,
+        &Validator::for_host(&host),
+    );
+
+    assert_eq!(
+        App::new(report, Vec::new()).rows(),
+        [Row::Entity(0), Row::Target(0, 1), Row::Target(0, 0)]
+    );
+
+    Ok(())
+}
+
+#[test]
+fn the_largest_target_comes_first() -> TestResult {
+    let cache_first = [Row::Entity(0), Row::Target(0, 0), Row::Target(0, 1)];
+    let keep_first = [Row::Entity(0), Row::Target(0, 1), Row::Target(0, 0)];
+
+    for (test, cache, keep, order) in [
+        ("tui-cache-first", 64 * 1024, 1, cache_first),
+        ("tui-keep-first", 1, 64 * 1024, keep_first),
+    ] {
+        let home = home(test)?;
+        write(&home.join(".cache/sample/blob"), &"x".repeat(cache))?;
+        write(&home.join(".cache/keep/blob"), &"x".repeat(keep))?;
+
+        let host = FakeHost::new(&home);
+        let report = detect::scan(&catalog(TWO_TARGETS), &host, &Validator::for_host(&host));
+
+        assert_eq!(App::new(report, Vec::new()).rows(), order, "{test}");
+    }
+
+    Ok(())
+}
+
+#[test]
+fn space_unchecks_an_entity_whose_protected_target_stays_unchecked() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-entity-uncheck")?;
+
+    press(&mut app, " ");
+    assert_eq!(app.check(Row::Entity(0)), Check::Partly);
+
+    press(&mut app, " ");
+    assert_eq!(app.check(Row::Entity(0)), Check::Unchecked);
+    assert_eq!(app.checked_targets(), []);
+
+    Ok(())
+}
+
+#[test]
+fn skipped_definition_files_show_in_yellow() -> TestResult {
+    let Scanned { app, .. } = scanned("tui-skipped-definitions")?;
+    let mut app = App::new(app.report, vec![String::from("broken.yaml: bad key")]);
+
+    assert!(screen_text(&mut app)?.contains("1 definition file"));
+
+    assert_eq!(
+        style_of(&mut app, "skipped, see", "1 definition file")?,
+        Some(Style::new().fg(Color::Yellow))
+    );
+
+    Ok(())
+}
+
+/// A target with a known size beside one a tool cleans, whose size is unknown.
+const KNOWN_AND_UNKNOWN: &str = "\
+schema: 1
+id: sample
+kind: toolchain
+name: Sample
+detect: always
+targets:
+  - id: cache
+    label: Sample cache
+    description: Files the sample tool downloads again.
+    risk: safe
+    os: [linux]
+    select:
+      path: \"{cache}/sample\"
+    clean: delete
+  - id: store
+    label: Sample store
+    description: Files the sample tool prunes itself.
+    risk: safe
+    os: [linux]
+    select: none
+    clean:
+      run_tool: [nix-collect-garbage]
+";
+
+#[test]
+fn a_narrow_tree_shortens_the_size_words() -> TestResult {
+    let home = home("tui-compact-size")?;
+    write(&home.join(".cache/sample/blob"), "0123456789")?;
+
+    let host = FakeHost::new(&home);
+    let report = detect::scan(
+        &catalog(KNOWN_AND_UNKNOWN),
+        &host,
+        &Validator::for_host(&host),
+    );
+
+    let mut app = App::new(report, Vec::new());
+
+    let wide = screen_at(&mut app, 100, 20)?;
+    assert!(has_line(&wide, &["▾ Sample", "at least "]), "{wide}");
+    assert!(wide.contains("size unknown"), "{wide}");
+
+    let narrow = screen_at(&mut app, 30, 20)?;
+    assert!(has_line(&narrow, &["▾ Sample", "≥"]), "{narrow}");
+    assert!(
+        narrow
+            .lines()
+            .filter(|line| line.contains("▾ Sample"))
+            .all(|line| !line.contains("at least")),
+        "{narrow}"
+    );
+
+    assert!(narrow.contains("unknown"), "{narrow}");
+    assert!(!narrow.contains("size unknown"), "{narrow}");
+
+    Ok(())
+}
+
+#[test]
+fn a_target_with_two_checked_items_counts_once() -> TestResult {
+    let home = home("tui-two-items")?;
+    write(&home.join(".cache/sample/one/blob"), "1")?;
+    write(&home.join(".cache/sample/two/blob"), "2")?;
+
+    let host = FakeHost::new(&home);
+    let yaml = Sample {
+        select: r#"{ children: { dir: "{cache}/sample" } }"#,
+        ..Sample::default()
+    }
+    .yaml();
+
+    let report = detect::scan(&catalog(&yaml), &host, &Validator::for_host(&host));
+    let mut app = App::new(report, Vec::new());
+
+    press(&mut app, " ");
+    assert_eq!(app.checked_items().len(), 2);
+    assert_eq!(app.checked_targets(), [(0, 0)]);
+
+    press(&mut app, "d");
+    let review = screen_text(&mut app)?;
+    assert!(review.contains("delete: 2 items"), "{review}");
+
+    Ok(())
+}
+
+#[test]
+fn a_long_clean_shows_its_last_items_and_its_problems() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-clean-tail")?;
+    let finished = (0..30)
+        .map(|number| ItemOutcome {
+            entity_id: String::from("sample"),
+            target_id: format!("target{number}"),
+            action: Action::RunTool {
+                argv: vec![String::from("tool"), String::from("prune")],
+            },
+            outcome: if number == 0 {
+                Outcome::Refused {
+                    refusal: Refusal::NotOffered,
+                }
+            } else {
+                Outcome::Cleaned { size_bytes: None }
+            },
+        })
+        .collect();
+
+    app.screen = ended(30, finished, None);
+    let screen = screen_text(&mut app)?;
+
+    assert!(screen.contains("sample/target29 "), "{screen}");
+    assert!(!screen.contains("sample/target1 "), "{screen}");
+    assert!(
+        has_line(&screen, &["sample/target0 ", "refused"]),
+        "{screen}"
+    );
+
+    Ok(())
+}
+
+/// A target cleaned by `apt-get clean` under `sudo`.
+fn elevated_yaml() -> String {
+    Sample {
+        elevate: true,
+        select: "none",
+        clean: "{ run_tool: [apt-get, clean] }",
+        ..Sample::default()
+    }
+    .yaml()
+}
+
+/// The one item of [`elevated_yaml`].
+fn elevated_selection() -> Selection {
+    Selection {
+        schema: 1,
+        items: vec![SelectedItem {
+            entity_id: String::from("sample"),
+            target_id: String::from("cache"),
+            action: Action::RunTool {
+                argv: vec![String::from("apt-get"), String::from("clean")],
+            },
+        }],
+        protected_overrides: Vec::new(),
+    }
+}
+
+#[test]
+fn a_target_cleaned_under_sudo_says_so() -> TestResult {
+    let home = home("tui-elevated-details")?;
+    let host = FakeHost::new(&home);
+    let report = detect::scan(
+        &catalog(&elevated_yaml()),
+        &host,
+        &Validator::for_host(&host),
+    );
+
+    let mut app = App::new(report, Vec::new());
+
+    press(&mut app, "j");
+    let text = screen_at(&mut app, 300, 20)?;
+
+    assert!(text.contains(", needs sudo"), "{text}");
+
+    Ok(())
+}
+
+#[test]
+fn a_clean_without_a_sudo_credential_changes_nothing() -> TestResult {
+    let home = home("tui-no-sudo")?;
+    let mut host = FakeHost::new(&home);
+    host.sudo = Err(ToolError::Status(String::from("exit status: 1")));
+
+    write(&definitions(&home).join("sample.yaml"), &elevated_yaml())?;
+
+    let run = tui::clean(&elevated_selection(), &host, &mut || {
+        Ok(host.validate_sudo())
+    })?;
+
+    assert_eq!(run.finished, []);
+    assert_eq!(
+        run.stopped.as_deref(),
+        Some("`sudo` has no credential, nothing was changed: exited with exit status: 1")
+    );
+
+    assert_eq!(host.sudo_prompts.get(), 1);
+    assert_eq!(host.runs.borrow().len(), 0);
+
+    Ok(())
+}
+
+#[test]
+fn a_real_clean_shows_what_it_freed() -> TestResult {
+    let Scanned { mut app, host, .. } = scanned("tui-freed")?;
+
+    let selection = applied(press(&mut app, "ady"))?;
+    app.screen = Screen::Clean(tui::clean(&selection, &host, &mut || {
+        Ok(host.validate_sudo())
+    })?);
+
+    let text = screen_text(&mut app)?;
+
+    assert!(text.contains("Finished, 1 of 1 done, "), "{text}");
+    assert!(text.contains(" freed"), "{text}");
+    assert!(!text.contains(" 0 B freed"), "{text}");
+    assert!(!text.contains("size unknown"), "{text}");
+
+    Ok(())
+}
+
+#[test]
+fn open_on_an_item_does_nothing_so_close_goes_to_its_target() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-open-item")?;
+
+    press(&mut app, "jljlh");
+
+    assert_eq!(app.table.selected(), Some(1));
+
+    Ok(())
+}
+
+#[test]
+fn a_clean_needing_no_sudo_never_asks_for_it() -> TestResult {
+    let Scanned { mut app, host, .. } = scanned("tui-no-sudo-needed")?;
+
+    let selection = applied(press(&mut app, "ady"))?;
+    let run = tui::clean(&selection, &host, &mut || Ok(host.validate_sudo()))?;
+
+    assert_eq!(run.finished.len(), 1);
+    assert_eq!(run.stopped, None);
+    assert_eq!(host.sudo_prompts.get(), 0);
+
+    Ok(())
+}
+
+// `/dev/full` opens, then fails every write with `ENOSPC`.
+//  https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/drivers/char/mem.c#L550-L554
+#[cfg(target_os = "linux")]
+#[test]
+fn a_clean_that_cannot_write_its_log_keeps_what_finished() -> TestResult {
+    let home = home("tui-log-full")?;
+    write(&home.join(".cache/sample/one/blob"), "1")?;
+    write(&home.join(".cache/sample/two/blob"), "2")?;
+
+    let state = home.join(".local/state/purga");
+    std::fs::create_dir_all(&state)?;
+    std::os::unix::fs::symlink("/dev/full", state.join("operations.log"))?;
+
+    let host = FakeHost::new(&home);
+    let yaml = Sample {
+        select: r#"{ children: { dir: "{cache}/sample" } }"#,
+        ..Sample::default()
+    }
+    .yaml();
+
+    let item = |name: &str| SelectedItem {
+        entity_id: String::from("sample"),
+        target_id: String::from("cache"),
+        action: Action::Delete {
+            path: home.join(".cache/sample").join(name),
+        },
+    };
+
+    let selection = Selection {
+        schema: 1,
+        items: vec![item("one"), item("two")],
+        protected_overrides: Vec::new(),
+    };
+
+    write(&definitions(&home).join("sample.yaml"), &yaml)?;
+
+    let run = tui::clean(&selection, &host, &mut || Ok(host.validate_sudo()))?;
+
+    assert_eq!(run.finished.len(), 1);
+    assert_eq!(run.total, 2);
+    assert!(
+        run.stopped
+            .as_deref()
+            .is_some_and(|message| message.starts_with("the run stopped: ")),
+        "{run:?}"
+    );
+
+    Ok(())
+}
+
+#[test]
+fn an_item_of_a_protected_target_asks_first_too() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-protected-item")?;
+
+    press(&mut app, "jjlj ");
+    assert_eq!(
+        app.screen,
+        Screen::ConfirmProtected {
+            entity: 0,
+            target: 1
+        }
+    );
+
+    assert_eq!(app.checked_items().len(), 0);
+
+    Ok(())
+}
+
+#[test]
+fn the_review_warns_about_an_unsafe_target_and_not_a_risky_one() -> TestResult {
+    for (risk, warns) in [("unsafe", true), ("risky", false)] {
+        let home = home(&format!("tui-{risk}-review"))?;
+        write(&home.join(".cache/sample/blob"), "0123456789")?;
+
+        let host = FakeHost::new(&home);
+        let yaml = Sample {
+            risk,
+            ..Sample::default()
+        }
+        .yaml();
+
+        let report = detect::scan(&catalog(&yaml), &host, &Validator::for_host(&host));
+        let mut app = App::new(report, Vec::new());
+
+        press(&mut app, "j d");
+        let review = screen_text(&mut app)?;
+
+        assert_eq!(
+            review.contains("Warning, these may hold data you want:"),
+            warns,
+            "{risk}\n{review}"
+        );
+
+        assert_eq!(
+            review.contains("  Sample: Sample cache"),
+            warns,
+            "{risk}\n{review}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn question_mark_lists_the_keys_until_the_next_key() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-help")?;
+
+    press(&mut app, "?");
+    assert_eq!(app.screen, Screen::Help);
+    assert!(screen_text(&mut app)?.contains("show the keys"));
+
+    press(&mut app, "x");
+    assert_eq!(app.screen, Screen::Browse);
+
+    Ok(())
+}
+
+#[test]
+fn a_plan_the_engine_refuses_cleans_nothing_and_says_why() -> TestResult {
+    let Scanned { mut app, host, .. } = scanned("tui-refused-plan")?;
+
+    let selection = applied(press(&mut app, "ady"))?;
+    let gone = FakeHost::new(&host.home.join("missing"));
+
+    let run = tui::clean(&selection, &gone, &mut || Ok(gone.validate_sudo()))?;
+
+    assert_eq!(run.finished, []);
+    assert!(
+        run.stopped
+            .as_deref()
+            .is_some_and(|message| message.starts_with("nothing was changed: ")),
+        "{run:?}"
+    );
+
+    assert!(host.home.join(".cache/sample/blob").exists());
+
+    Ok(())
+}

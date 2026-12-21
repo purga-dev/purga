@@ -1,0 +1,494 @@
+//! The tree's state: which rows are open, which items are checked, and
+//! what a key does. Nothing here draws or touches the machine.
+
+use std::collections::BTreeSet;
+
+use purga_core::apply::ItemOutcome;
+use purga_core::definitions::SCHEMA_VERSION;
+use purga_core::detect::{ScanReport, TargetReport};
+use purga_core::model::{CleanupItem, Risk, SelectedItem, Selection};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::widgets::TableState;
+
+use super::keys::Action;
+
+/// A visible row, by its indices into the scan report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Row {
+    Entity(usize),
+    Target(usize, usize),
+    Item(usize, usize, usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Check {
+    Unchecked,
+    Partly,
+    Checked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Screen {
+    Browse,
+    /// `y` checks this protected target and records its override.
+    ConfirmProtected {
+        entity: usize,
+        target: usize,
+    },
+    /// `y` applies the checked items.
+    ConfirmApply,
+    Help,
+    Clean(CleanRun),
+}
+
+/// A clean that ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanRun {
+    pub finished: Vec<ItemOutcome>,
+    /// Why the run stopped before its first item or halfway.
+    pub stopped: Option<String>,
+    pub total: usize,
+}
+
+/// What the event loop does after a key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    Nothing,
+    Quit,
+    Rescan,
+    Apply(Selection),
+}
+
+/// A row to order, by its index among its siblings.
+struct Ranked {
+    index: usize,
+    size: Option<u64>,
+}
+
+type ItemIndex = (usize, usize, usize);
+type TargetIndex = (usize, usize);
+
+pub struct App {
+    pub report: ScanReport,
+    /// Definition files that were skipped, one line each.
+    pub problems: Vec<String>,
+    pub screen: Screen,
+    pub table: TableState,
+    open: BTreeSet<Row>,
+    checked: BTreeSet<ItemIndex>,
+    confirmed: BTreeSet<(usize, usize)>,
+    /// The last key asked to clean while nothing was checked.
+    pub nothing_checked: bool,
+}
+
+impl App {
+    /// Entities start open and targets closed, the cursor on the first row.
+    pub fn new(report: ScanReport, problems: Vec<String>) -> Self {
+        let open = (0..report.entities.len()).map(Row::Entity).collect();
+
+        Self {
+            report,
+            problems,
+            screen: Screen::Browse,
+            table: TableState::default().with_selected(Some(0)),
+            open,
+            checked: BTreeSet::new(),
+            confirmed: BTreeSet::new(),
+            nothing_checked: false,
+        }
+    }
+
+    /// The checked targets, each once, in report order.
+    pub fn checked_targets(&self) -> Vec<TargetIndex> {
+        let mut targets: Vec<TargetIndex> = self
+            .checked
+            .iter()
+            .map(|(entity, target, _)| (*entity, *target))
+            .collect();
+
+        targets.dedup();
+
+        targets
+    }
+
+    /// The highest risk among the targets `entity` offers.
+    pub fn highest_risk(&self, entity: usize) -> Option<Risk> {
+        self.offered_targets(entity)
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Target(entity, target) => self.target(entity, target),
+                Row::Entity(_) | Row::Item(..) => None,
+            })
+            .map(|report| report.risk)
+            .max()
+    }
+
+    /// The visible rows, largest first.
+    pub fn rows(&self) -> Vec<Row> {
+        let mut rows = Vec::new();
+
+        let entities = largest_first(self.report.entities.iter().enumerate().map(
+            |(index, entity)| {
+                let sizes = entity.targets.iter().flat_map(|target| &target.items);
+
+                Ranked {
+                    index,
+                    size: known_size(sizes.map(|item| item.size_bytes)),
+                }
+            },
+        ));
+
+        for entity_index in entities {
+            let targets = self.offered_targets(entity_index);
+            if targets.is_empty() {
+                continue;
+            }
+
+            rows.push(Row::Entity(entity_index));
+            if !self.is_open(Row::Entity(entity_index)) {
+                continue;
+            }
+
+            for target in targets {
+                self.push_target(&mut rows, target);
+            }
+        }
+
+        rows
+    }
+
+    fn push_target(&self, rows: &mut Vec<Row>, target_row: Row) {
+        rows.push(target_row);
+        let Row::Target(entity, target) = target_row else {
+            return;
+        };
+
+        if !self.is_open(target_row) {
+            return;
+        }
+
+        let Some(report) = self.target(entity, target) else {
+            return;
+        };
+
+        let items = largest_first(report.items.iter().enumerate().map(|(index, item)| Ranked {
+            index,
+            size: item.size_bytes,
+        }));
+
+        rows.extend(
+            items
+                .into_iter()
+                .map(|item| Row::Item(entity, target, item)),
+        );
+    }
+
+    pub fn is_open(&self, row: Row) -> bool {
+        self.open.contains(&row)
+    }
+
+    pub fn check(&self, row: Row) -> Check {
+        let items = self.items_of(row);
+        let checked = items
+            .iter()
+            .filter(|index| self.checked.contains(index))
+            .count();
+
+        if checked == 0 {
+            return Check::Unchecked;
+        }
+
+        if checked == items.len() {
+            return Check::Checked;
+        }
+
+        Check::Partly
+    }
+
+    pub fn target(&self, entity: usize, target: usize) -> Option<&TargetReport> {
+        self.report.entities.get(entity)?.targets.get(target)
+    }
+
+    pub fn item(&self, (entity, target, item): ItemIndex) -> Option<&CleanupItem> {
+        self.target(entity, target)?.items.get(item)
+    }
+
+    /// The checked items, in report order.
+    pub fn checked_items(&self) -> Vec<&CleanupItem> {
+        self.checked
+            .iter()
+            .filter_map(|index| self.item(*index))
+            .collect()
+    }
+
+    /// A key held with Ctrl or Alt does nothing, so Ctrl+y never confirms.
+    pub fn handle(&mut self, key: KeyEvent) -> Request {
+        if key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return Request::Nothing;
+        }
+
+        match self.screen {
+            Screen::Browse => self.browse(key.code),
+            Screen::ConfirmProtected { entity, target } if key.code == KeyCode::Char('y') => {
+                self.confirm(entity, target);
+                self.screen = Screen::Browse;
+
+                Request::Nothing
+            }
+            Screen::ConfirmProtected { .. } => {
+                self.screen = Screen::Browse;
+
+                Request::Nothing
+            }
+            Screen::ConfirmApply if key.code == KeyCode::Char('y') => {
+                Request::Apply(self.selection())
+            }
+            Screen::ConfirmApply => {
+                self.screen = Screen::Browse;
+
+                Request::Nothing
+            }
+            Screen::Help => {
+                self.screen = Screen::Browse;
+
+                Request::Nothing
+            }
+            Screen::Clean(_) if Action::for_key(key.code) == Some(Action::Quit) => Request::Quit,
+            Screen::Clean(_) => Request::Rescan,
+        }
+    }
+
+    fn browse(&mut self, code: KeyCode) -> Request {
+        let rows = self.rows();
+        let cursor = self.table.selected().unwrap_or(0);
+
+        let current = rows.get(cursor).copied();
+        self.nothing_checked = false;
+
+        match Action::for_key(code) {
+            Some(Action::Quit) => return Request::Quit,
+            Some(Action::Rescan) => return Request::Rescan,
+            Some(Action::Help) => self.screen = Screen::Help,
+            Some(Action::Down) => self
+                .table
+                .select(Some((cursor + 1).min(rows.len().saturating_sub(1)))),
+            Some(Action::Up) => self.table.select(Some(cursor.saturating_sub(1))),
+            Some(Action::Open) => self.expand(current),
+            Some(Action::Close) => self.close(current, &rows),
+            Some(Action::Check) => self.toggle(current),
+            Some(Action::CheckSafe) => self.check_safe(),
+            Some(Action::UncheckAll) => self.checked.clear(),
+            Some(Action::Clean) if self.checked.is_empty() => self.nothing_checked = true,
+            Some(Action::Clean) => self.screen = Screen::ConfirmApply,
+            None => {}
+        }
+
+        Request::Nothing
+    }
+
+    fn confirm(&mut self, entity: usize, target: usize) {
+        self.confirmed.insert((entity, target));
+        self.set(Row::Target(entity, target), true);
+    }
+
+    fn expand(&mut self, row: Option<Row>) {
+        let Some(row) = row.filter(|row| !matches!(row, Row::Item(..))) else {
+            return;
+        };
+
+        self.open.insert(row);
+    }
+
+    /// An open row closes; anything else moves the cursor to its parent.
+    fn close(&mut self, row: Option<Row>, rows: &[Row]) {
+        let Some(row) = row else {
+            return;
+        };
+
+        if self.open.remove(&row) {
+            return;
+        }
+
+        let parent = match row {
+            Row::Entity(_) => return,
+            Row::Target(entity, _) => Row::Entity(entity),
+            Row::Item(entity, target, _) => Row::Target(entity, target),
+        };
+
+        self.table
+            .select(rows.iter().position(|candidate| *candidate == parent));
+    }
+
+    fn toggle(&mut self, row: Option<Row>) {
+        let Some(row) = row else {
+            return;
+        };
+
+        if let Row::Entity(entity) = row {
+            let targets: Vec<Row> = self
+                .offered_targets(entity)
+                .into_iter()
+                .filter(|target| self.unconfirmed_protected(*target).is_none())
+                .collect();
+
+            let check = targets
+                .iter()
+                .any(|target| self.check(*target) != Check::Checked);
+
+            for target in targets {
+                self.set(target, check);
+            }
+
+            return;
+        }
+
+        let check = self.check(row) != Check::Checked;
+
+        if check && let Some(Row::Target(entity, target)) = self.unconfirmed_protected(row) {
+            self.screen = Screen::ConfirmProtected { entity, target };
+            return;
+        }
+
+        self.set(row, check);
+    }
+
+    /// The protected target row a check of `row` needs confirmed first; an
+    /// entity row skips its protected targets instead.
+    fn unconfirmed_protected(&self, row: Row) -> Option<Row> {
+        let (entity, target) = match row {
+            Row::Entity(_) => return None,
+            Row::Target(entity, target) | Row::Item(entity, target, _) => (entity, target),
+        };
+
+        let is_protected = self.target(entity, target)?.risk == Risk::Protected;
+        let is_confirmed = self.confirmed.contains(&(entity, target));
+
+        (is_protected && !is_confirmed).then_some(Row::Target(entity, target))
+    }
+
+    /// The target rows of `entity` that offer at least one item, in row
+    /// order.
+    fn offered_targets(&self, entity: usize) -> Vec<Row> {
+        let Some(report) = self.report.entities.get(entity) else {
+            return Vec::new();
+        };
+
+        let sized = report
+            .targets
+            .iter()
+            .enumerate()
+            .filter(|(_, target)| !target.items.is_empty())
+            .map(|(index, target)| Ranked {
+                index,
+                size: known_size(target.items.iter().map(|item| item.size_bytes)),
+            });
+
+        largest_first(sized)
+            .into_iter()
+            .map(|target| Row::Target(entity, target))
+            .collect()
+    }
+
+    fn check_safe(&mut self) {
+        let safe: Vec<Row> = self
+            .report
+            .entities
+            .iter()
+            .enumerate()
+            .flat_map(|(entity, report)| {
+                report
+                    .targets
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, target)| target.risk == Risk::Safe)
+                    .map(move |(target, _)| Row::Target(entity, target))
+            })
+            .collect();
+
+        for row in safe {
+            self.set(row, true);
+        }
+    }
+
+    fn set(&mut self, row: Row, check: bool) {
+        for index in self.items_of(row) {
+            if check {
+                self.checked.insert(index);
+                continue;
+            }
+
+            self.checked.remove(&index);
+        }
+    }
+
+    fn items_of(&self, row: Row) -> Vec<ItemIndex> {
+        let targets = match row {
+            Row::Item(entity, target, item) => return vec![(entity, target, item)],
+            Row::Target(..) => vec![row],
+            Row::Entity(entity) => self.offered_targets(entity),
+        };
+
+        targets
+            .into_iter()
+            .filter_map(|target| match target {
+                Row::Target(entity, target) => Some((entity, target)),
+                Row::Entity(_) | Row::Item(..) => None,
+            })
+            .flat_map(|(entity, target)| {
+                let items = self
+                    .target(entity, target)
+                    .map_or(0, |report| report.items.len());
+
+                (0..items).map(move |item| (entity, target, item))
+            })
+            .collect()
+    }
+
+    fn selection(&self) -> Selection {
+        let items = self
+            .checked_items()
+            .into_iter()
+            .map(|item| SelectedItem {
+                entity_id: item.entity_id.clone(),
+                target_id: item.target_id.clone(),
+                action: item.action.clone(),
+            })
+            .collect();
+
+        let protected_overrides = self
+            .confirmed
+            .iter()
+            .filter_map(|(entity, target)| {
+                let entity_id = &self.report.entities.get(*entity)?.id;
+                let target_id = &self.target(*entity, *target)?.id;
+
+                Some(format!("{entity_id}/{target_id}"))
+            })
+            .collect();
+
+        Selection {
+            schema: SCHEMA_VERSION,
+            items,
+            protected_overrides,
+        }
+    }
+}
+
+/// Indices, largest first and unknown sizes last; a tie keeps report order.
+fn largest_first(ranked: impl Iterator<Item = Ranked>) -> Vec<usize> {
+    let mut ranked: Vec<Ranked> = ranked.collect();
+    ranked.sort_by_key(|row| std::cmp::Reverse(row.size));
+
+    ranked.into_iter().map(|row| row.index).collect()
+}
+
+/// The sum of the known sizes; `None` when no size is known.
+fn known_size(sizes: impl Iterator<Item = Option<u64>>) -> Option<u64> {
+    sizes.fold(None, |total, size| match (total, size) {
+        (None, None) => None,
+        (total, size) => Some(total.unwrap_or(0) + size.unwrap_or(0)),
+    })
+}
