@@ -81,6 +81,10 @@ purga lint
 purga lint my-tool.yaml
 ```
 
+### Clean on a schedule
+
+[`docs/schedule`](docs/schedule/README.md) holds a weekly schedule for Linux, macOS and Windows that runs `purga clean --yes cache`, and says how to pick what it cleans.
+
 ## Definitions
 
 What `purga` can clean lives in YAML files, one per tool. The built-in ones cover package caches such as `npm`, `pip`, `uv`, `cargo` and `go`, Docker, Flatpak, Nix, the systemd journal, core dumps, project build directories and more. Add your own to `definitions/` in the config directory below, no rebuild needed, and check them with `purga lint`.

@@ -596,3 +596,95 @@ fn the_binary_refuses_a_home_that_links_to_the_root() -> TestResult {
 
     Ok(())
 }
+
+/// `systemd-analyze` refuses a unit whose `ExecStart` program is missing, so
+/// the home holds the built binary where `cargo install` puts it. An unknown
+/// key only prints a warning and exits 0, so no line may name our units.
+/// Lines about the machine's own units are left alone: the CI runner warns
+/// about several of them.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_systemd_units_pass_systemd_analyze() -> TestResult {
+    let home = home("systemd-units")?;
+    let installed = home.join(".cargo/bin/purga");
+    fs::create_dir_all(home.join(".cargo/bin"))?;
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_purga"), &installed)?;
+
+    let units = schedule("linux");
+    let output = Command::new("systemd-analyze")
+        .arg("verify")
+        .arg(units.join("purga-clean.service"))
+        .arg(units.join("purga-clean.timer"))
+        .env("HOME", &home)
+        .output()?;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let about_ours: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.contains("purga-clean"))
+        .collect();
+
+    assert!(output.status.success() && about_ours.is_empty(), "{stderr}");
+
+    Ok(())
+}
+
+fn schedule(file: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/schedule")
+        .join(file)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_launchd_agent_passes_plutil() -> TestResult {
+    let output = Command::new("plutil")
+        .arg("-lint")
+        .arg(schedule("macos/purga-clean.plist"))
+        .output()?;
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+
+    Ok(())
+}
+
+/// Registering is the only check Task Scheduler offers, so the task is made
+/// and deleted at once, and only in CI, which a developer's machine is not.
+#[cfg(windows)]
+#[test]
+fn task_scheduler_takes_the_windows_task() -> TestResult {
+    if std::env::var_os("CI").is_none() {
+        eprintln!("skipped: registers a scheduled task only in CI");
+        return Ok(());
+    }
+
+    let name = format!("purga-clean-test-{}", std::process::id());
+    let created = Command::new("schtasks")
+        .arg("/Create")
+        .arg("/XML")
+        .arg(schedule("windows/purga-clean.xml"))
+        .args(["/TN", &name])
+        .output()?;
+
+    let deleted = Command::new("schtasks")
+        .args(["/Delete", "/TN", &name, "/F"])
+        .output()?;
+
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+
+    assert!(
+        deleted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&deleted.stderr)
+    );
+
+    Ok(())
+}

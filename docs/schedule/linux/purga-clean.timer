@@ -1,0 +1,10 @@
+[Unit]
+Description=Clean tool caches with purga every week
+Documentation=https://github.com/purga-dev/purga/tree/main/docs/schedule
+
+[Timer]
+OnCalendar=Sun 12:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

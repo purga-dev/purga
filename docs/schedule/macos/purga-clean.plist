@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>purga-clean</string>
+
+    <!-- launchd does not expand `~`, so a shell finds the binary through `$HOME`.
+         What to clean: ids or tags, as in `purga clean`. Replace `cache` with
+         `python javascript` for only those caches, or `pip uv npm` for only those tools. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string>
+        <string>-c</string>
+        <string>exec "$HOME/.cargo/bin/purga" clean --yes cache</string>
+    </array>
+
+    <!-- Every Sunday at 12:00; a run missed while asleep starts on wake. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Weekday</key>
+        <integer>0</integer>
+        <key>Hour</key>
+        <integer>12</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>
