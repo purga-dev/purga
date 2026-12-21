@@ -54,6 +54,12 @@ jobs:
         if: matrix.os != 'ubuntu-latest'
         run: just clippy
 
+      # The `sudo` tests of `purga-core` check a file in this folder, and
+      #  skip when it holds none.
+      - name: Core dump stand-in
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo mkdir -p /var/lib/systemd/coredump && sudo touch /var/lib/systemd/coredump/purga-ci-dump
+
       - name: Test
         run: just test
 

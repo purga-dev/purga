@@ -40,7 +40,7 @@ impl Risk {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "verb", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
-    /// Remove for good.
+    /// Remove, for good unless the run moves it to the trash.
     Delete { path: PathBuf },
     /// Run an allowed native tool (e.g. `docker system prune --all --force`).
     RunTool { argv: Vec<String> },

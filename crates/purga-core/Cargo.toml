@@ -16,6 +16,7 @@ serde-saphyr = { version = "2.2", default-features = false, features = ["deseria
 serde_json.workspace = true
 sysinfo = { version = "0.38.4", default-features = false, features = ["system"] }
 thiserror.workspace = true
+trash.workspace = true
 
 [lints]
 workspace = true

@@ -304,7 +304,7 @@ pub struct Guard {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Clean {
-    /// Remove each item for good.
+    /// Remove each item, for good unless the run moves it to the trash.
     Delete,
     /// Run an allowed command; `{item}` stands for one listed item.
     RunTool(Vec<String>),

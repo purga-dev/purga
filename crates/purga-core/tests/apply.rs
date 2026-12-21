@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use common::{FakeHost, Sample, TestResult, catalog, delete, home, strings, write};
-use purga_core::apply::{self, ApplyError, ApplyReport, Mode, Outcome, Refusal};
+use purga_core::apply::{self, ApplyError, ApplyReport, Mode, Outcome, Refusal, Removal};
 use purga_core::host::ToolError;
 use purga_core::model::{Action, SelectedItem, Selection};
 
@@ -37,7 +37,11 @@ fn run(
     selection: &Selection,
     mode: Mode,
 ) -> Result<ApplyReport, ApplyError> {
-    apply::plan(selection, &catalog(yaml), host)?.run(mode)
+    apply::plan(selection, &catalog(yaml), host)?.run(mode, Removal::Delete)
+}
+
+fn trash(host: &FakeHost, yaml: &str, selection: &Selection) -> Result<ApplyReport, ApplyError> {
+    apply::plan(selection, &catalog(yaml), host)?.run(Mode::Apply, Removal::Trash)
 }
 
 fn outcomes(report: &ApplyReport) -> Vec<Outcome> {
@@ -326,6 +330,66 @@ fn a_failed_tool_is_reported() -> TestResult {
     assert!(log(&home)?.contains(
         "\tfailed\trun_tool\tsample/cache\t\tuv cache clean\texited with exit status: 2\n"
     ));
+
+    Ok(())
+}
+
+#[test]
+fn the_trash_refuses_a_tool_and_runs_nothing() -> TestResult {
+    let home = home("trash-tool")?;
+
+    let host = FakeHost::new(&home).with_tool(&["uv", "cache", "clean"], Ok(""));
+    let yaml = Sample {
+        select: "none",
+        clean: "{ run_tool: [uv, cache, clean] }",
+        ..Sample::default()
+    }
+    .yaml();
+
+    let clean = Action::RunTool {
+        argv: strings(&["uv", "cache", "clean"]),
+    };
+
+    let report = trash(&host, &yaml, &selection(vec![selected(clean)]))?;
+
+    assert_eq!(
+        outcomes(&report),
+        [Outcome::Refused {
+            refusal: Refusal::CannotTrash
+        }]
+    );
+
+    assert_eq!(host.runs.borrow().len(), 0);
+    assert!(log(&home)?.contains("\trefused\trun_tool\tsample/cache\t"));
+
+    Ok(())
+}
+
+#[test]
+fn the_trash_names_a_missing_override_before_the_trash() -> TestResult {
+    let home = home("trash-protected")?;
+
+    let host = FakeHost::new(&home).with_tool(&["uv", "cache", "clean"], Ok(""));
+    let yaml = Sample {
+        risk: "protected",
+        select: "none",
+        clean: "{ run_tool: [uv, cache, clean] }",
+        ..Sample::default()
+    }
+    .yaml();
+
+    let clean = Action::RunTool {
+        argv: strings(&["uv", "cache", "clean"]),
+    };
+
+    let report = trash(&host, &yaml, &selection(vec![selected(clean)]))?;
+
+    assert_eq!(
+        outcomes(&report),
+        [Outcome::Refused {
+            refusal: Refusal::ProtectedWithoutOverride
+        }]
+    );
 
     Ok(())
 }
@@ -628,21 +692,44 @@ fn an_elevated_delete_outside_the_dump_directory_is_never_offered() -> TestResul
     Ok(())
 }
 
-/// Reads the real dump directory, the one `sudo rm` may reach, so it
-/// checks nothing on a machine that holds no dump.
+/// A file in the real dump directory, the one `sudo rm` may reach, so a test
+/// using it checks nothing on a machine that holds no dump.
 #[cfg(target_os = "linux")]
-#[test]
-fn an_elevated_delete_runs_rm_through_sudo() -> TestResult {
-    let Some(dump) = fs::read_dir("/var/lib/systemd/coredump")
+fn dump_file() -> Option<PathBuf> {
+    let dump = fs::read_dir("/var/lib/systemd/coredump")
         .ok()
         .and_then(|entries| {
             entries
                 .flatten()
                 .map(|entry| entry.path())
                 .find(|path| path.is_file())
-        })
-    else {
+        });
+
+    if dump.is_none() {
         eprintln!("no file in /var/lib/systemd/coredump, nothing to check");
+    }
+
+    dump
+}
+
+/// The dump as a `sample` target that `sudo rm` cleans.
+#[cfg(target_os = "linux")]
+fn elevated_dump(dump: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    let dump_text = dump.to_str().ok_or("the dump path is not UTF-8")?;
+    let select = format!("{{ path: \"{{root}}{dump_text}\" }}");
+
+    Ok(Sample {
+        elevate: true,
+        select: &select,
+        ..Sample::default()
+    }
+    .yaml())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_elevated_delete_runs_rm_through_sudo() -> TestResult {
+    let Some(dump) = dump_file() else {
         return Ok(());
     };
 
@@ -653,16 +740,9 @@ fn an_elevated_delete_runs_rm_through_sudo() -> TestResult {
     let mut host = FakeHost::new(&home).with_tool(&command, Ok(""));
     host.root = Some(PathBuf::from("/"));
 
-    let select = format!("{{ path: \"{{root}}{dump_text}\" }}");
-
     let report = run(
         &host,
-        &Sample {
-            elevate: true,
-            select: &select,
-            ..Sample::default()
-        }
-        .yaml(),
+        &elevated_dump(&dump)?,
         &selection(vec![selected(delete(dump.clone()))]),
         Mode::Apply,
     )?;
@@ -673,6 +753,35 @@ fn an_elevated_delete_runs_rm_through_sudo() -> TestResult {
     );
 
     assert_eq!(*host.runs.borrow(), [strings(&command)]);
+    assert!(dump.exists());
+
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_trash_refuses_an_elevated_delete() -> TestResult {
+    let Some(dump) = dump_file() else {
+        return Ok(());
+    };
+
+    let mut host = FakeHost::new(&home("trash-elevated-dump")?);
+    host.root = Some(PathBuf::from("/"));
+
+    let report = trash(
+        &host,
+        &elevated_dump(&dump)?,
+        &selection(vec![selected(delete(dump.clone()))]),
+    )?;
+
+    assert_eq!(
+        outcomes(&report),
+        [Outcome::Refused {
+            refusal: Refusal::CannotTrash
+        }]
+    );
+
+    assert_eq!(host.runs.borrow().len(), 0);
     assert!(dump.exists());
 
     Ok(())

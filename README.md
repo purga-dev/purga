@@ -53,6 +53,8 @@ purga clean --yes npm
 
 `purga clean` takes ids or tags of definitions. Without `--yes` it only prints the plan, and exits with code 2 when there is anything to clean. Items that need root run under `sudo`, which may ask for your password. It never cleans an `unsafe` or `protected` target; clean those with `purga apply`.
 
+To keep a way back, add `--trash` to `clean` or `apply`: each item moves to the system trash instead, and its space comes back when you empty the trash. A tool's own clean, such as `docker system prune`, and a file only `sudo` can remove can't go to the trash, so `--trash` refuses them, changes nothing for them and prints why; such a refusal alone does not make the run fail. `--trash` can't move the trash folder into itself, so empty the trash (`trash/home-trash`) without it.
+
 ### Apply
 
 `purga apply <selection.json>` cleans the items of a selection file. A selection file is the only way to clean an `unsafe` item, and to confirm a `protected` one.
@@ -95,7 +97,7 @@ What `purga` can clean lives in YAML files, one per tool. The built-in ones cove
 - Paths outside your home are refused. So are folders with keys and passwords inside your home, such as `~/.ssh`, `~/.gnupg`, `~/.config` (or `$XDG_CONFIG_HOME`), `~/.netrc`, the GNOME keyring, the macOS keychain, the Windows credential store and Firefox profiles.
 - The one exception is core dumps: `sudo rm` removes them one file at a time, only from `/var/lib/systemd/coredump`.
 - Commands are limited to the ones the built-in definitions run, so a definition of your own can't add a new one. Nor can it run one under `sudo` that no built-in definition does, or give one a lower risk than the built-in definition gives it.
-- Cleaning deletes for good: there's no undo. Every action is written to an operations log.
+- Cleaning deletes for good unless you pass `--trash`. Every action is written to an operations log.
 
 ## Where `purga` keeps its files
 

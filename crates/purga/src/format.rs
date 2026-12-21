@@ -1,6 +1,6 @@
 //! How sizes, counts and outcomes read on a terminal.
 
-use purga_core::apply::{ItemOutcome, Outcome};
+use purga_core::apply::{ItemOutcome, Outcome, Refusal};
 
 const SIZE_UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
 
@@ -55,18 +55,22 @@ pub fn outcome_line(item: &ItemOutcome) -> String {
         Outcome::Cleaned { size_bytes } => {
             format!("cleaned  {key}  {subject}  {}", total_size(&[*size_bytes]))
         }
+        Outcome::Trashed { size_bytes } => {
+            format!("trashed  {key}  {subject}  {}", total_size(&[*size_bytes]))
+        }
         Outcome::Planned => format!("would  {key}  {subject}"),
         Outcome::Refused { refusal } => format!("refused  {key}  {subject}: {refusal}"),
         Outcome::Failed { message } => format!("failed  {key}  {subject}: {message}"),
     }
 }
 
-/// Whether the item was refused or failed.
+/// Whether the item failed, or was refused for a reason other than `--trash`.
 pub fn is_problem(item: &ItemOutcome) -> bool {
-    matches!(
-        item.outcome,
-        Outcome::Refused { .. } | Outcome::Failed { .. }
-    )
+    match &item.outcome {
+        Outcome::Refused { refusal } => *refusal != Refusal::CannotTrash,
+        Outcome::Failed { .. } => true,
+        Outcome::Cleaned { .. } | Outcome::Trashed { .. } | Outcome::Planned => false,
+    }
 }
 
 #[cfg(test)]

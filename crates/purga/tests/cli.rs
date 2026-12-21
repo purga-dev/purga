@@ -324,6 +324,24 @@ fn clean_without_yes_fails_when_it_would_refuse_everything() -> TestResult {
 }
 
 #[test]
+fn clean_trash_without_yes_plans_the_move() -> TestResult {
+    let Fixture { home, item } = sample_cache("clean-trash-no-yes")?;
+
+    let ran = run(&FakeHost::new(&home), &["clean", "--trash", "sample"])?;
+
+    assert_eq!(ran.code, USAGE);
+    assert_eq!(
+        ran.stdout,
+        format!("would  sample/cache  delete {}\n", item.display())
+    );
+
+    assert!(ran.stderr.contains("pass `--yes` to clean"));
+    assert!(item.exists());
+
+    Ok(())
+}
+
+#[test]
 fn clean_yes_cleans_an_entity_named_by_tag() -> TestResult {
     let home = home("clean-tag")?;
     let item = home.join(".cache/sample");
@@ -358,6 +376,87 @@ fn clean_yes_asks_for_sudo_once_before_an_elevated_tool() -> TestResult {
     assert_eq!(ran.code, SUCCESS, "{}", ran.stderr);
     assert_eq!(host.sudo_prompts.get(), 1);
     assert_eq!(*host.runs.borrow(), [strings(&SUDO_TOOL)]);
+
+    Ok(())
+}
+
+#[test]
+fn apply_trash_refuses_an_elevated_tool_without_asking_for_sudo() -> TestResult {
+    let home = home("apply-trash-sudo")?;
+    with_definition(&home, &tool())?;
+    let selection = selection_file(&home, TOOL_ITEM)?;
+    let host = FakeHost::new(&home).with_tool(&SUDO_TOOL, Ok(""));
+
+    let ran = run(&host, &["apply", &selection, "--trash"])?;
+
+    assert_eq!(ran.code, SUCCESS);
+    assert!(
+        ran.stdout.starts_with(
+            "refused  sample/cache  run_tool apt-get clean: the trash can't take an item a tool or `sudo` cleans"
+        )
+    );
+
+    assert_eq!(host.sudo_prompts.get(), 0);
+    assert_eq!(host.runs.borrow().len(), 0);
+
+    Ok(())
+}
+
+#[test]
+fn apply_dry_run_trash_shows_the_refusal() -> TestResult {
+    let home = home("apply-trash-dry-run")?;
+    with_definition(&home, &tool())?;
+    let selection = selection_file(&home, TOOL_ITEM)?;
+
+    let ran = run(
+        &FakeHost::new(&home),
+        &["apply", &selection, "--dry-run", "--trash"],
+    )?;
+
+    assert_eq!(ran.code, SUCCESS);
+    assert!(
+        ran.stdout
+            .starts_with("refused  sample/cache  run_tool apt-get clean: ")
+    );
+
+    Ok(())
+}
+
+#[test]
+fn clean_trash_refuses_an_elevated_tool_without_asking_for_sudo() -> TestResult {
+    let home = home("clean-trash-sudo")?;
+    with_definition(&home, &tool())?;
+    let host = FakeHost::new(&home).with_tool(&SUDO_TOOL, Ok(""));
+
+    let ran = run(&host, &["clean", "--yes", "--trash", "sample"])?;
+
+    assert_eq!(ran.code, SUCCESS);
+    assert_eq!(
+        ran.stdout,
+        "refused  sample/cache  run_tool apt-get clean: the trash can't take an item a tool or `sudo` cleans\n"
+    );
+
+    assert_eq!(host.sudo_prompts.get(), 0);
+    assert_eq!(host.runs.borrow().len(), 0);
+
+    Ok(())
+}
+
+#[test]
+fn clean_trash_that_moves_nothing_succeeds_without_yes() -> TestResult {
+    let home = home("clean-trash-plan")?;
+    with_definition(&home, &tool())?;
+    let host = FakeHost::new(&home);
+
+    let ran = run(&host, &["clean", "--trash", "sample"])?;
+
+    assert_eq!(ran.code, SUCCESS);
+    assert!(
+        ran.stdout
+            .starts_with("refused  sample/cache  run_tool apt-get clean: ")
+    );
+
+    assert_eq!(ran.stderr, "");
 
     Ok(())
 }
@@ -707,6 +806,119 @@ fn task_scheduler_takes_the_windows_task() -> TestResult {
         "{}",
         String::from_utf8_lossy(&deleted.stderr)
     );
+
+    Ok(())
+}
+
+/// A real run of the binary into the real system trash. Only the
+/// freedesktop trash follows `XDG_DATA_HOME`, so on macOS and Windows the
+/// item lands in the runner's own trash, and the guard takes it out again.
+#[test]
+fn the_binary_moves_an_item_to_the_trash() -> TestResult {
+    let home = home("binary-trash")?;
+    let name = format!("purga-trash-test-{}", std::process::id());
+    let item = home.join(&name);
+    write(&item.join("blob"), "0123456789")?;
+
+    let select = format!("{{ path: \"{{home}}/{name}\" }}");
+    let yaml = Sample {
+        os: "[linux, macos, windows]",
+        select: &select,
+        ..Sample::default()
+    }
+    .yaml();
+
+    write(&home.join("config/definitions/sample.yaml"), &yaml)?;
+
+    let _guard = TakeOutOfTheTrash {
+        home: &home,
+        name: &name,
+    };
+
+    let output = Command::new(env!("CARGO_BIN_EXE_purga"))
+        .args(["clean", "--yes", "--trash", "sample"])
+        .env_clear()
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("PURGA_CONFIG_DIR", home.join("config"))
+        .env("PURGA_STATE_DIR", home.join("state"))
+        .output()?;
+
+    let stdout = String::from_utf8(output.stdout)?;
+    assert_eq!(output.status.code(), Some(i32::from(SUCCESS)), "{stdout}");
+    assert!(
+        stdout.starts_with("trashed  sample/cache  delete "),
+        "{stdout}"
+    );
+
+    assert!(!item.exists());
+    assert!(fs::read_to_string(home.join("state/operations.log"))?.contains("\ttrashed\t"));
+    assert!(is_in_the_trash(&home, &name)?);
+
+    Ok(())
+}
+
+/// Takes the test item out of the system trash when the test ends, a failed
+/// assertion included.
+struct TakeOutOfTheTrash<'test> {
+    home: &'test Path,
+    name: &'test str,
+}
+
+impl Drop for TakeOutOfTheTrash<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = take_out_of_the_trash(self.home, self.name) {
+            eprintln!("could not take `{}` out of the trash: {error}", self.name);
+        }
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn trash_files(home: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    Ok(home.join("data/Trash/files"))
+}
+
+/// `NSFileManager` trashes into the account's own `~/.Trash`, whatever
+/// `HOME` the binary ran with.
+#[cfg(target_os = "macos")]
+fn trash_files(_home: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let account_home = std::env::home_dir().ok_or("no home directory")?;
+
+    Ok(account_home.join(".Trash"))
+}
+
+#[cfg(unix)]
+fn is_in_the_trash(home: &Path, name: &str) -> Result<bool, Box<dyn std::error::Error>> {
+    Ok(trash_files(home)?.join(name).join("blob").exists())
+}
+
+#[cfg(unix)]
+fn take_out_of_the_trash(home: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let trashed = trash_files(home)?.join(name);
+    if trashed.exists() {
+        fs::remove_dir_all(trashed)?;
+    }
+
+    Ok(())
+}
+
+#[cfg(windows)]
+fn trashed_items(name: &str) -> Result<Vec<trash::TrashItem>, trash::Error> {
+    Ok(trash::os_limited::list()?
+        .into_iter()
+        .filter(|item| item.name == name)
+        .collect())
+}
+
+#[cfg(windows)]
+fn is_in_the_trash(_home: &Path, name: &str) -> Result<bool, Box<dyn std::error::Error>> {
+    Ok(!trashed_items(name)?.is_empty())
+}
+
+#[cfg(windows)]
+fn take_out_of_the_trash(_home: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    trash::os_limited::purge_all(trashed_items(name)?)?;
 
     Ok(())
 }

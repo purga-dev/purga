@@ -30,6 +30,16 @@ pub enum Mode {
     DryRun,
 }
 
+/// How a `delete` item leaves its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    /// Gone for good.
+    Delete,
+    /// Moved to the system trash; an item a tool or `sudo` cleans is refused,
+    /// so nothing is gone for good.
+    Trash,
+}
+
 /// Why a whole run was refused before or while it acted.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ApplyError {
@@ -66,6 +76,11 @@ pub enum Outcome {
     Cleaned {
         size_bytes: Option<u64>,
     },
+    /// Moved to the system trash; its space comes back when the trash is
+    /// emptied.
+    Trashed {
+        size_bytes: Option<u64>,
+    },
     /// What a dry run would do.
     Planned,
     Refused {
@@ -87,6 +102,8 @@ pub enum Refusal {
     Invalid { message: String },
     #[error("the item's parent cannot be resolved: {message}")]
     Unresolvable { message: String },
+    #[error("the trash can't take an item a tool or `sudo` cleans")]
+    CannotTrash,
 }
 
 /// Check the selection and scan again, without acting yet, so a caller can
@@ -162,7 +179,7 @@ impl Plan<'_> {
             .any(|selected| self.offer(selected).is_some_and(|offer| offer.elevate))
     }
 
-    pub fn run(&self, mode: Mode) -> Result<ApplyReport, ApplyError> {
+    pub fn run(&self, mode: Mode, removal: Removal) -> Result<ApplyReport, ApplyError> {
         let log = match mode {
             Mode::Apply => Some(open_log(&self.log_path).map_err(|error| ApplyError::Log {
                 path: self.log_path.display().to_string(),
@@ -184,7 +201,7 @@ impl Plan<'_> {
                 entity_id: selected.entity_id.clone(),
                 target_id: selected.target_id.clone(),
                 action: selected.action.clone(),
-                outcome: self.apply_item(selected, mode),
+                outcome: self.apply_item(selected, mode, removal),
             };
 
             if let Some(file) = &log
@@ -204,7 +221,7 @@ impl Plan<'_> {
         Ok(ApplyReport { outcomes })
     }
 
-    fn apply_item(&self, selected: &SelectedItem, mode: Mode) -> Outcome {
+    fn apply_item(&self, selected: &SelectedItem, mode: Mode, removal: Removal) -> Outcome {
         let Some(offer) = self.offer(selected) else {
             return refused(Refusal::NotOffered);
         };
@@ -212,6 +229,11 @@ impl Plan<'_> {
         let is_confirmed = self.selection.protected_overrides.contains(&selected.key());
         if offer.item.risk == Risk::Protected && !is_confirmed {
             return refused(Refusal::ProtectedWithoutOverride);
+        }
+
+        let is_file_move = matches!(offer.item.action, Action::Delete { .. }) && !offer.elevate;
+        if removal == Removal::Trash && !is_file_move {
+            return refused(Refusal::CannotTrash);
         }
 
         let size_bytes = offer.item.size_bytes;
@@ -245,12 +267,14 @@ impl Plan<'_> {
             };
         }
 
-        match delete(&path) {
-            Ok(()) => Outcome::Cleaned { size_bytes },
-            Err(error) => Outcome::Failed {
-                message: error.to_string(),
-            },
-        }
+        let removed = match removal {
+            Removal::Delete => delete(&path).map(|()| Outcome::Cleaned { size_bytes }),
+            Removal::Trash => move_to_trash(&path).map(|()| Outcome::Trashed { size_bytes }),
+        };
+
+        removed.unwrap_or_else(|error| Outcome::Failed {
+            message: error.to_string(),
+        })
     }
 
     fn offer(&self, selected: &SelectedItem) -> Option<Offer<'_>> {
@@ -337,6 +361,45 @@ fn delete(path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
+#[cfg(not(target_os = "macos"))]
+fn move_to_trash(path: &Path) -> io::Result<()> {
+    trash::delete(path).map_err(trash_error)
+}
+
+/// The crate's default goes through Finder, which first asks the user to let
+/// the terminal control Finder, and a timer can't answer.
+/// <https://github.com/Byron/trash-rs/blob/4a3301a3a8c65fc887c4ef8eb1cf7b3dcb9bdd19/src/macos/mod.rs#L19-L47>
+#[cfg(target_os = "macos")]
+fn move_to_trash(path: &Path) -> io::Result<()> {
+    use trash::macos::{DeleteMethod, TrashContextExtMacos};
+
+    let mut context = trash::TrashContext::default();
+    context.set_delete_method(DeleteMethod::NsFileManager);
+
+    context.delete(path).map_err(trash_error)
+}
+
+/// The crate prints its own error in debug form, so an error goes out as the
+/// `io::Error` or the description it holds. `FileSystem` exists only in the
+/// freedesktop backend.
+/// <https://github.com/Byron/trash-rs/blob/4a3301a3a8c65fc887c4ef8eb1cf7b3dcb9bdd19/src/lib.rs#L179-L189>
+/// <https://github.com/Byron/trash-rs/blob/4a3301a3a8c65fc887c4ef8eb1cf7b3dcb9bdd19/src/lib.rs#L262-L266>
+fn trash_error(error: trash::Error) -> io::Error {
+    match error {
+        #[cfg(all(
+            unix,
+            not(target_os = "macos"),
+            not(target_os = "ios"),
+            not(target_os = "android")
+        ))]
+        trash::Error::FileSystem { source, .. } => source,
+        trash::Error::Unknown { description } | trash::Error::Os { description, .. } => {
+            io::Error::other(description)
+        }
+        other => io::Error::other(other),
+    }
+}
+
 fn open_log(path: &Path) -> io::Result<File> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -349,6 +412,7 @@ fn open_log(path: &Path) -> io::Result<File> {
 fn write_line(mut file: &File, now: SystemTime, item: &ItemOutcome) -> io::Result<()> {
     let (outcome, size_bytes, detail) = match &item.outcome {
         Outcome::Cleaned { size_bytes } => ("cleaned", *size_bytes, String::new()),
+        Outcome::Trashed { size_bytes } => ("trashed", *size_bytes, String::new()),
         Outcome::Planned => ("planned", None, String::new()),
         Outcome::Refused { refusal } => ("refused", None, refusal.to_string()),
         Outcome::Failed { message } => ("failed", None, message.clone()),
@@ -444,7 +508,7 @@ fn elevated_rm(path: &str) -> Vec<String> {
 mod tests {
     use std::time::{Duration, UNIX_EPOCH};
 
-    use super::{elevated_rm, escape, timestamp};
+    use super::{elevated_rm, escape, timestamp, trash_error};
 
     #[test]
     fn elevated_rm_removes_one_file_without_a_prompt() {
@@ -458,6 +522,44 @@ mod tests {
                 "--",
                 "/var/lib/systemd/coredump/core.1"
             ]
+        );
+    }
+
+    #[test]
+    fn a_trash_error_reads_as_its_description() {
+        let error = trash_error(trash::Error::Unknown {
+            description: "`trashItemAtURL` failed: denied".to_owned(),
+        });
+
+        assert_eq!(error.to_string(), "`trashItemAtURL` failed: denied");
+    }
+
+    #[test]
+    fn a_trash_os_error_reads_as_its_description() {
+        let error = trash_error(trash::Error::Os {
+            code: 5,
+            description: "Access is denied.".to_owned(),
+        });
+
+        assert_eq!(error.to_string(), "Access is denied.");
+    }
+
+    #[cfg(all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    ))]
+    #[test]
+    fn a_trash_file_system_error_reads_as_its_io_error() {
+        let error = trash_error(trash::Error::FileSystem {
+            path: "/home/user/.local/share/Trash".into(),
+            source: std::io::Error::from_raw_os_error(22),
+        });
+
+        assert_eq!(
+            error.to_string(),
+            std::io::Error::from_raw_os_error(22).to_string()
         );
     }
 

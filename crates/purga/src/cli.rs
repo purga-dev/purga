@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use purga_core::apply::{self, ApplyError, ApplyReport, Mode, Outcome, Plan};
+use purga_core::apply::{self, ApplyError, ApplyReport, Mode, Outcome, Plan, Removal};
 use purga_core::definitions::{self, Catalog, Layer, LoadProblem, Origin, Source};
 use purga_core::detect::{self, ScanReport, TargetReport};
 
@@ -21,7 +21,8 @@ use purga_core::validator::{CommandPolicy, Validator};
 use crate::format::{count, is_problem, outcome_line, total_size};
 
 pub const SUCCESS: u8 = 0;
-/// Something was refused, failed or is invalid.
+/// Something failed, is invalid, or was refused for a reason other than
+/// `--trash`.
 pub const FAILURE: u8 = 1;
 /// The command line itself is wrong, or `clean` ran without `--yes` with
 /// anything to clean.
@@ -58,12 +59,16 @@ enum Command {
         /// Run every check and print the plan; change and log nothing.
         #[arg(long)]
         dry_run: bool,
+        #[command(flatten)]
+        removal: RemovalFlag,
     },
     /// Clean the safe and risky targets of the named entities or tags, for timers and scripts.
     Clean {
         /// Clean for real; without it, print the plan and exit with 2 when there is anything to clean.
         #[arg(long)]
         yes: bool,
+        #[command(flatten)]
+        removal: RemovalFlag,
         /// Entity ids or tags.
         #[arg(required = true)]
         names: Vec<String>,
@@ -73,6 +78,24 @@ enum Command {
         /// Definition files to check.
         files: Vec<PathBuf>,
     },
+}
+
+#[derive(Debug, clap::Args)]
+struct RemovalFlag {
+    /// Move each item to the system trash instead of deleting it; refuse an
+    /// item a tool or `sudo` cleans.
+    #[arg(long)]
+    trash: bool,
+}
+
+impl RemovalFlag {
+    fn removal(&self) -> Removal {
+        if self.trash {
+            return Removal::Trash;
+        }
+
+        Removal::Delete
+    }
 }
 
 pub struct Console<'out> {
@@ -95,11 +118,18 @@ pub fn run(arguments: Vec<OsString>, host: &dyn Host, console: &mut Console) -> 
         Err(error) => return usage_error(&error, console),
     };
 
-    let context = Context { host };
+    let removal = match &parsed.command {
+        Command::Apply { removal, .. } | Command::Clean { removal, .. } => removal.removal(),
+        Command::Scan { .. } | Command::Lint { .. } => Removal::Delete,
+    };
+
+    let context = Context { host, removal };
     let result = match parsed.command {
         Command::Scan { json } => context.scan(json, console),
-        Command::Apply { selection, dry_run } => context.apply(&selection, dry_run, console),
-        Command::Clean { yes, names } => context.clean(yes, &names, console),
+        Command::Apply {
+            selection, dry_run, ..
+        } => context.apply(&selection, dry_run, console),
+        Command::Clean { yes, names, .. } => context.clean(yes, &names, console),
         Command::Lint { files } => context.lint(&files, console),
     };
 
@@ -139,6 +169,7 @@ enum CliError {
 
 struct Context<'run> {
     host: &'run dyn Host,
+    removal: Removal,
 }
 
 impl Context<'_> {
@@ -182,13 +213,13 @@ impl Context<'_> {
     }
 
     fn run_plan(&self, plan: &Plan<'_>, mode: Mode, console: &mut Console) -> Result<u8, CliError> {
-        if mode == Mode::Apply && plan.needs_elevation() {
+        if mode == Mode::Apply && self.removal == Removal::Delete && plan.needs_elevation() {
             self.host
                 .validate_sudo()
                 .map_err(|error| CliError::Sudo(error.to_string()))?;
         }
 
-        finish(plan.run(mode), console)
+        finish(plan.run(mode, self.removal), console)
     }
 
     fn clean(&self, yes: bool, names: &[String], console: &mut Console) -> Result<u8, CliError> {
@@ -222,7 +253,10 @@ impl Context<'_> {
             return self.run_plan(&plan, Mode::Apply, console);
         }
 
-        let report = plan.run(Mode::DryRun).map_err(CliError::Apply)?;
+        let report = plan
+            .run(Mode::DryRun, self.removal)
+            .map_err(CliError::Apply)?;
+
         let code = print_outcomes(&report, console.stdout)?;
 
         if !report
