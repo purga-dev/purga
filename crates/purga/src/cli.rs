@@ -18,7 +18,7 @@ use purga_core::model::{Risk, SelectedItem, Selection};
 use purga_core::places::Places;
 use purga_core::validator::{CommandPolicy, Validator};
 
-use crate::format::{count, is_problem, outcome_line, risk_name, total_size};
+use crate::format::{count, is_problem, outcome_line, total_size};
 
 pub const SUCCESS: u8 = 0;
 /// Something was refused, failed or is invalid.
@@ -329,7 +329,7 @@ fn headless_selection(
                     "skipped {}/{}: {}, clean it with a selection file for `purga apply`",
                     entity.id,
                     target.id,
-                    risk_name(target.risk)
+                    target.risk.name()
                 )?;
                 continue;
             }
@@ -383,7 +383,7 @@ fn print_scan(report: &ScanReport, stdout: &mut dyn Write) -> Result<(), CliErro
             stdout,
             "{entity_id}/{}  {}  {}  {}  {}",
             target.id,
-            risk_name(target.risk),
+            target.risk.name(),
             total_size(&sizes),
             count(target.items.len(), "item"),
             target.label

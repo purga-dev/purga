@@ -11,7 +11,8 @@ use purga_core::definitions::{
     self, Catalog, Invalid, Layer, LayerFiles, LoadProblem, Origin, PathInvalid, Source,
     TargetInvalid,
 };
-use purga_core::validator::CommandPolicy;
+use purga_core::model::Risk;
+use purga_core::validator::{CommandPolicy, ValidationError};
 
 fn source(layer: Layer, file: &str, text: &str) -> Source {
     Source {
@@ -664,4 +665,62 @@ fn an_estimate_needs_a_target_with_no_items_and_an_allowed_listing() {
         )),
         Some(TargetInvalid::Command { .. })
     ));
+}
+
+/// The sample definition cleaning with the built-in `docker system prune`.
+fn pruning(risk: &str, elevate: bool) -> String {
+    Sample {
+        risk,
+        elevate,
+        select: "none",
+        clean: "{ run_tool: [docker, system, prune, --all, --force] }",
+        ..Sample::default()
+    }
+    .yaml()
+}
+
+#[test]
+fn refuses_sudo_for_a_command_no_built_in_runs_with_it() {
+    assert_eq!(
+        target_invalid(&pruning("unsafe", true)),
+        Some(TargetInvalid::Command {
+            argv: String::from("docker system prune --all --force"),
+            reason: ValidationError::ElevationNotAllowed(String::from(
+                "docker system prune --all --force"
+            )),
+        })
+    );
+}
+
+#[test]
+fn refuses_a_risk_below_the_built_in_one_for_the_same_command() {
+    assert_eq!(
+        target_invalid(&pruning("risky", false)),
+        Some(TargetInvalid::RiskBelowBuiltIn {
+            argv: String::from("docker system prune --all --force"),
+            floor: Risk::Unsafe,
+        })
+    );
+}
+
+#[test]
+fn loads_a_built_in_command_with_its_own_rights_and_risk() {
+    assert_loads(&pruning("unsafe", false));
+    assert_loads(&pruning("protected", false));
+}
+
+/// Queries never run under `sudo`, so an elevated target may hold one.
+#[test]
+fn loads_an_elevated_target_that_also_queries() {
+    assert_loads(
+        &Sample {
+            risk: "risky",
+            elevate: true,
+            select: "none",
+            clean: r#"{ run_tool: [journalctl, "--vacuum-size=200M"] }"#,
+            extra: "    estimate:\n      listed_paths: [nix-store, --gc, --print-dead]\n",
+            ..Sample::default()
+        }
+        .yaml(),
+    );
 }

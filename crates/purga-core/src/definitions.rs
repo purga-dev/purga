@@ -356,6 +356,8 @@ pub enum TargetInvalid {
         argv: String,
         reason: crate::validator::ValidationError,
     },
+    #[error("argv `{argv}` is `{}` in a built-in definition, so its `risk` can't be lower", floor.name())]
+    RiskBelowBuiltIn { argv: String, floor: Risk },
     #[error("name `{0}` must be a single path component")]
     Name(String),
     #[error("projects depth {0} is outside 1 to {MAX_PROJECT_DEPTH}")]
@@ -630,12 +632,29 @@ impl Target {
         }
 
         for TargetCommand { role, argv } in self.commands() {
-            commands
-                .check(role, &fill_item(argv, ITEM_STAND_IN))
-                .map_err(|reason| TargetInvalid::Command {
+            let filled = fill_item(argv, ITEM_STAND_IN);
+            let refused = |reason| TargetInvalid::Command {
+                argv: argv.join(" "),
+                reason,
+            };
+            commands.check(role, &filled).map_err(refused)?;
+
+            if role != CommandRole::Clean {
+                continue;
+            }
+
+            if self.elevate {
+                commands.check_elevation(&filled).map_err(refused)?;
+            }
+
+            if let Some(floor) = commands.risk_floor(&filled)
+                && floor > self.risk
+            {
+                return Err(TargetInvalid::RiskBelowBuiltIn {
                     argv: argv.join(" "),
-                    reason,
-                })?;
+                    floor,
+                });
+            }
         }
 
         Ok(())

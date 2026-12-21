@@ -18,7 +18,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::definitions::{self, ITEM_PLACEHOLDER, Target};
 use crate::host::Host;
-use crate::model::Action;
+use crate::model::{Action, Risk};
 use crate::places::Places;
 
 /// Why a path or command was rejected. Carries enough context to log and to
@@ -51,6 +51,8 @@ pub enum ValidationError {
     ArgumentTraversal(String),
     #[error("command `{0}` is not one the built-in definitions run")]
     CommandNotAllowed(String),
+    #[error("command `{0}` is not one the built-in definitions run with `sudo`")]
+    ElevationNotAllowed(String),
 }
 
 /// Credentials, keys and configuration under home: never cleanup targets,
@@ -250,7 +252,16 @@ const FORBIDDEN_ARGUMENT_CHARACTERS: [char; 10] =
 /// `{item}` in a command stands for one argument that is not a flag.
 #[derive(Debug, Clone)]
 pub struct CommandPolicy {
-    commands: Vec<(CommandRole, Vec<String>)>,
+    commands: Vec<AllowedCommand>,
+}
+
+/// A command a built-in target names, with the rights and risk it runs at.
+#[derive(Debug, Clone)]
+struct AllowedCommand {
+    role: CommandRole,
+    argv: Vec<String>,
+    elevate: bool,
+    risk: Risk,
 }
 
 impl CommandPolicy {
@@ -258,11 +269,39 @@ impl CommandPolicy {
         let commands = definitions::built_in_definitions()
             .iter()
             .flat_map(|definition| &definition.targets)
-            .flat_map(Target::commands)
-            .map(|command| (command.role, command.argv.to_vec()))
+            .flat_map(|target: &Target| {
+                target.commands().into_iter().map(|command| AllowedCommand {
+                    role: command.role,
+                    argv: command.argv.to_vec(),
+                    elevate: target.elevate,
+                    risk: target.risk,
+                })
+            })
             .collect();
 
         Self { commands }
+    }
+
+    /// The built-in clean commands `argv` fills.
+    fn cleans(&self, argv: &[String]) -> impl Iterator<Item = &AllowedCommand> {
+        self.commands
+            .iter()
+            .filter(move |allowed| allowed.role == CommandRole::Clean && fills(&allowed.argv, argv))
+    }
+
+    /// Refuse `sudo` for a clean command no built-in target runs with it.
+    pub(crate) fn check_elevation(&self, argv: &[String]) -> Result<(), ValidationError> {
+        if !self.cleans(argv).any(|allowed| allowed.elevate) {
+            return Err(ValidationError::ElevationNotAllowed(argv.join(" ")));
+        }
+
+        Ok(())
+    }
+
+    /// The highest risk a built-in target cleans with `argv` at, the least
+    /// a definition of your own may give it.
+    pub(crate) fn risk_floor(&self, argv: &[String]) -> Option<Risk> {
+        self.cleans(argv).map(|allowed| allowed.risk).max()
     }
 
     /// Validate a full argv (`argv[0]` is the program) for `role`.
@@ -289,7 +328,7 @@ impl CommandPolicy {
         let allowed = self
             .commands
             .iter()
-            .any(|(allowed_role, allowed)| *allowed_role == role && fills(allowed, argv));
+            .any(|allowed| allowed.role == role && fills(&allowed.argv, argv));
         if !allowed {
             return Err(ValidationError::CommandNotAllowed(argv.join(" ")));
         }
@@ -342,11 +381,14 @@ impl Validator {
         }
     }
 
-    /// The check for an action of an elevated target: a tool, or a `delete`
-    /// under [`Self::elevated_paths`] alone.
+    /// The check for an action of an elevated target: a tool a built-in
+    /// target runs with `sudo`, or a `delete` under [`Self::elevated_paths`] alone.
     pub fn check_elevated(&self, action: &Action) -> Result<(), ValidationError> {
         match action {
-            Action::RunTool { argv } => self.commands.check(CommandRole::Clean, argv),
+            Action::RunTool { argv } => self
+                .commands
+                .check(CommandRole::Clean, argv)
+                .and_then(|()| self.commands.check_elevation(argv)),
             Action::Delete { path } => self.elevated_paths.check(path),
         }
     }

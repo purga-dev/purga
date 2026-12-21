@@ -495,4 +495,12 @@ fn checks_an_elevated_tool_against_the_allowed_commands() {
             })
             .is_err()
     );
+    assert_eq!(
+        validator.check_elevated(&Action::RunTool {
+            argv: argv(&["docker", "system", "prune", "--all", "--force"])
+        }),
+        Err(ValidationError::ElevationNotAllowed(String::from(
+            "docker system prune --all --force"
+        )))
+    );
 }
