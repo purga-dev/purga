@@ -117,4 +117,4 @@ The workspace has two crates: `purga-core`, the library, and `purga`, the comman
 
 Copyright (c) 2026-present Danipulok.
 
-`purga` is licensed under the [GNU Affero General Public License, version 3 or later](LICENSE). You can use, change and share it, but a program built on it, a network service included, must be released under the same license with its source.
+`purga` is licensed under the [GNU Affero General Public License, version 3 or later](LICENSE). You can use, change and share it. If you give a copy to others, changed or not, or let others use a changed copy over a network, you must share its source under the same license.
