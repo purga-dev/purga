@@ -28,6 +28,12 @@ rustdoc:
     cargo doc --workspace --no-deps --document-private-items --locked
 
 [group("check")]
+[doc("Lint the workflows with `actionlint` and audit them with `zizmor`, from their images")]
+lint-workflows:
+    docker run --rm --volume "$PWD:/repo:ro" --workdir /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+    docker run --rm --volume "$PWD:/repo:ro" --workdir /repo ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 --offline .github
+
+[group("check")]
 [doc("Apply clippy fixes, then reformat")]
 format:
     cargo clippy --workspace --all-targets --fix --allow-dirty --allow-staged
@@ -35,7 +41,7 @@ format:
 
 [group("check")]
 [doc("Run every check")]
-ci: lint test test-msrv
+ci: lint lint-workflows test test-msrv
 
 [group("test")]
 [doc("Run the test suite")]
