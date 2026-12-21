@@ -5,7 +5,7 @@ pub mod keys;
 pub mod view;
 
 use std::io::{self, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use purga_core::apply::{self, ApplyError, Mode};
 use purga_core::detect;
@@ -14,7 +14,9 @@ use purga_core::model::Selection;
 use purga_core::places::Places;
 use purga_core::validator::Validator;
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, Event, KeyEventKind};
+use ratatui::crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
+};
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{self, EnterAlternateScreen};
 
@@ -30,15 +32,37 @@ pub fn run(host: &dyn Host) -> io::Result<()> {
     //  https://github.com/ratatui/ratatui/blob/e665c36cb14752a61cd777fbd06dbef8474f2add/ratatui/src/init.rs#L397-L403
     let mut terminal = ratatui::try_init().inspect_err(|_| ratatui::restore())?;
 
-    let result = Session {
-        terminal: &mut terminal,
-        host,
-    }
-    .run();
+    let result = capture_mouse().and_then(|()| {
+        Session {
+            terminal: &mut terminal,
+            host,
+        }
+        .run()
+    });
 
+    release_mouse();
     ratatui::restore();
 
     result
+}
+
+/// Take the mouse from the terminal, and give it back on a panic before
+/// the panic hook `ratatui` installed restores the rest.
+/// https://github.com/ratatui/ratatui/blob/e665c36cb14752a61cd777fbd06dbef8474f2add/ratatui/src/init.rs#L397-L398
+fn capture_mouse() -> io::Result<()> {
+    let restore = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        release_mouse();
+        restore(info);
+    }));
+
+    execute!(io::stdout(), EnableMouseCapture)
+}
+
+/// Best effort: the terminal is being given back, so a failure here has
+/// nowhere better to go.
+fn release_mouse() {
+    let _ = execute!(io::stdout(), DisableMouseCapture);
 }
 
 struct Session<'run> {
@@ -67,6 +91,7 @@ impl Session<'_> {
 
             let request = match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => app.handle(key),
+                Event::Mouse(mouse) => app.mouse(mouse, Instant::now()),
                 _ => continue,
             };
 
@@ -112,6 +137,7 @@ fn validate_sudo(
     host: &dyn Host,
     message: &str,
 ) -> io::Result<Result<(), ToolError>> {
+    release_mouse();
     ratatui::try_restore()?;
     terminal.show_cursor()?;
     writeln!(
@@ -122,7 +148,7 @@ fn validate_sudo(
     let validated = host.validate_sudo();
 
     terminal::enable_raw_mode()?;
-    execute!(io::stdout(), EnterAlternateScreen)?;
+    execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture)?;
     terminal.clear()?;
     terminal.draw(|frame| view::draw_message(frame, message))?;
 

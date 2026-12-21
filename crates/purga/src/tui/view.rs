@@ -284,6 +284,7 @@ fn draw_table(frame: &mut Frame, app: &mut App, area: Rect) {
         return;
     }
 
+    app.table_area = area;
     let titles = ["Name", "Risk", "Size", "Items"];
 
     let columns = COLUMNS
