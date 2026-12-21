@@ -19,11 +19,7 @@ use crate::definitions::{
 };
 use crate::host::{Host, Process, SCAN_TIMEOUT};
 use crate::model::{Action, CleanupItem, Risk};
-use crate::places::{
-    APPDATA, LOCALAPPDATA, MACOS_APPLICATION_SUPPORT, MACOS_CACHES, XDG_CACHE_DEFAULT,
-    XDG_CACHE_HOME, XDG_DATA_DEFAULT, XDG_DATA_HOME, XDG_STATE_DEFAULT, XDG_STATE_HOME,
-    absolute_env,
-};
+use crate::places;
 use crate::validator::{CommandRole, Validator};
 
 pub(crate) const SECONDS_PER_DAY: u64 = 86_400;
@@ -650,18 +646,21 @@ impl Scanner<'_> {
         match self.host.operating_system() {
             Os::Linux => self.xdg_base(base),
             Os::Macos => match base {
-                CACHE_BASE => Some(joined(home.to_path_buf(), Some(MACOS_CACHES))),
-                DATA_BASE => Some(joined(home.to_path_buf(), Some(MACOS_APPLICATION_SUPPORT))),
+                CACHE_BASE => Some(joined(home.to_path_buf(), Some(places::MACOS_CACHES))),
+                DATA_BASE => Some(joined(
+                    home.to_path_buf(),
+                    Some(places::MACOS_APPLICATION_SUPPORT),
+                )),
                 _ => None,
             },
             Os::Windows => {
                 let variable = match base {
-                    CACHE_BASE => LOCALAPPDATA,
-                    DATA_BASE => APPDATA,
+                    CACHE_BASE => places::LOCALAPPDATA,
+                    DATA_BASE => places::APPDATA,
                     _ => return None,
                 };
 
-                absolute_env(self.host, variable)
+                places::absolute_env(self.host, variable)
             }
         }
     }
@@ -671,14 +670,14 @@ impl Scanner<'_> {
     ///  https://specifications.freedesktop.org/basedir-spec/latest/
     fn xdg_base(&self, base: &str) -> Option<PathBuf> {
         let (variable, default) = match base {
-            CACHE_BASE => (XDG_CACHE_HOME, XDG_CACHE_DEFAULT),
-            DATA_BASE => (XDG_DATA_HOME, XDG_DATA_DEFAULT),
-            STATE_BASE => (XDG_STATE_HOME, XDG_STATE_DEFAULT),
+            CACHE_BASE => (places::XDG_CACHE_HOME, places::XDG_CACHE_DEFAULT),
+            DATA_BASE => (places::XDG_DATA_HOME, places::XDG_DATA_DEFAULT),
+            STATE_BASE => (places::XDG_STATE_HOME, places::XDG_STATE_DEFAULT),
             _ => return None,
         };
 
         Some(
-            absolute_env(self.host, variable)
+            places::absolute_env(self.host, variable)
                 .unwrap_or_else(|| joined(self.host.home().to_path_buf(), Some(default))),
         )
     }

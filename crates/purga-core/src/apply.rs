@@ -18,7 +18,7 @@ use crate::validator::Validator;
 
 /// The engine's own prefix for an elevated tool or `rm`; a definition never
 /// names `sudo`.
-const SUDO: [&str; 3] = [SUDO_PROGRAM, "--non-interactive", "--"];
+const ELEVATED_PREFIX: [&str; 3] = [SUDO_PROGRAM, "--non-interactive", "--"];
 
 /// `rm` without `-r`, so `sudo` never removes a directory tree.
 const ELEVATED_RM: [&str; 2] = ["rm", "--"];
@@ -303,7 +303,7 @@ impl Plan<'_> {
     fn run_tool(&self, argv: &[String], elevate: bool, size_bytes: Option<u64>) -> Outcome {
         let mut command: Vec<String> = Vec::new();
         if elevate {
-            command.extend(SUDO.map(str::to_owned));
+            command.extend(ELEVATED_PREFIX.map(str::to_owned));
         }
         command.extend(argv.iter().cloned());
 
@@ -432,7 +432,8 @@ fn civil_from_days(days: u64) -> Date {
 }
 
 fn elevated_rm(path: &str) -> Vec<String> {
-    SUDO.iter()
+    ELEVATED_PREFIX
+        .iter()
         .chain(&ELEVATED_RM)
         .chain([&path])
         .map(|argument| (*argument).to_owned())
