@@ -329,8 +329,12 @@ impl App {
                 self.help_scroll = 0;
                 self.screen = Screen::Help;
             }
-            Some(Action::Down) => self.move_down(rows.len()),
-            Some(Action::Up) => self.move_up(),
+            Some(Action::Down) => self.move_down(rows.len(), 1),
+            Some(Action::Up) => self.move_up(1),
+            Some(Action::First) => self.table.select(Some(0)),
+            Some(Action::Last) => self.table.select(Some(rows.len().saturating_sub(1))),
+            Some(Action::PageDown) => self.move_down(rows.len(), self.page()),
+            Some(Action::PageUp) => self.move_up(self.page()),
             Some(Action::Open) => self.expand(current),
             Some(Action::Close) => self.close(current, &rows),
             Some(Action::Check) => self.toggle(current),
@@ -342,6 +346,11 @@ impl App {
         }
 
         Request::Nothing
+    }
+
+    /// The rows one page key moves: what the last frame showed of the tree.
+    fn page(&self) -> usize {
+        usize::from(self.table_area.height.saturating_sub(1))
     }
 
     /// The wheel moves the cursor a row; a left click selects and checks the
@@ -384,23 +393,23 @@ impl App {
 
         self.nothing_checked = false;
         if event.kind == MouseEventKind::ScrollDown {
-            self.move_down(rows.len());
+            self.move_down(rows.len(), 1);
         } else {
-            self.move_up();
+            self.move_up(1);
         }
 
         Request::Nothing
     }
 
-    fn move_down(&mut self, rows: usize) {
+    fn move_down(&mut self, rows: usize, by: usize) {
         let cursor = self.table.selected().unwrap_or(0);
         self.table
-            .select(Some((cursor + 1).min(rows.saturating_sub(1))));
+            .select(Some((cursor + by).min(rows.saturating_sub(1))));
     }
 
-    fn move_up(&mut self) {
+    fn move_up(&mut self, by: usize) {
         let cursor = self.table.selected().unwrap_or(0);
-        self.table.select(Some(cursor.saturating_sub(1)));
+        self.table.select(Some(cursor.saturating_sub(by)));
     }
 
     /// The box checks, the arrow opens, and the rest of the row checks

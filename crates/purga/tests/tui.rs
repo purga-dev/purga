@@ -184,6 +184,54 @@ fn entities_start_open_and_targets_closed() -> TestResult {
 }
 
 #[test]
+fn the_jump_keys_reach_the_ends_and_a_page_key_moves_what_the_screen_shows() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-jump")?;
+    press(&mut app, "jlj");
+    press(&mut app, "jl");
+    assert_eq!(app.rows().len(), 5);
+
+    press(&mut app, "G");
+    assert_eq!(app.table.selected(), Some(4));
+
+    press(&mut app, "g");
+    assert_eq!(app.table.selected(), Some(0));
+
+    app.handle(KeyEvent::from(KeyCode::End));
+    assert_eq!(app.table.selected(), Some(4));
+
+    press(&mut app, "k");
+    assert_eq!(app.table.selected(), Some(3));
+
+    app.handle(KeyEvent::from(KeyCode::Home));
+    assert_eq!(app.table.selected(), Some(0));
+
+    let screen = screen_at(&mut app, 100, 9)?;
+    assert!(!screen.contains("▾ Sample keep"), "{screen}");
+    assert_eq!(screen.matches("[ ]").count(), 3, "{screen}");
+
+    app.handle(KeyEvent::from(KeyCode::PageDown));
+    assert_eq!(app.table.selected(), Some(3));
+
+    app.handle(KeyEvent::from(KeyCode::PageDown));
+    assert_eq!(app.table.selected(), Some(4));
+
+    app.handle(KeyEvent::from(KeyCode::PageUp));
+    assert_eq!(app.table.selected(), Some(1));
+
+    app.handle(KeyEvent::from(KeyCode::PageUp));
+    app.handle(KeyEvent::from(KeyCode::PageUp));
+    assert_eq!(app.table.selected(), Some(0));
+
+    let screen = screen_at(&mut app, 100, 7)?;
+    assert_eq!(screen.matches("[ ]").count(), 1, "{screen}");
+
+    app.handle(KeyEvent::from(KeyCode::PageDown));
+    assert_eq!(app.table.selected(), Some(1));
+
+    Ok(())
+}
+
+#[test]
 fn opening_a_target_lists_its_items_and_closing_returns_to_it() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-open")?;
 

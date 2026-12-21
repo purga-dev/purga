@@ -11,6 +11,10 @@ use ratatui::crossterm::event::KeyCode;
 pub enum Action {
     Down,
     Up,
+    First,
+    Last,
+    PageUp,
+    PageDown,
     Open,
     Close,
     Check,
@@ -23,9 +27,13 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 15] = [
         Self::Down,
         Self::Up,
+        Self::First,
+        Self::Last,
+        Self::PageUp,
+        Self::PageDown,
         Self::Open,
         Self::Close,
         Self::Check,
@@ -42,6 +50,10 @@ impl Action {
         match self {
             Self::Down => "down",
             Self::Up => "up",
+            Self::First => "first",
+            Self::Last => "last",
+            Self::PageUp => "page_up",
+            Self::PageDown => "page_down",
             Self::Open => "open",
             Self::Close => "close",
             Self::Check => "check",
@@ -58,6 +70,10 @@ impl Action {
         match self {
             Self::Down => "move down",
             Self::Up => "move up",
+            Self::First => "first row",
+            Self::Last => "last row",
+            Self::PageUp => "one page up",
+            Self::PageDown => "one page down",
             Self::Open => "open the row",
             Self::Close => "close the row",
             Self::Check => "check or uncheck the row",
@@ -78,6 +94,10 @@ impl Action {
         match self {
             Self::Down => &[KeyCode::Down, KeyCode::Char('j')],
             Self::Up => &[KeyCode::Up, KeyCode::Char('k')],
+            Self::First => &[KeyCode::Home, KeyCode::Char('g')],
+            Self::Last => &[KeyCode::End, KeyCode::Char('G')],
+            Self::PageUp => &[KeyCode::PageUp],
+            Self::PageDown => &[KeyCode::PageDown],
             Self::Open => &[KeyCode::Right, KeyCode::Char('l')],
             Self::Close => &[KeyCode::Left, KeyCode::Char('h')],
             Self::Check => &[KeyCode::Char(' ')],
