@@ -213,6 +213,37 @@ fn refuses_a_path_the_scan_does_not_offer() -> TestResult {
 }
 
 #[test]
+fn refuses_an_offered_action_under_another_entity_or_target() -> TestResult {
+    let home = home("other-ids")?;
+    write(&home.join(".cache/sample/blob"), "0")?;
+
+    let host = FakeHost::new(&home);
+    let action = delete(home.join(".cache").join("sample"));
+    let other_entity = SelectedItem {
+        entity_id: String::from("other"),
+        ..selected(action.clone())
+    };
+    let other_target = SelectedItem {
+        target_id: String::from("other"),
+        ..selected(action)
+    };
+
+    let report = run(
+        &host,
+        &Sample::default().yaml(),
+        &selection(vec![other_entity, other_target]),
+        Mode::Apply,
+    )?;
+
+    let not_offered = Outcome::Refused {
+        refusal: Refusal::NotOffered,
+    };
+    assert_eq!(outcomes(&report), [not_offered.clone(), not_offered]);
+    assert!(home.join(".cache/sample/blob").exists());
+    Ok(())
+}
+
+#[test]
 fn an_elevated_tool_gets_the_engine_prefix() -> TestResult {
     let home = home("elevated")?;
 

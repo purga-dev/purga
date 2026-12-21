@@ -6,8 +6,8 @@ use std::time::{Duration, SystemTime};
 
 mod common;
 
-use common::{DAY, FakeHost, Sample, TestResult, catalog, delete, home, write};
-use purga_core::definitions::{self, Os};
+use common::{DAY, FakeHost, Sample, TestResult, catalog, delete, home, strings, write};
+use purga_core::definitions::{self, Os, PathSpec, Selector, ToolPath};
 use purga_core::detect::{self, NotCleaned, Reason, ScanReport};
 use purga_core::host::{Process, ToolError};
 use purga_core::model::Action;
@@ -556,6 +556,70 @@ fn relative_xdg_value_is_ignored() -> TestResult {
     Ok(())
 }
 
+const MODULE_CACHE: [&str; 3] = ["go", "env", "GOMODCACHE"];
+
+#[test]
+fn relative_tool_answer_is_ignored() -> TestResult {
+    let home = home("tool-relative")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    let host = FakeHost::new(&home).with_tool(&MODULE_CACHE, Ok("relative/dir\n"));
+
+    let report = scan(
+        &host,
+        &path_target("      path: { tool: [go, env, GOMODCACHE], default: \"{cache}/sample\" }"),
+    );
+
+    assert_eq!(items(&report), [delete(home.join(".cache/sample"))]);
+    Ok(())
+}
+
+/// The sample catalog with `select` swapped in after `definitions::load`
+/// checked it.
+fn unchecked(select: &Selector) -> definitions::Catalog {
+    let mut catalog = catalog(&Sample::default().yaml());
+    for loaded in &mut catalog.definitions {
+        for target in &mut loaded.definition.targets {
+            target.select = select.clone();
+        }
+    }
+
+    catalog
+}
+
+#[test]
+fn a_query_the_policy_refuses_never_runs_even_in_a_hand_built_catalog() -> TestResult {
+    let home = home("unchecked-query")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+
+    let elsewhere = home.join(".cache/other").display().to_string();
+    let query = ["sample", "--print-cache"];
+    let host = FakeHost::new(&home).with_tool(&query, Ok(&elsewhere));
+    let validator = Validator::for_host(&host);
+
+    let listed = detect::scan(
+        &unchecked(&Selector::ToolList(strings(&query))),
+        &host,
+        &validator,
+    );
+    let answered = detect::scan(
+        &unchecked(&Selector::Path(PathSpec::Tool(ToolPath {
+            tool: strings(&query),
+            default: String::from("{cache}/sample"),
+            join: None,
+        }))),
+        &host,
+        &validator,
+    );
+
+    assert!(matches!(
+        reasons(&listed).as_slice(),
+        [Reason::Denied { .. }]
+    ));
+    assert_eq!(items(&answered), [delete(home.join(".cache/sample"))]);
+    assert_eq!(*host.runs.borrow(), Vec::<Vec<String>>::new());
+    Ok(())
+}
+
 #[test]
 fn environment_pointing_at_a_denied_path_is_refused() -> TestResult {
     let home = home("env-denied")?;
@@ -597,6 +661,10 @@ fn projects_find_listed_and_guarded_artifacts() -> TestResult {
         &home.join("code/notes/target/keep.md"),
         "not a build directory",
     )?;
+    write(
+        &home.join("code/notes/target/.venv/x"),
+        "under a guarded name",
+    )?;
     write(&home.join("code/repo/.git/.venv/x"), "inside git")?;
 
     let host = FakeHost::new(&home);
@@ -630,6 +698,7 @@ fn projects_stop_at_the_depth_limit() -> TestResult {
 fn projects_never_enter_a_denied_directory() -> TestResult {
     let home = home("projects-denied")?;
     write(&home.join(".config/tool/.venv/x"), "x")?;
+    write(&home.join("Library/Keychains/tool/.venv/x"), "x")?;
     let host = FakeHost::new(&home);
 
     let report = scan(&host, &projects_target(8));
