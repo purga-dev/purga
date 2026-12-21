@@ -127,12 +127,33 @@ pub fn home(test: &str) -> Result<PathBuf, Box<dyn Error>> {
         .join(env!("CARGO_CRATE_NAME"))
         .join(test);
     if root.exists() {
+        #[cfg(unix)]
+        unlock(&root)?;
+
         fs::remove_dir_all(&root)?;
     }
 
     let home = root.join("home");
     fs::create_dir_all(&home)?;
     Ok(home)
+}
+
+/// Opens every folder under `path` again, since a run stopped while a test
+/// held one at mode `000` leaves it locked for the next run.
+#[cfg(unix)]
+fn unlock(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !fs::symlink_metadata(path)?.is_dir() {
+        return Ok(());
+    }
+
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+    for entry in fs::read_dir(path)? {
+        unlock(&entry?.path())?;
+    }
+
+    Ok(())
 }
 
 pub fn write(path: &Path, contents: &str) -> TestResult {
