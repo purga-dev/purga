@@ -16,7 +16,7 @@ targets:
     risk: safe
     os: [linux]
     owners:
-      - process: node-gyp
+      - command: node-gyp
     select:
       path: "{cache}/node-gyp"
     clean: delete

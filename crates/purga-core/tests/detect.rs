@@ -348,16 +348,35 @@ fn command_owner_matches_a_command_line_fragment() -> TestResult {
     let home = home("owner-command")?;
     write(&home.join(".cache/sample/blob"), "x")?;
     let mut host = FakeHost::new(&home);
-    host.processes = Some(vec![process("node", "node /usr/lib/npm-cli.js install")]);
+    host.processes = Some(vec![process("node", "node /opt/sample/cli.js serve")]);
 
-    let report = scan(&host, &owned_target("command: npm-cli.js"));
+    let report = scan(&host, &owned_target("command: sample/cli.js"));
 
     assert_eq!(
         reasons(&report),
         [Reason::OwnerRunning {
-            owner: String::from("npm-cli.js")
+            owner: String::from("sample/cli.js")
         }]
     );
+    Ok(())
+}
+
+#[test]
+fn command_owner_matches_past_a_glued_occurrence_it_overlaps() -> TestResult {
+    let home = home("owner-command-overlap")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    let mut host = FakeHost::new(&home);
+    host.processes = Some(vec![process("tool", "xa-a-a")]);
+
+    let report = scan(&host, &owned_target("command: a-a"));
+
+    assert_eq!(
+        reasons(&report),
+        [Reason::OwnerRunning {
+            owner: String::from("a-a")
+        }]
+    );
+
     Ok(())
 }
 
