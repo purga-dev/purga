@@ -221,8 +221,13 @@ impl App {
             .collect()
     }
 
-    /// A key held with Ctrl or Alt does nothing, so Ctrl+y never confirms.
+    /// Ctrl-C quits; any other key held with Ctrl or Alt does nothing, so
+    /// Ctrl+y never confirms.
     pub fn handle(&mut self, key: KeyEvent) -> Request {
+        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            return Request::Quit;
+        }
+
         if key
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)

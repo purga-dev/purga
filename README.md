@@ -55,7 +55,7 @@ purga clean --yes npm
 
 ### Pick by hand
 
-Run `purga` with no command in a terminal. It scans and shows what it found as a tree: each target with its risk and size, and the items inside it. `space` checks a row, `enter` shows what the checked items will do, and `y` cleans them. Checking a `protected` target asks you to confirm it first. `?` lists every key, `q` quits.
+Run `purga` with no command in a terminal. It scans and shows what it found as a tree: each target with its risk and size, and the items inside it. `space` checks a row, `enter` shows what the checked items will do, and `y` cleans them. Checking a `protected` target asks you to confirm it first. `?` lists every key, `q` or `ctrl-c` quits.
 
 ### Apply
 
