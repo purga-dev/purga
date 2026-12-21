@@ -1207,3 +1207,24 @@ fn tool_sizes_estimate_needs_every_matching_field() -> TestResult {
 
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_a_stopped_run_left_locked_does_not_break_the_next_run() -> TestResult {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let outside = home("left-locked-outside")?;
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o700))?;
+
+    let locked = home("left-locked")?.join(".cache/locked");
+    write(&locked.join("blob"), "x")?;
+    symlink(&outside, locked.join("outside"))?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+
+    let home = home("left-locked")?;
+
+    assert!(!home.join(".cache").exists());
+    assert_eq!(fs::metadata(&outside)?.permissions().mode() & 0o777, 0o700);
+
+    Ok(())
+}
