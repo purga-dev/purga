@@ -232,6 +232,88 @@ fn the_jump_keys_reach_the_ends_and_a_page_key_moves_what_the_screen_shows() -> 
 }
 
 #[test]
+fn open_all_shows_every_item_and_both_keep_the_cursor_on_its_row() -> TestResult {
+    let Scanned { app, .. } = scanned("tui-close-all")?;
+    let mut report = app.report;
+    report.entities.extend(report.entities.clone());
+
+    let mut app = App::new(report, Vec::new());
+    let entities = app.report.entities.len();
+    let every_row: usize = app
+        .report
+        .entities
+        .iter()
+        .flat_map(|entity| &entity.targets)
+        .map(|target| 1 + target.items.len())
+        .sum::<usize>()
+        + entities;
+
+    let screen = screen_at(&mut app, 140, 20)?;
+    assert!(screen.contains("z/Z close/open all"), "{screen}");
+
+    press(&mut app, "z");
+    assert_eq!(app.rows().len(), entities);
+
+    press(&mut app, "Z");
+    assert_eq!(app.rows().len(), every_row);
+
+    press(&mut app, "Gz");
+    assert_eq!(app.rows().len(), entities);
+    assert_eq!(app.table.selected(), Some(entities - 1));
+
+    press(&mut app, "Z");
+    let selected = app
+        .table
+        .selected()
+        .and_then(|index| app.rows().get(index).copied());
+
+    assert_eq!(selected, Some(Row::Entity(entities - 1)));
+
+    Ok(())
+}
+
+#[test]
+fn closing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top() -> TestResult {
+    let Scanned { app, .. } = scanned("tui-close-all-scrolled")?;
+    let mut report = app.report;
+    report.entities.extend(report.entities.clone());
+
+    let mut app = App::new(report, Vec::new());
+    let entities = app.report.entities.len();
+
+    press(&mut app, "Zj");
+    screen_at(&mut app, 100, 12)?;
+    assert_eq!(app.table.offset(), 0);
+
+    press(&mut app, "G");
+    screen_at(&mut app, 100, 12)?;
+    let scrolled = app.table.offset();
+    assert!(scrolled > 0);
+
+    press(&mut app, "k");
+    screen_at(&mut app, 100, 12)?;
+    assert_eq!(app.table.offset(), scrolled);
+
+    press(&mut app, "z");
+    let closed = screen_at(&mut app, 100, 8)?;
+
+    assert_eq!(closed.matches("[ ]").count(), entities, "{closed}");
+    assert_eq!(app.rows().len(), entities);
+    assert_eq!(app.table.offset(), 0);
+
+    Ok(())
+}
+
+#[test]
+fn a_narrow_footer_still_shows_clean() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-narrow-footer")?;
+    let screen = screen_at(&mut app, 50, 16)?;
+    assert!(screen.contains("enter clean"), "{screen}");
+
+    Ok(())
+}
+
+#[test]
 fn opening_a_target_lists_its_items_and_closing_returns_to_it() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-open")?;
 
@@ -1617,7 +1699,7 @@ fn a_long_key_list_keeps_a_gap_before_its_action() -> TestResult {
     app = app.with_keys(Keymap::parse("clean: [enter, d, backspace, ж]\n"));
 
     press(&mut app, "?");
-    let help = screen_text(&mut app)?;
+    let help = screen_at(&mut app, 100, 40)?;
     assert!(
         help.contains("enter, d, backspace, ж  review the checked items"),
         "{help}"

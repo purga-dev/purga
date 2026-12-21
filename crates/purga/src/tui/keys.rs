@@ -17,6 +17,8 @@ pub enum Action {
     PageDown,
     Open,
     Close,
+    CloseAll,
+    OpenAll,
     Check,
     CheckSafe,
     UncheckAll,
@@ -27,7 +29,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::Down,
         Self::Up,
         Self::First,
@@ -36,6 +38,8 @@ impl Action {
         Self::PageDown,
         Self::Open,
         Self::Close,
+        Self::CloseAll,
+        Self::OpenAll,
         Self::Check,
         Self::CheckSafe,
         Self::UncheckAll,
@@ -56,6 +60,8 @@ impl Action {
             Self::PageDown => "page_down",
             Self::Open => "open",
             Self::Close => "close",
+            Self::CloseAll => "close_all",
+            Self::OpenAll => "open_all",
             Self::Check => "check",
             Self::CheckSafe => "check_safe",
             Self::UncheckAll => "uncheck_all",
@@ -76,6 +82,8 @@ impl Action {
             Self::PageDown => "one page down",
             Self::Open => "open the row",
             Self::Close => "close the row",
+            Self::CloseAll => "close every row",
+            Self::OpenAll => "open every row",
             Self::Check => "check or uncheck the row",
             Self::CheckSafe => "check every safe target",
             Self::UncheckAll => "uncheck everything",
@@ -100,6 +108,8 @@ impl Action {
             Self::PageDown => &[KeyCode::PageDown],
             Self::Open => &[KeyCode::Right, KeyCode::Char('l')],
             Self::Close => &[KeyCode::Left, KeyCode::Char('h')],
+            Self::CloseAll => &[KeyCode::Char('z')],
+            Self::OpenAll => &[KeyCode::Char('Z')],
             Self::Check => &[KeyCode::Char(' ')],
             Self::CheckSafe => &[KeyCode::Char('a')],
             Self::UncheckAll => &[KeyCode::Char('u')],

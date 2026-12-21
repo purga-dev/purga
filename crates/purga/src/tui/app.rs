@@ -337,6 +337,11 @@ impl App {
             Some(Action::PageUp) => self.move_up(self.page()),
             Some(Action::Open) => self.expand(current),
             Some(Action::Close) => self.close(current, &rows),
+            Some(Action::CloseAll) => self.close_all(current),
+            Some(Action::OpenAll) => {
+                self.open_all();
+                self.select_row(current);
+            }
             Some(Action::Check) => self.toggle(current),
             Some(Action::CheckSafe) => self.check_safe(),
             Some(Action::UncheckAll) => self.checked.clear(),
@@ -484,6 +489,32 @@ impl App {
         };
 
         self.open.insert(row);
+    }
+
+    /// Close every row and keep the cursor on the entity it was in.
+    fn close_all(&mut self, current: Option<Row>) {
+        self.open.clear();
+
+        if let Some(Row::Entity(entity) | Row::Target(entity, _) | Row::Item(entity, _, _)) =
+            current
+        {
+            self.select_row(Some(Row::Entity(entity)));
+        }
+    }
+
+    /// The cursor stays on `row` when the rows around it move.
+    fn select_row(&mut self, row: Option<Row>) {
+        if let Some(index) = self.rows().iter().position(|shown| Some(*shown) == row) {
+            self.table.select(Some(index));
+        }
+    }
+
+    fn open_all(&mut self) {
+        for (entity, report) in self.report.entities.iter().enumerate() {
+            self.open.insert(Row::Entity(entity));
+            self.open
+                .extend((0..report.targets.len()).map(|target| Row::Target(entity, target)));
+        }
     }
 
     /// An open row closes; anything else moves the cursor to its parent.
