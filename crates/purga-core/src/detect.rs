@@ -262,7 +262,7 @@ impl Scanner<'_> {
                 let processes = self.processes()?;
                 processes
                     .iter()
-                    .any(|process| process.command_line.contains(fragment.as_str()))
+                    .any(|process| contains_unglued(&process.command_line, fragment))
             }
         };
 
@@ -680,6 +680,22 @@ fn same_process_name(running: &str, owner: &str) -> bool {
     const COMM_LENGTH: usize = 15;
 
     running == owner || (running.len() == COMM_LENGTH && owner.starts_with(running))
+}
+
+/// Whether `fragment` occurs in `text` without a letter or digit glued to
+/// its front, so that `npm ` matches `npm install` and `/usr/bin/npm install`
+/// but not `pnpm install`, while `/_npx/` still matches `.npm/_npx/`.
+fn contains_unglued(text: &str, fragment: &str) -> bool {
+    let gluable = fragment.starts_with(char::is_alphanumeric);
+
+    text.char_indices().any(|(start, _)| {
+        text[start..].starts_with(fragment)
+            && !(gluable
+                && text[..start]
+                    .chars()
+                    .next_back()
+                    .is_some_and(char::is_alphanumeric))
+    })
 }
 
 fn is_artifact(projects: &Projects, parent: &Path, name: &str) -> bool {

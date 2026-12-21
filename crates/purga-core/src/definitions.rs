@@ -219,7 +219,8 @@ impl Os {
 pub enum Owner {
     /// An exact process name.
     Process(String),
-    /// A substring of a full command line.
+    /// A substring of a full command line; one starting with a letter or
+    /// digit must not follow another there.
     Command(String),
 }
 

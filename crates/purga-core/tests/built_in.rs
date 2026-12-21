@@ -321,3 +321,109 @@ fn docker_estimates_what_prune_removes_and_not_the_volumes() -> TestResult {
     assert_eq!(sizes, [Some(1_500_002_250)]);
     Ok(())
 }
+
+#[test]
+fn npm_holds_back_its_caches_while_npm_or_an_npx_package_runs() -> TestResult {
+    let home = home("built-in-npm-running")?;
+    let npx_package = home.join(".npm/_npx/0123abcd/node_modules/.bin/server");
+    write(&home.join(".npm/_cacache/index"), "x")?;
+    write(&npx_package, "x")?;
+
+    let mut host = FakeHost::new(&home).with_program("npm");
+    host.operating_system = Os::Linux;
+
+    for running in [
+        vec![Process {
+            name: String::from("npm install"),
+            command_line: String::from("npm install"),
+        }],
+        vec![Process {
+            name: String::from("npm exec server"),
+            command_line: String::from("npm exec server"),
+        }],
+        vec![Process {
+            name: String::from("node-MainThread"),
+            command_line: format!("node {}", npx_package.display()),
+        }],
+    ] {
+        host.processes = Some(running);
+        let report = scan(&host);
+
+        assert_eq!(offered(&report, "npm", "cache"), []);
+        assert_eq!(offered(&report, "npm", "npx"), []);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_running_pnpm_leaves_the_npm_caches_on_offer() -> TestResult {
+    let home = home("built-in-npm-under-pnpm")?;
+    write(&home.join(".npm/_cacache/index"), "x")?;
+    write(&home.join(".npm/_npx/0123abcd/package.json"), "x")?;
+
+    let mut host = FakeHost::new(&home).with_program("npm");
+    host.operating_system = Os::Linux;
+    host.processes = Some(vec![Process {
+        name: String::from("pnpm"),
+        command_line: String::from("pnpm vitest run"),
+    }]);
+
+    let report = scan(&host);
+
+    assert_eq!(offered(&report, "npm", "cache").len(), 1);
+    assert_eq!(offered(&report, "npm", "npx").len(), 1);
+
+    Ok(())
+}
+
+#[test]
+fn only_these_owners_hold_a_target_back() {
+    let owners: Vec<String> = definitions::built_in_definitions()
+        .iter()
+        .flat_map(|definition| {
+            definition.targets.iter().flat_map(move |target| {
+                target
+                    .owners
+                    .iter()
+                    .map(move |owner| format!("{}/{} {owner:?}", definition.id, target.id))
+            })
+        })
+        .collect();
+
+    assert_eq!(
+        owners,
+        [
+            r#"cargo/registry-cache Process("cargo")"#,
+            r#"cargo/registry-src Process("cargo")"#,
+            r#"cargo/git-checkouts Process("cargo")"#,
+            r#"cypress/cache Process("Cypress")"#,
+            r#"discover/cache Process("plasma-discover")"#,
+            r#"helm/cache Process("helm")"#,
+            r#"jetbrains/cache Command("JetBrains")"#,
+            r#"mise/cache Process("mise")"#,
+            r#"nix/eval-cache Process("nix")"#,
+            r#"node-gyp/cache Command("node-gyp")"#,
+            r#"npm/cache Command("npm ")"#,
+            r#"npm/cache Command("/_npx/")"#,
+            r#"npm/npx Command("npm ")"#,
+            r#"npm/npx Command("/_npx/")"#,
+            r#"opencode/cache Process("opencode")"#,
+            r#"pip/cache Process("pip")"#,
+            r#"pip/cache Process("pip3")"#,
+            r#"pip/cache Command("-m pip ")"#,
+            r#"playwright-go/cache Command("ms-playwright-go")"#,
+            r#"playwright/cache Command("ms-playwright")"#,
+            r#"pnpm/cache Command("pnpm")"#,
+            r#"pnpm/store Command("pnpm")"#,
+            r#"poetry/cache Process("poetry")"#,
+            r#"pre-commit/environments Process("pre-commit")"#,
+            r#"pyright/cache Command("pyright")"#,
+            r#"terraform/plugin-cache Process("terraform")"#,
+            r#"terragrunt/global-cache Process("terragrunt")"#,
+            r#"uv/cache Process("uv")"#,
+            r#"uv/cache Process("uvx")"#,
+            r#"yarn/cache Command("yarn")"#,
+            r#"zig/cache Process("zig")"#,
+        ]
+    );
+}

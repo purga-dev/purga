@@ -17,7 +17,8 @@ targets:
     risk: safe
     os: [linux]
     owners:
-      - command: npm-cli.js
+      - command: "npm "
+      - command: /_npx/
     select:
       path: { env: NPM_CONFIG_CACHE, default: "{home}/.npm", join: _cacache }
     clean:
@@ -31,7 +32,8 @@ targets:
     risk: safe
     os: [linux]
     owners:
-      - command: npm-cli.js
+      - command: "npm "
+      - command: /_npx/
     select:
       path: { env: NPM_CONFIG_CACHE, default: "{home}/.npm", join: _npx }
     clean: delete

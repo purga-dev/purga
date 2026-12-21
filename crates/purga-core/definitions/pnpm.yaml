@@ -16,7 +16,7 @@ targets:
     risk: safe
     os: [linux]
     owners:
-      - process: pnpm
+      - command: pnpm
     select:
       path: "{cache}/pnpm"
     clean: delete
@@ -29,7 +29,7 @@ targets:
     risk: safe
     os: [linux]
     owners:
-      - process: pnpm
+      - command: pnpm
     select: none
     clean:
       run_tool: [pnpm, store, prune]
