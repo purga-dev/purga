@@ -103,6 +103,35 @@ struct PathRule {
     verdict: Verdict,
 }
 
+impl PathRule {
+    /// Whether `inner` lies in `outer`. macOS and Windows disks ignore case
+    /// by default, so there a deny rule matches in any case; an allow rule
+    /// always matches exactly, so folding never allows more. Uppercasing
+    /// first folds more letters together than lowercasing alone (`ſ` with
+    /// `s`, `ı` with `i`), which can only refuse more.
+    /// <https://support.apple.com/guide/disk-utility/file-system-formats-dsku19ed921c/mac>
+    /// <https://learn.microsoft.com/en-us/windows/wsl/case-sensitivity>
+    fn contains(&self, outer: &Path, inner: &Path) -> bool {
+        if self.verdict == Verdict::Allow || !cfg!(any(target_os = "macos", windows)) {
+            return inner.starts_with(outer);
+        }
+
+        let folded = |path: &Path| -> Vec<String> {
+            path.components()
+                .map(|component| {
+                    component
+                        .as_os_str()
+                        .to_string_lossy()
+                        .to_uppercase()
+                        .to_lowercase()
+                })
+                .collect()
+        };
+
+        folded(inner).starts_with(&folded(outer))
+    }
+}
+
 /// Longest-prefix-wins path policy: a more specific rule overrides a less
 /// specific one.
 #[derive(Debug, Clone)]
@@ -195,7 +224,7 @@ impl PathPolicy {
         let best_match = self
             .rules
             .iter()
-            .filter(|rule| path.starts_with(&rule.prefix))
+            .filter(|rule| rule.contains(&rule.prefix, path))
             .max_by_key(|rule| rule.prefix.components().count());
 
         let Some(rule) = best_match else {
@@ -221,7 +250,7 @@ impl PathPolicy {
         if let Some(denied) = self
             .rules
             .iter()
-            .find(|rule| rule.verdict == Verdict::Deny && rule.prefix.starts_with(path))
+            .find(|rule| rule.verdict == Verdict::Deny && rule.contains(path, &rule.prefix))
         {
             return Err(ValidationError::DeniedPath {
                 path: display,

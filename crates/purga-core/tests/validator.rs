@@ -153,6 +153,32 @@ fn denies_a_folder_holding_a_denied_path() {
 }
 
 #[test]
+fn denies_a_credential_store_in_another_case_where_disks_ignore_case() {
+    let ignores_case = cfg!(any(target_os = "macos", windows));
+
+    for path in [
+        "library/keychains/login.keychain-db",
+        "LIBRARY",
+        "appdata/roaming/microsoft/credentials/store",
+        ".SSH/id_ed25519",
+        ".ſsh/id_ed25519",
+        "appdata/roaming/microsoft/credentıals",
+    ] {
+        let denied = matches!(
+            paths().check(&home(path)),
+            Err(ValidationError::DeniedPath { .. })
+        );
+
+        assert_eq!(denied, ignores_case, "{path}");
+    }
+
+    assert!(
+        paths().check(&absolute("HOME/USER/.cache/thing")).is_err(),
+        "the home matches only in its own case"
+    );
+}
+
+#[test]
 fn allows_sibling_of_sensitive_dir() {
     // Component-wise prefix matching: `.sshx` must not be caught by the
     //  `.ssh` deny rule.
