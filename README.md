@@ -51,7 +51,7 @@ purga clean npm
 purga clean --yes npm
 ```
 
-`purga clean` takes ids or tags of definitions. Without `--yes` it only prints the plan and exits with code 2. Items that need root run under `sudo`, which may ask for your password. It never cleans an `unsafe` or `protected` target; clean those with `purga apply`.
+`purga clean` takes ids or tags of definitions. Without `--yes` it only prints the plan, and exits with code 2 when there is anything to clean. Items that need root run under `sudo`, which may ask for your password. It never cleans an `unsafe` or `protected` target; clean those with `purga apply`.
 
 ### Apply
 
