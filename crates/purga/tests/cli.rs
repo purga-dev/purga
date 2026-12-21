@@ -301,6 +301,73 @@ fn clean_without_yes_prints_the_plan_and_changes_nothing() -> TestResult {
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn clean_without_yes_fails_when_it_would_refuse_everything() -> TestResult {
+    let home = home("clean-refuses-everything")?;
+    write(&home.join(".ssh/sample/id_ed25519"), "key")?;
+    std::os::unix::fs::symlink(home.join(".ssh"), home.join(".cache"))?;
+    with_definition(&home, &Sample::default().yaml())?;
+
+    let ran = run(&FakeHost::new(&home), &["clean", "sample"])?;
+
+    assert_eq!(ran.code, FAILURE);
+    assert!(
+        ran.stdout.starts_with("refused  sample/cache  "),
+        "{}",
+        ran.stdout
+    );
+
+    assert_eq!(ran.stderr, "");
+
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn clean_without_yes_asks_for_yes_when_it_would_refuse_only_some() -> TestResult {
+    let home = home("clean-refuses-some")?;
+    write(&home.join(".ssh/sample/id_ed25519"), "key")?;
+    write(&home.join(".local/share/other/blob"), "0123456789")?;
+    std::os::unix::fs::symlink(home.join(".ssh"), home.join(".cache"))?;
+
+    let sample = Sample {
+        tags: "[both]",
+        ..Sample::default()
+    };
+
+    let other = Sample {
+        id: "other",
+        select: r#"{ path: "{data}/other" }"#,
+        ..sample
+    };
+
+    with_definition(&home, &sample.yaml())?;
+    write(&definitions(&home).join("other.yaml"), &other.yaml())?;
+
+    let ran = run(&FakeHost::new(&home), &["clean", "both"])?;
+
+    assert_eq!(ran.code, USAGE);
+    assert!(
+        ran.stdout.contains("would  other/cache  "),
+        "{}",
+        ran.stdout
+    );
+
+    assert!(
+        ran.stdout.contains("refused  sample/cache  "),
+        "{}",
+        ran.stdout
+    );
+
+    assert_eq!(
+        ran.stderr,
+        "purga: nothing changed; pass `--yes` to clean\n"
+    );
+
+    Ok(())
+}
+
 #[test]
 fn clean_yes_cleans_an_entity_named_by_tag() -> TestResult {
     let home = home("clean-tag")?;
