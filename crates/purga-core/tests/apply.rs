@@ -80,6 +80,7 @@ fn deletes_a_selected_item_and_logs_it() -> TestResult {
     else {
         return Err(format!("not cleaned: {report:?}").into());
     };
+
     assert!(size > 0);
     assert!(!item.exists());
     assert_eq!(
@@ -89,6 +90,7 @@ fn deletes_a_selected_item_and_logs_it() -> TestResult {
             item.display().to_string().replace('\\', "\\\\")
         )
     );
+
     Ok(())
 }
 
@@ -113,6 +115,7 @@ fn the_log_follows_the_state_directory() -> TestResult {
 
     assert!(elsewhere.join("operations.log").exists());
     assert!(!state(&home).exists());
+
     Ok(())
 }
 
@@ -134,6 +137,7 @@ fn a_dry_run_touches_nothing() -> TestResult {
     assert_eq!(outcomes(&report), [Outcome::Planned]);
     assert!(item.join("blob").exists());
     assert!(!state(&home).exists());
+
     Ok(())
 }
 
@@ -145,6 +149,7 @@ fn a_dry_run_runs_no_tool() -> TestResult {
     let prune = Action::RunTool {
         argv: strings(&["uv", "cache", "clean"]),
     };
+
     let yaml = Sample {
         select: "none",
         clean: "{ run_tool: [uv, cache, clean] }",
@@ -161,6 +166,7 @@ fn a_dry_run_runs_no_tool() -> TestResult {
 
     assert_eq!(outcomes(&report), [Outcome::Planned]);
     assert_eq!(host.runs.borrow().len(), 0);
+
     Ok(())
 }
 
@@ -176,6 +182,7 @@ fn an_item_left_out_of_the_selection_is_untouched() -> TestResult {
         ..Sample::default()
     }
     .yaml();
+
     let one = delete(home.join(".cache/sample/one"));
 
     let report = run(&host, &yaml, &selection(vec![selected(one)]), Mode::Apply)?;
@@ -183,6 +190,7 @@ fn an_item_left_out_of_the_selection_is_untouched() -> TestResult {
     assert_eq!(outcomes(&report).len(), 1);
     assert!(!home.join(".cache/sample/one").exists());
     assert!(home.join(".cache/sample/two/blob").exists());
+
     Ok(())
 }
 
@@ -208,7 +216,9 @@ fn refuses_a_path_the_scan_does_not_offer() -> TestResult {
             refusal: Refusal::NotOffered
         }]
     );
+
     assert!(home.join("Documents/thesis.txt").exists());
+
     Ok(())
 }
 
@@ -223,6 +233,7 @@ fn refuses_an_offered_action_under_another_entity_or_target() -> TestResult {
         entity_id: String::from("other"),
         ..selected(action.clone())
     };
+
     let other_target = SelectedItem {
         target_id: String::from("other"),
         ..selected(action)
@@ -238,8 +249,10 @@ fn refuses_an_offered_action_under_another_entity_or_target() -> TestResult {
     let not_offered = Outcome::Refused {
         refusal: Refusal::NotOffered,
     };
+
     assert_eq!(outcomes(&report), [not_offered.clone(), not_offered]);
     assert!(home.join(".cache/sample/blob").exists());
+
     Ok(())
 }
 
@@ -251,6 +264,7 @@ fn an_elevated_tool_gets_the_engine_prefix() -> TestResult {
         &["sudo", "--non-interactive", "--", "apt-get", "clean"],
         Ok(""),
     );
+
     let yaml = Sample {
         elevate: true,
         select: "none",
@@ -258,6 +272,7 @@ fn an_elevated_tool_gets_the_engine_prefix() -> TestResult {
         ..Sample::default()
     }
     .yaml();
+
     let clean = Action::RunTool {
         argv: strings(&["apt-get", "clean"]),
     };
@@ -275,6 +290,7 @@ fn an_elevated_tool_gets_the_engine_prefix() -> TestResult {
             "clean"
         ])]
     );
+
     Ok(())
 }
 
@@ -286,12 +302,14 @@ fn a_failed_tool_is_reported() -> TestResult {
         &["uv", "cache", "clean"],
         Err(ToolError::Status(String::from("exit status: 2"))),
     );
+
     let yaml = Sample {
         select: "none",
         clean: "{ run_tool: [uv, cache, clean] }",
         ..Sample::default()
     }
     .yaml();
+
     let prune = Action::RunTool {
         argv: strings(&["uv", "cache", "clean"]),
     };
@@ -304,9 +322,11 @@ fn a_failed_tool_is_reported() -> TestResult {
             message: String::from("exited with exit status: 2")
         }]
     );
+
     assert!(log(&home)?.contains(
         "\tfailed\trun_tool\tsample/cache\t\tuv cache clean\texited with exit status: 2\n"
     ));
+
     Ok(())
 }
 
@@ -321,6 +341,7 @@ fn refuses_a_protected_item_without_its_override() -> TestResult {
         ..Sample::default()
     }
     .yaml();
+
     let item = home.join(".cache/sample");
 
     let report = run(
@@ -336,7 +357,9 @@ fn refuses_a_protected_item_without_its_override() -> TestResult {
             refusal: Refusal::ProtectedWithoutOverride
         }]
     );
+
     assert!(item.join("blob").exists());
+
     Ok(())
 }
 
@@ -351,6 +374,7 @@ fn applies_a_protected_item_with_its_override() -> TestResult {
         ..Sample::default()
     }
     .yaml();
+
     let item = home.join(".cache/sample");
 
     let mut confirmed = selection(vec![selected(delete(item.clone()))]);
@@ -362,7 +386,9 @@ fn applies_a_protected_item_with_its_override() -> TestResult {
         outcomes(&report).as_slice(),
         [Outcome::Cleaned { .. }]
     ));
+
     assert!(!item.exists());
+
     Ok(())
 }
 
@@ -397,8 +423,10 @@ fn refuses_a_parent_linked_into_a_linked_protected_directory() -> TestResult {
             ),
             "{variable}: {report:?}"
         );
+
         assert!(home.join("protected/sample/file").exists());
     }
+
     Ok(())
 }
 
@@ -428,8 +456,10 @@ fn refuses_a_parent_swapped_for_a_link_to_a_denied_directory() -> TestResult {
     else {
         return Err(format!("not refused: {report:?}").into());
     };
+
     assert!(message.contains(".ssh"), "{message}");
     assert!(home.join(".ssh/sample/id_ed25519").exists());
+
     Ok(())
 }
 
@@ -457,8 +487,10 @@ fn deletes_a_linked_item_as_a_link() -> TestResult {
         outcomes(&report).as_slice(),
         [Outcome::Cleaned { .. }]
     ));
+
     assert!(fs::symlink_metadata(&item).is_err());
     assert!(home.join("keep/blob").exists());
+
     Ok(())
 }
 
@@ -474,6 +506,7 @@ fn a_duplicate_selection_entry_is_applied_once() -> TestResult {
         ..Sample::default()
     }
     .yaml();
+
     let one = selected(delete(home.join(".cache/sample/one")));
     let two = selected(delete(home.join(".cache/sample/two")));
 
@@ -486,6 +519,7 @@ fn a_duplicate_selection_entry_is_applied_once() -> TestResult {
 
     assert_eq!(outcomes(&report).len(), 2);
     assert!(!home.join(".cache/sample/two").exists());
+
     Ok(())
 }
 
@@ -501,6 +535,7 @@ fn refuses_an_unknown_selection_schema() -> TestResult {
         run(&host, &Sample::default().yaml(), &future, Mode::Apply),
         Err(ApplyError::Schema(2))
     );
+
     Ok(())
 }
 
@@ -522,6 +557,7 @@ fn refuses_to_start_without_a_writable_log() -> TestResult {
 
     assert!(matches!(result, Err(ApplyError::Log { .. })), "{result:?}");
     assert!(item.join("blob").exists());
+
     Ok(())
 }
 
@@ -553,8 +589,10 @@ fn stops_at_the_first_log_line_it_cannot_write() -> TestResult {
     let Err(ApplyError::Log { report, .. }) = &result else {
         return Err(format!("the run went on: {result:?}").into());
     };
+
     assert_eq!(report.outcomes.len(), 1);
     assert!(home.join(".cache/sample/two/blob").exists());
+
     Ok(())
 }
 
@@ -583,8 +621,10 @@ fn an_elevated_delete_outside_the_dump_directory_is_never_offered() -> TestResul
             refusal: Refusal::NotOffered
         }]
     );
+
     assert_eq!(host.runs.borrow().len(), 0);
     assert!(item.join("blob").exists());
+
     Ok(())
 }
 
@@ -631,7 +671,9 @@ fn an_elevated_delete_runs_rm_through_sudo() -> TestResult {
         matches!(outcomes(&report).as_slice(), [Outcome::Cleaned { .. }]),
         "{report:?}"
     );
+
     assert_eq!(*host.runs.borrow(), [strings(&command)]);
     assert!(dump.exists());
+
     Ok(())
 }

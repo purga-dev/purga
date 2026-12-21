@@ -20,6 +20,7 @@ fn main() -> ExitCode {
             "purga: the home directory `{}` must be an existing absolute folder below the filesystem root; set `{variable}` to your own",
             home.display()
         );
+
         return ExitCode::from(FAILURE);
     }
 

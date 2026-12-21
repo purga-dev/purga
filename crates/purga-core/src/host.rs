@@ -106,6 +106,7 @@ impl Host for SystemHost {
 
     fn find_program(&self, name: &str) -> Option<PathBuf> {
         let path = std::env::var_os(PROGRAM_SEARCH_PATH)?;
+
         std::env::split_paths(&path)
             .flat_map(|directory| program_candidates(&directory, name))
             .find(|candidate| is_executable(candidate))
@@ -116,6 +117,7 @@ impl Host for SystemHost {
             .with_user(UpdateKind::Always)
             .with_cmd(UpdateKind::Always)
             .without_tasks();
+
         let system = System::new_with_specifics(RefreshKind::nothing().with_processes(refresh));
         let user = system
             .process(sysinfo::get_current_pid().ok()?)?
@@ -135,6 +137,7 @@ impl Host for SystemHost {
                     .join(" "),
             })
             .collect();
+
         Some(processes)
     }
 
@@ -148,6 +151,7 @@ impl Host for SystemHost {
             .arg(flag)
             .status()
             .map_err(|error| ToolError::Start(error.to_string()))?;
+
         if status.success() {
             return Ok(());
         }
@@ -193,6 +197,7 @@ fn bare_name(name: &str) -> String {
         && name
             .get(stem_length..)
             .is_some_and(|suffix| suffix.eq_ignore_ascii_case(WINDOWS_EXECUTABLE));
+
     if has_exe {
         return name[..stem_length].to_owned();
     }
@@ -222,6 +227,7 @@ fn run_with_deadline(argv: &[String], timeout: Duration) -> Result<String, ToolE
     //  https://doc.rust-lang.org/std/process/struct.Child.html#method.wait
     let reader = std::thread::spawn(move || {
         let mut output = Vec::new();
+
         stdout.read_to_end(&mut output).map(|_| output)
     });
 
@@ -270,6 +276,7 @@ mod tests {
         let processes = SystemHost::new(PathBuf::from("/"))
             .processes()
             .unwrap_or_default();
+
         let lists_kernel_thread = processes.iter().any(|process| process.name == "kthreadd");
 
         assert!(owner("/proc/2") == owner("/proc/self") || !lists_kernel_thread);

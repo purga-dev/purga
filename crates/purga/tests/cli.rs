@@ -70,12 +70,14 @@ fn sample_cache(test: &str) -> Result<Fixture, Box<dyn std::error::Error>> {
     write(&item.join("blob"), "0123456789")?;
 
     with_definition(&home, &Sample::default().yaml())?;
+
     Ok(Fixture { home, item })
 }
 
 fn selection_file(home: &Path, items: &str) -> Result<String, Box<dyn std::error::Error>> {
     let file = home.join("../selection.json");
     fs::write(&file, format!(r#"{{"schema": 1, "items": [{items}]}}"#))?;
+
     Ok(file.display().to_string())
 }
 
@@ -103,9 +105,11 @@ fn scan_prints_each_target_with_its_size() -> TestResult {
         .lines()
         .find(|line| line.starts_with("sample/cache  safe  "))
         .ok_or("no sample line")?;
+
     assert_eq!(ran.code, SUCCESS);
     assert!(line.ends_with("B  1 item  Sample cache"), "{line}");
     assert!(!line.contains("unknown"), "{line}");
+
     Ok(())
 }
 
@@ -121,11 +125,13 @@ fn scan_json_is_the_scan_report() -> TestResult {
         .and_then(serde_json::Value::as_array)
         .and_then(|entities| entities.iter().find(|entity| entity["id"] == "sample"))
         .ok_or("no sample entity")?;
+
     assert_eq!(ran.code, SUCCESS);
     assert_eq!(
         sample.pointer("/targets/0/items/0/action/path"),
         Some(&serde_json::Value::from(item.display().to_string()))
     );
+
     Ok(())
 }
 
@@ -142,7 +148,9 @@ fn scan_warns_about_a_bad_definition_and_goes_on() -> TestResult {
         "{}",
         ran.stderr
     );
+
     assert!(ran.stdout.contains("sample/cache"), "{}", ran.stdout);
+
     Ok(())
 }
 
@@ -156,6 +164,7 @@ fn apply_deletes_the_selected_item() -> TestResult {
     assert_eq!(ran.code, SUCCESS, "{}", ran.stderr);
     assert!(ran.stdout.starts_with("cleaned  sample/cache  delete "));
     assert!(!item.exists());
+
     Ok(())
 }
 
@@ -171,8 +180,10 @@ fn apply_dry_run_changes_nothing() -> TestResult {
         ran.stdout,
         format!("would  sample/cache  delete {}\n", item.display())
     );
+
     assert!(item.exists());
     assert!(!home.join(".local/state/purga").exists());
+
     Ok(())
 }
 
@@ -188,6 +199,7 @@ fn apply_exits_with_failure_when_an_item_is_refused() -> TestResult {
     assert_eq!(ran.code, FAILURE);
     assert!(ran.stdout.contains("the scan no longer offers this item"));
     assert!(forged.exists());
+
     Ok(())
 }
 
@@ -204,6 +216,7 @@ fn apply_refuses_a_selection_that_is_not_json() -> TestResult {
 
     assert_eq!(ran.code, FAILURE);
     assert!(ran.stderr.starts_with("purga: cannot read the selection"));
+
     Ok(())
 }
 
@@ -219,6 +232,7 @@ fn apply_asks_for_sudo_once_before_an_elevated_tool() -> TestResult {
     assert_eq!(ran.code, SUCCESS, "{}", ran.stdout);
     assert_eq!(host.sudo_prompts.get(), 1);
     assert_eq!(host.runs.borrow().len(), 1);
+
     Ok(())
 }
 
@@ -237,6 +251,7 @@ fn apply_runs_nothing_when_sudo_is_refused() -> TestResult {
     assert!(ran.stderr.contains("`sudo --validate` failed"));
     assert_eq!(*host.runs.borrow(), Vec::<Vec<String>>::new());
     assert!(!home.join(".local/state/purga/operations.log").exists());
+
     Ok(())
 }
 
@@ -249,6 +264,7 @@ fn apply_asks_for_no_sudo_without_an_elevated_item() -> TestResult {
     run(&host, &["apply", &selection])?;
 
     assert_eq!(host.sudo_prompts.get(), 0);
+
     Ok(())
 }
 
@@ -263,6 +279,7 @@ fn apply_dry_run_asks_for_no_sudo() -> TestResult {
 
     assert_eq!(ran.code, SUCCESS);
     assert_eq!(host.sudo_prompts.get(), 0);
+
     Ok(())
 }
 
@@ -277,8 +294,10 @@ fn clean_without_yes_prints_the_plan_and_changes_nothing() -> TestResult {
         ran.stdout,
         format!("would  sample/cache  delete {}\n", item.display())
     );
+
     assert!(ran.stderr.contains("pass `--yes` to clean"));
     assert!(item.exists());
+
     Ok(())
 }
 
@@ -293,6 +312,7 @@ fn clean_yes_cleans_an_entity_named_by_tag() -> TestResult {
         ..Sample::default()
     }
     .yaml();
+
     with_definition(&home, &yaml)?;
     let host = FakeHost::new(&home);
 
@@ -301,6 +321,7 @@ fn clean_yes_cleans_an_entity_named_by_tag() -> TestResult {
     assert_eq!(ran.code, SUCCESS, "{}", ran.stderr);
     assert!(!item.exists());
     assert_eq!(host.sudo_prompts.get(), 0);
+
     Ok(())
 }
 
@@ -315,6 +336,7 @@ fn clean_yes_asks_for_sudo_once_before_an_elevated_tool() -> TestResult {
     assert_eq!(ran.code, SUCCESS, "{}", ran.stderr);
     assert_eq!(host.sudo_prompts.get(), 1);
     assert_eq!(*host.runs.borrow(), [strings(&SUDO_TOOL)]);
+
     Ok(())
 }
 
@@ -332,7 +354,9 @@ fn clean_refuses_a_name_no_definition_has() -> TestResult {
         ran.stderr,
         "purga: no definition has the id or tag `samlpe`\n"
     );
+
     assert!(item.exists());
+
     Ok(())
 }
 
@@ -348,6 +372,7 @@ fn clean_skips_unsafe_and_protected_targets() -> TestResult {
             ..Sample::default()
         }
         .yaml();
+
         with_definition(&home, &yaml)?;
 
         let ran = run(&FakeHost::new(&home), &["clean", "--yes", "sample"])?;
@@ -357,6 +382,7 @@ fn clean_skips_unsafe_and_protected_targets() -> TestResult {
             ran.stderr
                 .contains(&format!("skipped sample/cache: {risk}"))
         );
+
         assert_eq!(ran.stdout, "nothing to clean\n");
         assert!(item.exists());
     }
@@ -397,6 +423,7 @@ fn the_readme_selection_example_applies() -> TestResult {
         "{}",
         ran.stdout
     );
+
     Ok(())
 }
 
@@ -406,6 +433,7 @@ fn lint_passes_the_built_in_seeds() -> TestResult {
         fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../purga-core/definitions"))?
             .map(|entry| entry.map(|entry| entry.path().display().to_string()))
             .collect::<Result<_, _>>()?;
+
     let mut arguments = vec!["lint"];
     arguments.extend(seeds.iter().map(String::as_str));
 
@@ -416,6 +444,7 @@ fn lint_passes_the_built_in_seeds() -> TestResult {
         ran.stdout,
         format!("{} definitions, 0 problems\n", seeds.len())
     );
+
     Ok(())
 }
 
@@ -427,6 +456,7 @@ fn lint_reports_each_problem_and_fails() -> TestResult {
         id: "Not_Kebab",
         ..Sample::default()
     };
+
     write(&file, &bad.yaml())?;
 
     let ran = run(
@@ -437,6 +467,7 @@ fn lint_reports_each_problem_and_fails() -> TestResult {
     assert_eq!(ran.code, FAILURE);
     assert!(ran.stdout.contains("bad.yaml"), "{}", ran.stdout);
     assert!(ran.stdout.ends_with("0 definitions, 1 problem\n"));
+
     Ok(())
 }
 
@@ -467,6 +498,7 @@ fn lint_without_files_checks_every_layer() -> TestResult {
     assert_eq!(ran.code, FAILURE);
     assert!(ran.stdout.contains("user "), "{}", ran.stdout);
     assert!(ran.stdout.contains("broken.yaml: cannot parse"));
+
     Ok(())
 }
 
@@ -508,6 +540,7 @@ fn the_binary_finds_nothing_in_an_empty_home() -> TestResult {
 
     assert_eq!(output.status.code(), Some(i32::from(SUCCESS)));
     assert_eq!(String::from_utf8(output.stdout)?, "nothing to clean\n");
+
     Ok(())
 }
 
@@ -532,6 +565,7 @@ fn the_binary_refuses_a_root_a_relative_or_a_file_home() -> TestResult {
             Some(i32::from(FAILURE)),
             "{home}: {stderr}"
         );
+
         assert!(stderr.contains(&format!("`{home}`")), "{stderr}");
         assert_eq!(String::from_utf8(output.stdout)?, "");
     }

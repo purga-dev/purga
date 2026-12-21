@@ -104,6 +104,7 @@ pub fn plan<'run>(
         path: host.home().display().to_string(),
         message: error.to_string(),
     })?;
+
     let places = Places::for_host(host);
     let canonical_places = Places {
         config: canonical(&places.config, host.home(), &home),
@@ -291,9 +292,11 @@ impl Plan<'_> {
         } else {
             &self.canonical.paths
         };
+
         policy.check(&resolved).map_err(|error| Refusal::Invalid {
             message: error.to_string(),
         })?;
+
         Ok(resolved)
     }
 
@@ -362,7 +365,9 @@ fn write_line(mut file: &File, now: SystemTime, item: &ItemOutcome) -> io::Resul
         item.action.subject(),
         detail,
     ];
+
     let line: Vec<String> = fields.iter().map(|field| escape(field)).collect();
+
     writeln!(file, "{}", line.join("\t"))
 }
 
@@ -386,8 +391,10 @@ fn timestamp(now: SystemTime) -> String {
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or_default();
+
     let date = civil_from_days(seconds / SECONDS_PER_DAY);
     let of_day = seconds % SECONDS_PER_DAY;
+
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
         date.year,
@@ -408,6 +415,7 @@ fn civil_from_days(days: u64) -> Date {
 
     let year_of_era =
         (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
 
     let month_index = (5 * day_of_year + 2) / 153;
@@ -417,6 +425,7 @@ fn civil_from_days(days: u64) -> Date {
     } else {
         month_index - 9
     };
+
     let year = year_of_era + era * 400 + u64::from(month <= 2);
 
     Date { year, month, day }

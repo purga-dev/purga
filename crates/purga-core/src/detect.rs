@@ -132,6 +132,7 @@ pub fn scan(catalog: &Catalog, host: &dyn Host, validator: &Validator) -> ScanRe
             .filter(|target| target.os.contains(&host.operating_system()))
             .map(|target| scanner.scan_target(definition, target))
             .collect();
+
         if targets.is_empty() {
             continue;
         }
@@ -254,12 +255,14 @@ impl Scanner<'_> {
         let running = match owner {
             Owner::Process(name) => {
                 let processes = self.processes()?;
+
                 processes
                     .iter()
                     .any(|process| same_process_name(&process.name, name))
             }
             Owner::Command(fragment) => {
                 let processes = self.processes()?;
+
                 processes
                     .iter()
                     .any(|process| contains_unglued(&process.command_line, fragment))
@@ -309,6 +312,7 @@ impl Scanner<'_> {
             Some(argv) => self.tool_output(argv)?,
             None => String::new(),
         };
+
         let busy = listed_lines(&busy_output);
 
         Ok(child_paths(&directory, |_| true)?
@@ -319,6 +323,7 @@ impl Scanner<'_> {
                     Some(join) => entry.join(join),
                     None => entry,
                 };
+
                 let is_folder = item.symlink_metadata().ok()?.is_dir();
                 if children.join.is_some() && !is_folder {
                     return None;
@@ -348,9 +353,11 @@ impl Scanner<'_> {
                     .metadata()
                     .and_then(|metadata| metadata.modified())
                     .unwrap_or(SystemTime::UNIX_EPOCH);
+
                 (modified, path)
             })
             .collect();
+
         entries.sort_by(|left, right| right.cmp(left));
 
         let keep = usize::try_from(versions.keep_newest).unwrap_or(usize::MAX);
@@ -381,6 +388,7 @@ impl Scanner<'_> {
             .map(|(_, path)| path)
             .filter(|path| {
                 let canonical = path.canonicalize().ok();
+
                 !in_use
                     .as_ref()
                     .zip(canonical.as_ref())
@@ -409,11 +417,13 @@ impl Scanner<'_> {
                 .map(|child| (self.visit(projects, &child, depth), child))
                 .filter(|(visit, _)| *visit != Visit::Skip)
                 .partition(|(visit, _)| *visit == Visit::Artifact);
+
             found.extend(artifacts.into_iter().map(|(_, child)| child));
             pending.extend(descend.into_iter().map(|(_, child)| (child, depth + 1)));
         }
 
         found.sort();
+
         found
     }
 
@@ -442,6 +452,7 @@ impl Scanner<'_> {
             && !guarded
             && (!name.starts_with('.') || child.join(GIT_FOLDER).symlink_metadata().is_ok())
             && self.validator.paths.check(child).is_ok();
+
         if descend {
             return Visit::Descend;
         }
@@ -526,6 +537,7 @@ impl Scanner<'_> {
         } else {
             self.validator.check_action(&candidate.action)
         };
+
         checked.map_err(|error| Reason::Denied {
             message: error.to_string(),
         })?;
@@ -546,6 +558,7 @@ impl Scanner<'_> {
                 .unwrap_or(Duration::ZERO)
                 .as_secs()
                 / SECONDS_PER_DAY;
+
             if changed_days_ago < u64::from(age_days) {
                 return Err(Reason::TooYoung {
                     age_days,
@@ -563,6 +576,7 @@ impl Scanner<'_> {
         match target.estimate.as_ref()? {
             Estimate::Usage(usage) => {
                 let path = self.resolve(&usage.path)?;
+
                 Some(file_bytes(vec![path]).saturating_sub(usage.keep_bytes))
             }
             Estimate::ListedPaths(argv) => {
@@ -572,10 +586,12 @@ impl Scanner<'_> {
                     .map(|line| PathBuf::from(line.trim()))
                     .filter(|path| path.is_absolute())
                     .collect();
+
                 Some(file_bytes(paths))
             }
             Estimate::ToolSizes(sizes) => {
                 let output = self.tool_output(&sizes.tool).ok()?;
+
                 sum_sizes(&output, sizes)
             }
         }
@@ -593,6 +609,7 @@ impl Scanner<'_> {
                     .map(PathBuf::from)
                     .filter(|path| path.is_absolute())
                     .or_else(|| self.expand(&env_path.default))?;
+
                 Some(joined(base, env_path.join.as_deref()))
             }
             PathSpec::Tool(tool_path) => {
@@ -604,7 +621,9 @@ impl Scanner<'_> {
                     .and_then(|()| self.host.run(&tool_path.tool, SCAN_TIMEOUT).ok())
                     .and_then(|output| output.lines().next().map(|line| PathBuf::from(line.trim())))
                     .filter(|path| path.is_absolute());
+
                 let base = answer.or_else(|| self.expand(&tool_path.default))?;
+
                 Some(joined(base, tool_path.join.as_deref()))
             }
         }
@@ -613,6 +632,7 @@ impl Scanner<'_> {
     fn expand(&self, template: &str) -> Option<PathBuf> {
         let (base, rest) = template.split_once('/').unwrap_or((template, ""));
         let base = self.base(base)?;
+
         Some(joined(base, Some(rest).filter(|rest| !rest.is_empty())))
     }
 
@@ -640,6 +660,7 @@ impl Scanner<'_> {
                     DATA_BASE => APPDATA,
                     _ => return None,
                 };
+
                 absolute_env(self.host, variable)
             }
         }
@@ -771,7 +792,9 @@ fn child_paths(directory: &Path, keep: impl Fn(&Path) -> bool) -> Result<Vec<Pat
         .map(|entry| entry.path())
         .filter(|path| keep(path))
         .collect();
+
     paths.sort();
+
     Ok(paths)
 }
 
@@ -806,8 +829,10 @@ fn listed_lines(output: &str) -> Vec<&str> {
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .collect();
+
     lines.sort_unstable();
     lines.dedup();
+
     lines
 }
 
@@ -822,6 +847,7 @@ fn sum_sizes(output: &str, sizes: &ToolSizes) -> Option<u64> {
         let matches = sizes.matching.iter().all(|(name, values)| {
             field(name).is_some_and(|value| values.iter().any(|allowed| allowed == value))
         });
+
         if matches {
             total += decimal_size(field(&sizes.size)?)?;
         }
@@ -862,6 +888,7 @@ pub fn measure(path: &Path) -> std::io::Result<Measure> {
         bytes: 0,
         newest: None,
     };
+
     let mut seen_inodes = HashSet::new();
     let mut pending = vec![path.to_path_buf()];
 

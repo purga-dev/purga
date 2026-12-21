@@ -56,11 +56,13 @@ impl FakeHost {
     pub fn with_program(mut self, name: &str) -> Self {
         self.programs
             .insert(name.to_owned(), self.home.join("bin").join(name));
+
         self
     }
 
     pub fn with_tool(mut self, argv: &[&str], output: Result<&str, ToolError>) -> Self {
         self.tools.insert(strings(argv), output.map(str::to_owned));
+
         self
     }
 }
@@ -101,6 +103,7 @@ impl Host for FakeHost {
 
     fn validate_sudo(&self) -> Result<(), ToolError> {
         self.sudo_prompts.set(self.sudo_prompts.get() + 1);
+
         self.sudo.clone()
     }
 
@@ -126,12 +129,14 @@ pub fn home(test: &str) -> Result<PathBuf, Box<dyn Error>> {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(env!("CARGO_CRATE_NAME"))
         .join(test);
+
     if root.exists() {
         fs::remove_dir_all(&root)?;
     }
 
     let home = root.join("home");
     fs::create_dir_all(&home)?;
+
     Ok(home)
 }
 
@@ -141,6 +146,7 @@ pub fn write(path: &Path, contents: &str) -> TestResult {
     }
 
     fs::write(path, contents)?;
+
     Ok(())
 }
 
@@ -156,7 +162,9 @@ pub fn catalog(yaml: &str) -> Catalog {
         }],
         &CommandPolicy::built_in(),
     );
+
     assert_eq!(catalog.problems, Vec::new());
+
     catalog
 }
 
@@ -246,6 +254,7 @@ fn keys(indent: &str, pairs: &[(&str, &str)]) -> String {
         .filter(|(_, value)| !value.is_empty())
         .map(|(key, value)| {
             let separator = if value.starts_with('\n') { "" } else { " " };
+
             format!("{indent}{key}:{separator}{value}\n")
         })
         .collect()

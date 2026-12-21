@@ -194,16 +194,19 @@ fn purgas_own_places_and_the_xdg_config_are_protected_wherever_they_are() {
         state: home("own-state"),
         xdg_config: Some(home("dotfiles/config")),
     };
+
     let policy = PathPolicy::with_defaults(&home(""), &moved);
 
     assert!(matches!(
         policy.check(&home("own-config/keys.yaml")),
         Err(ValidationError::DeniedPath { .. })
     ));
+
     assert!(matches!(
         policy.check(&home("own-state/operations.log")),
         Err(ValidationError::DeniedPath { .. })
     ));
+
     assert!(matches!(
         policy.check(&home("dotfiles/config/app/settings.toml")),
         Err(ValidationError::DeniedPath { .. })
@@ -282,6 +285,7 @@ fn denies_a_query_as_a_clean_and_a_clean_as_a_query() {
             "docker system prune --all --force"
         )))
     );
+
     assert!(matches!(
         clean(&["flatpak", "list", "--app", "--columns=application"]),
         Err(ValidationError::CommandNotAllowed(_))
@@ -389,6 +393,7 @@ fn action_run_tool_goes_through_command_policy() {
             })
             .is_ok()
     );
+
     assert!(
         validator
             .check_action(&Action::RunTool {
@@ -408,6 +413,7 @@ fn selection_rejects_unknown_fields() {
         "protected_overrides": [],
         "also_delete": ["/home/user"]
     }"#;
+
     assert!(serde_json::from_str::<purga_core::model::Selection>(hostile).is_err());
 }
 
@@ -488,6 +494,7 @@ fn checks_an_elevated_tool_against_the_allowed_commands() {
             })
             .is_ok()
     );
+
     assert!(
         validator
             .check_elevated(&Action::RunTool {
@@ -495,6 +502,7 @@ fn checks_an_elevated_tool_against_the_allowed_commands() {
             })
             .is_err()
     );
+
     assert_eq!(
         validator.check_elevated(&Action::RunTool {
             argv: argv(&["docker", "system", "prune", "--all", "--force"])
