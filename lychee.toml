@@ -1,4 +1,5 @@
 # A pull request that adds a file and links it through `main` would fail on
 #  its own link, since the file reaches `main` only when the request merges,
 #  for example `[404] https://github.com/purga-dev/purga/tree/main/docs/new`.
-exclude = ['^https://github\.com/purga-dev/purga/(blob|tree)/']
+#  The docs site is the same: `main` publishes it.
+exclude = ['^https://github\.com/purga-dev/purga/(blob|tree)/', '^https://purga-dev\.github\.io/purga/']

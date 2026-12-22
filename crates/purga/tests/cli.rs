@@ -459,16 +459,16 @@ fn clean_skips_unsafe_and_protected_targets() -> TestResult {
 }
 
 #[test]
-fn the_readme_selection_example_applies() -> TestResult {
-    let readme = include_str!("../../../README.md");
-    let example = readme
+fn the_documented_selection_example_applies() -> TestResult {
+    let page = include_str!("../../../docs/use.md");
+    let example = page
         .split("```json\n")
         .nth(1)
         .and_then(|rest| rest.split("```").next())
-        .ok_or("the README shows no JSON block")?;
+        .ok_or("`docs/use.md` shows no JSON block")?;
 
     let mut selection: Selection = serde_json::from_str(example)?;
-    let home = home("readme-example")?;
+    let home = home("documented-example")?;
     write(&home.join(".local/share/Trash/files/old"), "old")?;
     for item in &mut selection.items {
         if let Action::Delete { path } = &mut item.action {
