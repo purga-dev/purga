@@ -14,7 +14,7 @@ This runs every check CI runs on your system, and `just --list` names each recip
 
 ## Changes to the safety validator
 
-`crates/purga-core/src/validator.rs` checks every path and command before `purga` acts on it. A change there comes with tests in `crates/purga-core/tests/validator.rs` that fail without it. A new tool or subcommand shape gets at least one test it must allow and one look-alike it must refuse.
+`crates/purga-core/src/validator.rs` checks every path and command before `purga` acts on it, against the rules in `crates/purga-core/safety.yaml`, and allows only the commands the built-in definitions in `crates/purga-core/definitions/` run. A change to the validator or to `safety.yaml` comes with tests in `crates/purga-core/tests/validator.rs` that fail without it. A new tool or subcommand shape gets at least one test it must allow and one look-alike it must refuse.
 
 ## Commits
 

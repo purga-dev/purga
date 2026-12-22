@@ -34,7 +34,19 @@ denied_in_home:
   - AppData/Roaming/Microsoft/Protect
   - AppData/Roaming/Mozilla
 
+# Variables naming a folder of other programs' settings; the folder each
+#  names is never cleaned either.
+denied_variables: [XDG_CONFIG_HOME]
+
 # The only folders a target with `elevate: true` deletes in, through `sudo`,
 #  on Linux and macOS. Nothing on Windows.
 elevated_allowed:
   - /var/lib/systemd/coredump
+
+# How a target with `elevate: true` runs: `prefix` goes before its command,
+#  `delete` before each path it removes (`rm` without `-r`, so `sudo` never
+#  removes a folder tree), and `validate` asks for the password once first.
+elevation:
+  prefix: [sudo, --non-interactive, --]
+  delete: [rm, --]
+  validate: [sudo, --validate]
