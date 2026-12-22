@@ -33,6 +33,29 @@ jobs:
       - name: Lint the workflows
         run: just lint-workflows
 
+  deps-and-links:
+    name: Dependencies and links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup-just
+
+      - name: Install `cargo-deny`
+        run: just install-deny
+
+      - name: Check dependencies
+        run: just deny
+
+      # Without a token GitHub rate-limits the link checks.
+      #  https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/README.md?plain=1#L293-L294
+      - name: Check links
+        run: just links
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
   test:
     name: Test (${{ matrix.os }})
     strategy:
