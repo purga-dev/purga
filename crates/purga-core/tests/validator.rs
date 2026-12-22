@@ -136,6 +136,7 @@ fn denies_credentials_and_configuration_on_every_system() {
 #[test]
 fn denies_a_folder_holding_a_denied_path() {
     for folder in [
+        ".cache",
         ".local",
         ".local/state",
         "Library",
@@ -537,4 +538,28 @@ fn checks_an_elevated_tool_against_the_allowed_commands() {
             "docker system prune --all --force"
         )))
     );
+}
+
+#[test]
+fn the_safety_file_lists_paths_under_home_and_one_sudo_folder() {
+    let safety: serde_json::Value =
+        serde_saphyr::from_str(include_str!("../safety.yaml")).unwrap_or_default();
+
+    assert_eq!(
+        safety.get("elevated_allowed"),
+        Some(&serde_json::json!(["/var/lib/systemd/coredump"]))
+    );
+
+    let denied = safety
+        .get("denied_in_home")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for path in &denied {
+        let path = path.as_str().unwrap_or_default();
+        assert!(
+            !path.starts_with(['/', '~']),
+            "`{path}` is not relative to home"
+        );
+    }
 }

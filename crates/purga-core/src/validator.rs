@@ -15,6 +15,9 @@
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::LazyLock;
+
+use serde::Deserialize;
 
 use crate::definitions::{self, ITEM_PLACEHOLDER, Target};
 use crate::host::Host;
@@ -55,41 +58,16 @@ pub enum ValidationError {
     ElevationNotAllowed(String),
 }
 
-/// Credentials, keys and configuration under home: never cleanup targets,
-/// whatever a definition file claims.
-const DENIED_IN_HOME: [&str; 27] = [
-    ".ssh",
-    ".gnupg",
-    ".config",
-    ".aws",
-    ".kube",
-    ".docker",
-    ".cargo/credentials",
-    ".cargo/credentials.toml",
-    ".npmrc",
-    ".pypirc",
-    ".terraform.d/credentials.tfrc.json",
-    ".vault-token",
-    ".cache/huggingface/token",
-    ".password-store",
-    ".pki",
-    ".local/share/keyrings",
-    ".local/share/kwalletd",
-    ".netrc",
-    ".git-credentials",
-    ".mozilla",
-    "Library/Keychains",
-    "Library/Preferences",
-    "Library/Application Support/Firefox",
-    "AppData/Roaming/Microsoft/Credentials",
-    "AppData/Local/Microsoft/Credentials",
-    "AppData/Roaming/Microsoft/Protect",
-    "AppData/Roaming/Mozilla",
-];
+const SAFETY: &str = include_str!("../safety.yaml");
 
-/// The only folders `sudo` deletes in, compiled in so no definition layer
-/// can widen them.
-const ELEVATED_ALLOWED: [&str; 1] = ["/var/lib/systemd/coredump"];
+static FLOOR: LazyLock<Option<Floor>> = LazyLock::new(|| serde_saphyr::from_str(SAFETY).ok());
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Floor {
+    denied_in_home: Vec<String>,
+    elevated_allowed: Vec<String>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Verdict {
@@ -144,15 +122,24 @@ impl PathPolicy {
     /// environment here) so tests are deterministic and the policy is
     /// inspectable for any hypothetical home location.
     pub fn with_defaults(home: &Path, places: &Places) -> Self {
+        Self::with_floor(home, places, FLOOR.as_ref())
+    }
+
+    /// The policy over `floor`; with none, every path is refused.
+    fn with_floor(home: &Path, places: &Places, floor: Option<&Floor>) -> Self {
         assert!(
             home.is_absolute() && home.parent().is_some(),
             "home anchor must be an absolute folder below the filesystem root"
         );
 
         let mut policy = Self { rules: Vec::new() };
+        let Some(floor) = floor else {
+            return policy;
+        };
+
         policy.allow(home);
 
-        for denied in DENIED_IN_HOME {
+        for denied in &floor.denied_in_home {
             let path = home.join(denied);
             if let Ok(target) = fs::canonicalize(&path) {
                 policy.deny(&target);
@@ -171,11 +158,14 @@ impl PathPolicy {
         policy
     }
 
-    /// `ELEVATED_ALLOWED` on a unix system, nothing elsewhere.
+    /// The `elevated_allowed` folders of `safety.yaml` on a unix system,
+    /// nothing elsewhere.
     pub fn elevated() -> Self {
         let mut policy = Self { rules: Vec::new() };
-        if cfg!(unix) {
-            for allowed in ELEVATED_ALLOWED {
+        if cfg!(unix)
+            && let Some(floor) = FLOOR.as_ref()
+        {
+            for allowed in &floor.elevated_allowed {
                 policy.allow(Path::new(allowed));
             }
         }
@@ -387,7 +377,7 @@ fn fills(command: &[String], argv: &[String]) -> bool {
 pub struct Validator {
     pub paths: PathPolicy,
     /// Where a `delete` of a target with `elevate: true` may remove, run
-    /// through `sudo`: only `ELEVATED_ALLOWED`, never home.
+    /// through `sudo`: only the `elevated_allowed` folders of `safety.yaml`, never home.
     pub elevated_paths: PathPolicy,
     pub commands: CommandPolicy,
 }
@@ -423,5 +413,36 @@ impl Validator {
                 .and_then(|()| self.commands.check_elevation(argv)),
             Action::Delete { path } => self.elevated_paths.check(path),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{PathPolicy, ValidationError};
+    use crate::places::Places;
+
+    #[test]
+    fn a_safety_file_that_does_not_parse_refuses_every_path() {
+        let home = if cfg!(windows) {
+            r"C:\Users\user"
+        } else {
+            "/home/user"
+        };
+
+        let places = Places {
+            config: Path::new(home).join("config"),
+            state: Path::new(home).join("state"),
+            xdg_config: None,
+        };
+
+        let policy = PathPolicy::with_floor(Path::new(home), &places, None);
+        let cache = PathBuf::from(home).join(".cache").join("pip");
+
+        assert!(matches!(
+            policy.check(&cache),
+            Err(ValidationError::DeniedPath { .. })
+        ));
     }
 }

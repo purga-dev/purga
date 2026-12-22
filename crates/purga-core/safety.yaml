@@ -1,0 +1,40 @@
+# The safety floor of `purga`: what is never cleaned, and where `sudo` may
+#  delete. It is compiled into the binary, so no definition layer can change it.
+#  If this file doesn't parse, every path is refused.
+
+# Folders and files under home that hold keys, passwords or settings. Nothing
+#  in them is ever cleaned, whatever a definition says. A path is relative to
+#  home, with `/` between folders on every system.
+denied_in_home:
+  - .ssh
+  - .gnupg
+  - .config
+  - .aws
+  - .kube
+  - .docker
+  - .cargo/credentials
+  - .cargo/credentials.toml
+  - .npmrc
+  - .pypirc
+  - .terraform.d/credentials.tfrc.json
+  - .vault-token
+  - .cache/huggingface/token
+  - .password-store
+  - .pki
+  - .local/share/keyrings
+  - .local/share/kwalletd
+  - .netrc
+  - .git-credentials
+  - .mozilla
+  - Library/Keychains
+  - Library/Preferences
+  - Library/Application Support/Firefox
+  - AppData/Roaming/Microsoft/Credentials
+  - AppData/Local/Microsoft/Credentials
+  - AppData/Roaming/Microsoft/Protect
+  - AppData/Roaming/Mozilla
+
+# The only folders a target with `elevate: true` deletes in, through `sudo`,
+#  on Linux and macOS. Nothing on Windows.
+elevated_allowed:
+  - /var/lib/systemd/coredump
