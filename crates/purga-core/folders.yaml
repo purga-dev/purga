@@ -1,0 +1,37 @@
+# Where the base folders live on each system. Each list is tried in order:
+#  `$NAME` is the absolute folder a variable names (a relative value is
+#  skipped, as the XDG spec says), `~/path` is a folder under home. A system
+#  with no list has no such base.
+#  https://specifications.freedesktop.org/basedir-spec/0.8/#variables
+#  https://github.com/dirs-dev/dirs-rs/blob/00511bdc252f491a72ac89f6d6a2463406266fb2/README.md?plain=1#L108-L116
+
+# What `{cache}`, `{data}` and `{state}` in a definition stand for.
+bases:
+  cache:
+    linux: [$XDG_CACHE_HOME, ~/.cache]
+    macos: [~/Library/Caches]
+    windows: [$LOCALAPPDATA]
+
+  data:
+    linux: [$XDG_DATA_HOME, ~/.local/share]
+    macos: [~/Library/Application Support]
+    windows: [$APPDATA]
+
+  state:
+    linux: &linux-state [$XDG_STATE_HOME, ~/.local/state]
+
+# `purga`'s own folders: the variable naming the folder itself, then the base
+#  that `app` is added under.
+app: purga
+
+config:
+  variable: PURGA_CONFIG_DIR
+  linux: &unix-config [$XDG_CONFIG_HOME, ~/.config]
+  macos: *unix-config
+  windows: [$XDG_CONFIG_HOME, $APPDATA, ~/AppData/Roaming]
+
+state:
+  variable: PURGA_STATE_DIR
+  linux: *linux-state
+  macos: [$XDG_STATE_HOME, ~/Library/Application Support]
+  windows: [$XDG_STATE_HOME, $LOCALAPPDATA, ~/AppData/Local]

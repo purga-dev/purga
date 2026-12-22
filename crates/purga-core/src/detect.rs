@@ -13,9 +13,8 @@ use std::time::{Duration, SystemTime};
 use serde::Serialize;
 
 use crate::definitions::{
-    self, CACHE_BASE, Catalog, Children, Clean, DATA_BASE, Definition, Detect, Estimate, HOME_BASE,
-    Kind, Origin, Os, Owner, PathSpec, Probe, Projects, ROOT_BASE, STATE_BASE, Selector, Target,
-    ToolSizes, Unlisted, Versions,
+    self, Catalog, Children, Clean, Definition, Detect, Estimate, HOME_BASE, Kind, Origin, Owner,
+    PathSpec, Probe, Projects, ROOT_BASE, Selector, Target, ToolSizes, Unlisted, Versions,
 };
 use crate::host::{Host, Process, SCAN_TIMEOUT};
 use crate::model::{Action, CleanupItem, Risk};
@@ -665,65 +664,21 @@ impl Scanner<'_> {
         Some(joined(base, Some(rest).filter(|rest| !rest.is_empty())))
     }
 
-    /// The per-user base directories of each system; macOS and Windows have
-    /// no state directory.
-    ///  https://github.com/dirs-dev/dirs-rs/blob/00511bdc252f491a72ac89f6d6a2463406266fb2/README.md?plain=1#L108-L116
+    /// `{home}` and `{root}`, or a base folder `folders.yaml` lists.
     fn base(&self, base: &str) -> Option<PathBuf> {
-        let home = self.host.home();
         match base {
-            HOME_BASE => return Some(home.to_path_buf()),
-            ROOT_BASE => return self.host.root(),
-            _ => {}
+            HOME_BASE => Some(self.host.home().to_path_buf()),
+            ROOT_BASE => self.host.root(),
+            _ => places::base(self.host, base),
         }
-
-        match self.host.operating_system() {
-            Os::Linux => self.xdg_base(base),
-            Os::Macos => match base {
-                CACHE_BASE => Some(joined(home.to_path_buf(), Some(places::MACOS_CACHES))),
-                DATA_BASE => Some(joined(
-                    home.to_path_buf(),
-                    Some(places::MACOS_APPLICATION_SUPPORT),
-                )),
-                _ => None,
-            },
-            Os::Windows => {
-                let variable = match base {
-                    CACHE_BASE => places::LOCALAPPDATA,
-                    DATA_BASE => places::APPDATA,
-                    _ => return None,
-                };
-
-                places::absolute_env(self.host, variable)
-            }
-        }
-    }
-
-    /// The XDG base directories, with their spec defaults; a relative value
-    /// is ignored, as the spec requires.
-    ///  https://specifications.freedesktop.org/basedir-spec/latest/
-    fn xdg_base(&self, base: &str) -> Option<PathBuf> {
-        let (variable, default) = match base {
-            CACHE_BASE => (places::XDG_CACHE_HOME, places::XDG_CACHE_DEFAULT),
-            DATA_BASE => (places::XDG_DATA_HOME, places::XDG_DATA_DEFAULT),
-            STATE_BASE => (places::XDG_STATE_HOME, places::XDG_STATE_DEFAULT),
-            _ => return None,
-        };
-
-        Some(
-            places::absolute_env(self.host, variable)
-                .unwrap_or_else(|| joined(self.host.home().to_path_buf(), Some(default))),
-        )
     }
 }
 
 fn joined(base: PathBuf, join: Option<&str>) -> PathBuf {
-    let Some(join) = join else {
-        return base;
-    };
-
-    join.split(['/', '\\'])
-        .filter(|segment| !segment.is_empty())
-        .fold(base, |path, segment| path.join(segment))
+    match join {
+        Some(join) => places::joined(&base, join),
+        None => base,
+    }
 }
 
 /// `/proc/<pid>/comm` holds at most 15 bytes, so a longer name matches its
