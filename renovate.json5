@@ -1,0 +1,96 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+
+  // A tag can be repointed by its owner, so every action is pinned to a commit.
+  extends: ["config:recommended", "helpers:pinGitHubActionDigests"],
+
+  // Only a lock file refresh moves the crates nothing in `Cargo.toml` names,
+  //  and it is off by default.
+  //  https://github.com/renovatebot/renovate/blob/4243bd797fa449cb6259e09a69c33f0b77f8f051/docs/usage/configuration-options.md?plain=1#L2845-L2860
+  lockFileMaintenance: {
+    enabled: true,
+    schedule: ["before 5am on the first day of the month"],
+    minimumReleaseAge: "3 days",
+  },
+
+  // The refresh merges itself, so `cargo update` skips crates younger than
+  //  its age; cargo checks it from Rust 1.100.0, so the pin in
+  //  `rust-toolchain.toml` must not go below that.
+  //  https://github.com/renovatebot/renovate/blob/c1132033cb1a85ac3593cdf8c1578242947d5441/docs/usage/key-concepts/minimum-release-age.md?plain=1#L465-L501
+  minimumReleaseAgePackageManagerSync: true,
+
+  // The checker images in the `justfile` are pinned by digest and
+  //  `cargo-deny` by version, and these managers update them.
+  customManagers: [
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^justfile$/"],
+      matchStrings: ["(?<depName>[a-z0-9./-]+):(?<currentValue>[0-9][^@\\s]*)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      datasourceTemplate: "docker",
+      versioningTemplate: "docker",
+    },
+
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^justfile$/"],
+      matchStrings: ["cargo install (?<depName>[a-z0-9-]+) --version (?<currentValue>[0-9.]+)"],
+      datasourceTemplate: "crate",
+      versioningTemplate: "semver",
+    },
+  ],
+
+  packageRules: [
+    {
+      // A `digest` update means the tag was repointed, and a `major` can drop
+      //  an input, so both wait for a person.
+      matchManagers: ["github-actions", "custom.regex"],
+      // GHCR gives no release date, so the age wait would hold `zizmor`
+      //  forever; it is left out, opens at once and waits for a person.
+      //  https://github.com/renovatebot/renovate/blob/c1132033cb1a85ac3593cdf8c1578242947d5441/docs/usage/key-concepts/minimum-release-age.md?plain=1#L629-L630
+      matchPackageNames: ["!ghcr.io/zizmorcore/zizmor"],
+      matchUpdateTypes: ["pin", "pinDigest", "patch", "minor"],
+      minimumReleaseAge: "3 days",
+      automerge: true,
+    },
+
+    {
+      // A `minor` of the 0.x `cargo-deny` can break the check, so it waits for
+      //  a person. Not `matchIsBreaking`: `semver` versioning marks every 0.x
+      //  update breaking, a patch too.
+      //  https://github.com/renovatebot/renovate/blob/c1132033cb1a85ac3593cdf8c1578242947d5441/lib/modules/versioning/semver/index.ts#L51-L54
+      matchManagers: ["custom.regex"],
+      matchDatasources: ["crate"],
+      matchUpdateTypes: ["minor"],
+      automerge: false,
+    },
+
+    {
+      // A crate update moves only `Cargo.lock`, so it merges itself. The
+      //  lowest versions `Cargo.toml` asks for stay as they are, and an update
+      //  past them is dropped.
+      //  https://github.com/renovatebot/renovate/blob/c1132033cb1a85ac3593cdf8c1578242947d5441/docs/usage/configuration-options.md?plain=1#L4840
+      //  https://github.com/renovatebot/renovate/blob/c1132033cb1a85ac3593cdf8c1578242947d5441/lib/workers/repository/process/lookup/index.ts#L271-L280
+      matchManagers: ["cargo"],
+      rangeStrategy: "in-range-only",
+      minimumReleaseAge: "3 days",
+      automerge: true,
+    },
+
+    {
+      matchUpdateTypes: ["lockFileMaintenance"],
+      automerge: true,
+    },
+  ],
+
+  osvVulnerabilityAlerts: true,
+  // A security fix may raise the lowest version `Cargo.toml` asks for, and its
+  //  settings override every package rule, so it waits for a person.
+  //  https://github.com/renovatebot/renovate/blob/c1132033cb1a85ac3593cdf8c1578242947d5441/lib/config/options/index.ts#L2817-L2829
+  //  https://github.com/renovatebot/renovate/blob/c1132033cb1a85ac3593cdf8c1578242947d5441/lib/workers/repository/process/vulnerabilities.ts#L668-L674
+  vulnerabilityAlerts: {
+    labels: ["security"],
+    automerge: false,
+  },
+
+  semanticCommits: "enabled",
+}
