@@ -250,7 +250,11 @@ fn apply_runs_nothing_when_sudo_is_refused() -> TestResult {
     let ran = run(&host, &["apply", &selection])?;
 
     assert_eq!(ran.code, FAILURE);
-    assert!(ran.stderr.contains("`sudo --validate` failed"));
+    assert!(
+        ran.stderr
+            .contains("asking for the administrator password failed")
+    );
+
     assert_eq!(*host.runs.borrow(), Vec::<Vec<String>>::new());
     assert!(!home.join(".local/state/purga/operations.log").exists());
 

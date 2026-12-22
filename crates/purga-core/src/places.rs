@@ -8,8 +8,7 @@ use serde::Deserialize;
 
 use crate::definitions::{CACHE_BASE, DATA_BASE, Os, STATE_BASE};
 use crate::host::Host;
-
-pub(crate) const XDG_CONFIG_HOME: &str = "XDG_CONFIG_HOME";
+use crate::validator;
 
 const FOLDERS_FILE: &str = include_str!("../folders.yaml");
 
@@ -96,8 +95,9 @@ pub struct Places {
     pub config: PathBuf,
     /// The operations log, and the app's built-in interface.
     pub state: PathBuf,
-    /// `XDG_CONFIG_HOME` when set: other programs' configuration.
-    pub xdg_config: Option<PathBuf>,
+    /// The folders the `denied_variables` of `safety.yaml` name: other
+    /// programs' settings.
+    pub denied: Vec<PathBuf>,
 }
 
 impl Places {
@@ -107,7 +107,10 @@ impl Places {
         Self {
             config: own(host, &FOLDERS.config),
             state: own(host, &FOLDERS.state),
-            xdg_config: absolute_env(host, XDG_CONFIG_HOME),
+            denied: validator::denied_variables()
+                .iter()
+                .filter_map(|variable| absolute_env(host, variable))
+                .collect(),
         }
     }
 }

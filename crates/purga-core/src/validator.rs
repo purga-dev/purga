@@ -66,7 +66,33 @@ static FLOOR: LazyLock<Option<Floor>> = LazyLock::new(|| serde_saphyr::from_str(
 #[serde(deny_unknown_fields)]
 struct Floor {
     denied_in_home: Vec<String>,
+    denied_variables: Vec<String>,
     elevated_allowed: Vec<String>,
+    elevation: Elevation,
+}
+
+/// The commands an elevated clean runs, from the `elevation` section of
+/// [`SAFETY`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Elevation {
+    pub prefix: Vec<String>,
+    pub delete: Vec<String>,
+    pub validate: Vec<String>,
+}
+
+/// The `denied_variables` of [`SAFETY`]; none when it doesn't parse, when
+/// every path is refused anyway.
+pub(crate) fn denied_variables() -> &'static [String] {
+    FLOOR
+        .as_ref()
+        .map_or(&[], |floor| floor.denied_variables.as_slice())
+}
+
+/// The `elevation` section of [`SAFETY`]; `None` when it doesn't parse, so
+/// nothing runs elevated.
+pub(crate) fn elevation() -> Option<&'static Elevation> {
+    FLOOR.as_ref().map(|floor| &floor.elevation)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,8 +174,8 @@ impl PathPolicy {
             policy.deny(&path);
         }
 
-        if let Some(xdg_config) = &places.xdg_config {
-            policy.deny(xdg_config);
+        for denied in &places.denied {
+            policy.deny(denied);
         }
 
         policy.deny(&places.config);
@@ -434,7 +460,7 @@ mod tests {
         let places = Places {
             config: Path::new(home).join("config"),
             state: Path::new(home).join("state"),
-            xdg_config: None,
+            denied: Vec::new(),
         };
 
         let policy = PathPolicy::with_floor(Path::new(home), &places, None);

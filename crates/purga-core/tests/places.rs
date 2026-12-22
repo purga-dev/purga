@@ -35,7 +35,7 @@ fn each_system_has_its_own_place() -> TestResult {
         Places {
             config: home.join(".config").join("purga"),
             state: home.join(".local").join("state").join("purga"),
-            xdg_config: None,
+            denied: Vec::new(),
         }
     );
 
@@ -47,7 +47,7 @@ fn each_system_has_its_own_place() -> TestResult {
                 .join("Library")
                 .join("Application Support")
                 .join("purga"),
-            xdg_config: None,
+            denied: Vec::new(),
         }
     );
 
@@ -56,7 +56,7 @@ fn each_system_has_its_own_place() -> TestResult {
         Places {
             config: app_data.join("purga"),
             state: local_app_data.join("purga"),
-            xdg_config: None,
+            denied: Vec::new(),
         }
     );
 
@@ -72,7 +72,7 @@ fn windows_without_its_variables_uses_the_home_app_data() -> TestResult {
         Places {
             config: home.join("AppData").join("Roaming").join("purga"),
             state: home.join("AppData").join("Local").join("purga"),
-            xdg_config: None,
+            denied: Vec::new(),
         }
     );
 
@@ -97,7 +97,7 @@ fn xdg_variables_move_both_on_every_system() -> TestResult {
             Places {
                 config: config.join("purga"),
                 state: state.join("purga"),
-                xdg_config: Some(config.clone()),
+                denied: vec![config.clone()],
             },
             "{operating_system:?}"
         );
@@ -123,7 +123,7 @@ fn purga_variables_win_over_xdg() -> TestResult {
         Places {
             config,
             state,
-            xdg_config: Some(home.clone()),
+            denied: vec![home.clone()],
         }
     );
 

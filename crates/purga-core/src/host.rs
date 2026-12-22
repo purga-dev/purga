@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use sysinfo::{ProcessRefreshKind, RefreshKind, System, UpdateKind};
 
 use crate::definitions::Os;
+use crate::validator;
 
 /// How long a tool may run during a scan before it is killed.
 pub const SCAN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -21,12 +22,6 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Where the system looks for a program by its bare name.
 const PROGRAM_SEARCH_PATH: &str = "PATH";
-
-/// The program that runs a clean with elevated rights.
-pub(crate) const SUDO_PROGRAM: &str = "sudo";
-
-/// Asks for the `sudo` password once, so the clean runs without a prompt.
-const SUDO_VALIDATE: [&str; 2] = [SUDO_PROGRAM, "--validate"];
 
 const WINDOWS_EXECUTABLE: &str = ".exe";
 
@@ -154,9 +149,14 @@ impl Host for SystemHost {
     }
 
     fn validate_sudo(&self) -> Result<(), ToolError> {
-        let [program, flag] = SUDO_VALIDATE;
+        let Some((program, arguments)) =
+            validator::elevation().and_then(|elevation| elevation.validate.split_first())
+        else {
+            return Err(ToolError::Empty);
+        };
+
         let status = Command::new(program)
-            .arg(flag)
+            .args(arguments)
             .status()
             .map_err(|error| ToolError::Start(error.to_string()))?;
 
