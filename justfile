@@ -73,7 +73,7 @@ dist target:
 
     rm -rf "dist/$name"
     mkdir -p "dist/$name"
-    cp LICENSE README.md "target/$1/release/$executable" "dist/$name/"
+    cp -R LICENSE README.md docs "target/$1/release/$executable" "dist/$name/"
     cd dist
     if [[ "$1" == *windows* ]]; then
         7z a -bso0 "$name.zip" "$name"

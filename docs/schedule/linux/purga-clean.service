@@ -1,0 +1,14 @@
+[Unit]
+Description=Clean tool caches with purga
+Documentation=https://github.com/purga-dev/purga/tree/main/docs/schedule
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+# What to clean: ids or tags, as in `purga clean`. Keep one `ExecStart` line.
+ExecStart=%h/.cargo/bin/purga clean --yes cache
+# Only the Python and JavaScript caches:
+# ExecStart=%h/.cargo/bin/purga clean --yes python javascript
+# Only these tools:
+# ExecStart=%h/.cargo/bin/purga clean --yes pip uv npm
