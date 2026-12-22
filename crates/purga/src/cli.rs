@@ -17,7 +17,7 @@ use purga_core::detect::{self, ScanReport, TargetReport};
 use purga_core::host::Host;
 use purga_core::model::{Risk, SelectedItem, Selection};
 use purga_core::places::Places;
-use purga_core::validator::{CommandPolicy, Validator};
+use purga_core::validator::Validator;
 
 use crate::format::{count, is_problem, outcome_line, total_size};
 
@@ -27,9 +27,6 @@ pub const FAILURE: u8 = 1;
 /// The command line itself is wrong, or `clean` ran without `--yes` with
 /// anything to clean.
 pub const USAGE: u8 = 2;
-
-/// The user layer's folder inside `purga`'s config directory.
-const USER_DEFINITIONS: &str = "definitions";
 
 #[derive(Debug, Parser)]
 #[command(
@@ -296,12 +293,7 @@ impl Context<'_> {
 /// The built-in definitions and the user layer in `purga`'s config
 /// directory; a bad file is a problem in the catalog, never a stop.
 pub fn load_catalog(host: &dyn Host) -> Catalog {
-    let directory = Places::for_host(host).config.join(USER_DEFINITIONS);
-    let mut sources = definitions::built_in_sources();
-    let user = definitions::read_layer(Layer::User, &directory);
-    sources.extend(user.sources);
-
-    with_read_problems(sources, user.problems)
+    definitions::load_installed(&Places::for_host(host).config)
 }
 
 /// The named files as one user layer.
@@ -324,16 +316,7 @@ fn load_files(files: &[PathBuf]) -> Catalog {
         }
     }
 
-    with_read_problems(sources, problems)
-}
-
-/// The loaded catalog, the files that could not be read listed first.
-fn with_read_problems(sources: Vec<Source>, mut problems: Vec<LoadProblem>) -> Catalog {
-    let mut catalog = definitions::load(sources, &CommandPolicy::built_in());
-    problems.append(&mut catalog.problems);
-    catalog.problems = problems;
-
-    catalog
+    definitions::load_with_problems(sources, problems)
 }
 
 fn is_known(catalog: &Catalog, name: &str) -> bool {
