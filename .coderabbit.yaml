@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+reviews:
+  # `assertive` is the verbose profile: we start with maximum feedback to
+  #  evaluate the tool, and move to `chill` if the noise outweighs the signal.
+  #  https://docs.coderabbit.ai/reference/configuration
+  profile: assertive
+
+  # By default only pull requests into `main` are reviewed; `.*` adds the
+  #  stacked ones, which target another branch.
+  #  https://docs.coderabbit.ai/pr-reviews/when-reviews-run
+  auto_review:
+    base_branches:
+      - ".*"
