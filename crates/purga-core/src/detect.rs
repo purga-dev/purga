@@ -23,9 +23,6 @@ use crate::validator::{CommandRole, Validator};
 
 pub(crate) const SECONDS_PER_DAY: u64 = 86_400;
 
-/// A hidden folder holding this is a project, so `projects` looks inside.
-const GIT_FOLDER: &str = ".git";
-
 /// The units [`decimal_size`] reads, each with its size in bytes.
 const DECIMAL_UNITS: [(&str, f64); 6] = [
     ("B", 1.0),
@@ -478,7 +475,11 @@ impl Scanner<'_> {
         let guarded = projects.guarded.iter().any(|guard| guard.name == name);
         let descend = depth < projects.depth
             && !guarded
-            && (!name.starts_with('.') || child.join(GIT_FOLDER).symlink_metadata().is_ok())
+            && (!name.starts_with('.')
+                || projects
+                    .enter_hidden
+                    .iter()
+                    .any(|marker| child.join(marker).symlink_metadata().is_ok()))
             && self.validator.paths.check(child).is_ok();
 
         if descend {

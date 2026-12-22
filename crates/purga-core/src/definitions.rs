@@ -241,9 +241,7 @@ pub enum Selector {
     Children(Children),
     /// Version directories, keeping the newest and the one in use.
     Versions(Versions),
-    /// Artifact directories found under project roots; a hidden directory
-    /// is entered only when it is a git checkout, though a hidden artifact
-    /// name always matches.
+    /// Artifact directories found under project roots.
     Projects(Projects),
     /// Items are the lines an allowed listing command prints.
     ToolList(Vec<String>),
@@ -295,6 +293,10 @@ pub struct Projects {
     /// Directory names that are artifacts only beside a marker file.
     #[serde(default)]
     pub guarded: Vec<Guard>,
+    /// A hidden directory is entered only when it holds one of these names;
+    /// a hidden artifact name matches anyway.
+    #[serde(default)]
+    pub enter_hidden: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -765,6 +767,7 @@ fn check_projects(projects: &Projects) -> Result<(), TargetInvalid> {
         .names
         .iter()
         .chain(guarded_names)
+        .chain(&projects.enter_hidden)
         .find(|name| !is_component(name))
     {
         return Err(TargetInvalid::Name(name.clone()));

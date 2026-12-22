@@ -763,7 +763,7 @@ fn environment_pointing_at_a_denied_path_is_refused() -> TestResult {
 
 fn projects_target(depth: u32) -> String {
     path_target(&format!(
-        "      projects:\n        roots: [\"{{home}}\"]\n        depth: {depth}\n        names: [.venv]\n        guarded:\n          - {{ name: target, marker: Cargo.toml }}"
+        "      projects:\n        roots: [\"{{home}}\"]\n        depth: {depth}\n        names: [.venv]\n        guarded:\n          - {{ name: target, marker: Cargo.toml }}\n        enter_hidden: [.git]"
     ))
 }
 
