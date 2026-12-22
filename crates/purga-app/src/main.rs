@@ -13,6 +13,7 @@ use gpui::{AnyView, App, Task, TitlebarOptions, Window, WindowOptions};
 use gpui_shell::host::HostBrand;
 use gpui_shell::{ShellRuntime, anyhow};
 use purga_core::host::{self, SystemHost};
+use purga_core::places;
 
 fn main() -> ExitCode {
     let home = std::env::home_dir().unwrap_or_default();
@@ -21,6 +22,15 @@ fn main() -> ExitCode {
             io::stderr(),
             "purga-app: the home directory `{}` must be an existing absolute folder below the filesystem root",
             home.display()
+        );
+
+        return ExitCode::FAILURE;
+    }
+
+    if let Some(problem) = places::folders_problem() {
+        let _ = writeln!(
+            io::stderr(),
+            "purga-app: the built-in folders.yaml does not parse: {problem}"
         );
 
         return ExitCode::FAILURE;
