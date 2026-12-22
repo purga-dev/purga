@@ -1,6 +1,6 @@
 # Releasing
 
-Both crates share one version, set in the root `Cargo.toml`. A release is a `v<version>` tag on `main`; pushing it runs `.github/workflows/release.yml`, which builds the archives, creates the GitHub Release and publishes both crates. A tag with a `-`, such as `v0.0.1-beta.1`, makes a pre-release.
+The crates share one version, set in the root `Cargo.toml`. A release is a `v<version>` tag on `main`; pushing it runs `.github/workflows/release.yml`, which builds the archives, creates the GitHub Release and publishes `purga-core` and `purga`; `purga-app` is not published. A tag with a `-`, such as `v0.0.1-beta.1`, makes a pre-release.
 
 ## Steps
 

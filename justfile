@@ -22,6 +22,13 @@ default:
 install-bench:
     cargo install cargo-codspeed --version {{ codspeed-version }} --locked
 
+# `gpui` links the window system and font libraries on Linux.
+[group("setup")]
+[doc("Install the libraries the desktop app builds against on Debian or Ubuntu, with `sudo`")]
+install-app:
+    sudo apt-get update
+    sudo apt-get install --yes --no-install-recommends pkg-config libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev
+
 [group("check")]
 [doc("Check formatting, lints and doc links, writing nothing")]
 lint: clippy rustdoc
@@ -30,12 +37,12 @@ lint: clippy rustdoc
 [group("check")]
 [doc("Run clippy over every target, denying warnings")]
 clippy:
-    cargo clippy --workspace --all-targets --locked -- --deny warnings
+    cargo clippy --workspace --exclude purga-app --all-targets --locked -- --deny warnings
 
 [group("check")]
 [doc("Build the docs of every item, private ones included, failing on a broken doc link")]
 rustdoc:
-    cargo doc --workspace --no-deps --document-private-items --locked
+    cargo doc --workspace --exclude purga-app --no-deps --document-private-items --locked
 
 [group("check")]
 [doc("Lint the workflows with `actionlint` and audit them with `zizmor`, from their images")]
@@ -46,18 +53,18 @@ lint-workflows:
 [group("check")]
 [doc("Apply clippy fixes, then reformat")]
 format:
-    cargo clippy --workspace --all-targets --fix --allow-dirty --allow-staged
+    cargo clippy --workspace --exclude purga-app --all-targets --fix --allow-dirty --allow-staged
     cargo fmt --all
 
 [group("check")]
 [doc("Run every check")]
-ci: lint lint-workflows test test-msrv
+ci: lint lint-workflows test test-msrv app
 
 [group("test")]
 [doc("Run the test suite")]
 [positional-arguments]
 test *args:
-    cargo test --workspace --locked "$@"
+    cargo test --workspace --exclude purga-app --locked "$@"
 
 [group("test")]
 [doc("Run the test suite on the minimum supported Rust version from `Cargo.toml`")]
@@ -66,7 +73,13 @@ test-msrv:
     set -euo pipefail
     msrv=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
     rustup toolchain install "$msrv" --profile minimal
-    cargo "+$msrv" test --workspace --locked
+    cargo "+$msrv" test --workspace --exclude purga-app --locked
+
+[group("test")]
+[doc("Lint and test the desktop app, which the other recipes leave out since it builds `gpui`")]
+app:
+    cargo clippy -p purga-app --all-targets --locked -- --deny warnings
+    cargo test -p purga-app --locked
 
 [group("test")]
 [doc("Run the benchmarks and print their times")]

@@ -1,5 +1,8 @@
 [workspace]
-members = ["crates/purga-core", "crates/purga"]
+members = ["crates/purga-core", "crates/purga", "crates/purga-app"]
+# A bare `cargo build` builds the command line only: the app needs the window
+#  system and font libraries.
+default-members = ["crates/purga-core", "crates/purga"]
 resolver = "3"
 
 [workspace.package]

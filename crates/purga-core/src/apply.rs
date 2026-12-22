@@ -165,6 +165,14 @@ impl Plan<'_> {
             .any(|selected| self.offer(selected).is_some_and(|offer| offer.elevate))
     }
 
+    /// Whether any selected item the scan offers is of `risk`.
+    pub fn offers(&self, risk: Risk) -> bool {
+        self.selection.items.iter().any(|selected| {
+            self.offer(selected)
+                .is_some_and(|offer| offer.item.risk == risk)
+        })
+    }
+
     pub fn run(&self, mode: Mode) -> Result<ApplyReport, ApplyError> {
         self.run_with(mode, &mut |_, _| ControlFlow::Continue(()))
     }
