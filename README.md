@@ -37,6 +37,10 @@ Without `--yes`, `purga clean` only prints the plan. With it, the files are dele
 
 The docs at https://purga-dev.github.io/purga/ explain each command and how to clean on a schedule. They also cover the desktop app, the definition files, the safety rules, where `purga` keeps its files and how to build it. Their source is in [`docs/`](https://github.com/purga-dev/purga/tree/main/docs), readable here before the site's first release.
 
+## Principles
+
+`purga` stays small, and what it cleans is described in definition files, not in code. The rules for contributors are in [`AGENTS.md`](https://github.com/purga-dev/purga/blob/main/AGENTS.md).
+
 ## License
 
 Copyright (c) 2026-present Danipulok.
