@@ -279,28 +279,23 @@ fn each_key_name_binds_its_key() -> TestResult {
 }
 
 #[test]
-fn the_readme_names_every_action_and_its_example_parses() -> TestResult {
-    let readme = include_str!("../../../README.md");
-    let (_, after_heading) = readme
-        .split_once("### Key bindings\n")
-        .ok_or("no key bindings section")?;
-
-    let section = after_heading
-        .split_once("\n#")
-        .map_or(after_heading, |(body, _)| body);
-
-    let (_, after) = section.split_once("```yaml\n").ok_or("no yaml example")?;
+fn the_docs_name_every_action_and_its_example_parses() -> TestResult {
+    let page = include_str!("../../../docs/tui/keys.md");
+    let (_, after) = page.split_once("```yaml\n").ok_or("no yaml example")?;
     let (example, _) = after.split_once("```").ok_or("unclosed yaml example")?;
     Keymap::parse(example)?;
 
     let mut file = String::from("keys:\n");
     for action in Action::ALL {
-        let start = format!("`{}` (", action.name());
-        let (_, after) = section
+        let start = format!("| `{}` | ", action.name());
+        let (_, after) = page
             .split_once(&start)
-            .ok_or_else(|| format!("{start} is missing from README.md"))?;
+            .ok_or_else(|| format!("{start} is missing from docs/tui/keys.md"))?;
 
-        let (keys, _) = after.split_once(')').ok_or("unclosed key list")?;
+        let (keys, rest) = after.split_once(" | ").ok_or("unclosed key list")?;
+        let (description, _) = rest.split_once(" |").ok_or("unclosed description")?;
+        assert_eq!(description, action.describe(), "{action:?}");
+
         let quoted: Vec<String> = keys
             .split(", ")
             .map(|key| format!("'{}'", key.trim_matches('`')))
@@ -312,15 +307,15 @@ fn the_readme_names_every_action_and_its_example_parses() -> TestResult {
     let listed = Keymap::parse(&file)?;
     let defaults = Keymap::default();
     for action in Action::ALL {
-        let mut readme_keys: Vec<_> = listed.keys(action).collect();
+        let mut listed_keys: Vec<_> = listed.keys(action).collect();
         let mut default_keys: Vec<_> = defaults.keys(action).collect();
-        readme_keys.sort_by_key(|key| key.to_string());
+        listed_keys.sort_by_key(|key| key.to_string());
         default_keys.sort_by_key(|key| key.to_string());
 
-        assert_eq!(readme_keys, default_keys, "{action:?}\n{file}");
+        assert_eq!(listed_keys, default_keys, "{action:?}\n{file}");
     }
 
-    let (_, after_names) = section
+    let (_, after_names) = page
         .split_once("A key is one character or a name: ")
         .ok_or("no list of key names")?;
 

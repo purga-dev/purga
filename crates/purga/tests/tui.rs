@@ -2570,7 +2570,7 @@ fn a_rescan_reads_config_yaml_again() -> TestResult {
     Ok(())
 }
 
-/// The README's Bulgarian layout puts `щ` on `y` and `н` on `k`, so a
+/// The Bulgarian layout of `docs/tui/keys.md` puts `щ` on `y` and `н` on `k`, so a
 /// refused file must not hand `н` back its built-in yes.
 #[test]
 fn a_rescan_with_a_refused_config_file_keeps_the_last_keys() -> TestResult {
