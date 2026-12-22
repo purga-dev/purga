@@ -1,0 +1,47 @@
+name: CodSpeed
+
+# Runs the benchmarks in `crates/purga-core/benches/` under CodSpeed's
+#  simulation instrument and reports how each pull request changes them
+#  against `main`. Not a required check: a slower run never blocks a merge.
+on:
+  push:
+    branches: [main]
+
+  pull_request:
+
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmarks:
+    name: Benchmarks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+      # CodSpeed checks the run through OIDC, so no token secret is needed.
+      #  https://codspeed.io/docs/integrations/ci/github-actions
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup-just
+
+      - name: Install `cargo-codspeed`
+        run: just install-bench
+
+      - name: Build the benchmarks
+        run: just bench-build
+
+      - uses: CodSpeedHQ/action@01e9a8a1ba73bc29137fe35fcee980e6c565fe16 # v5.8.3
+        with:
+          mode: simulation
+          run: just bench-run
