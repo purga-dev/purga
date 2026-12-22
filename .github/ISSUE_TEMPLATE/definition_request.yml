@@ -1,0 +1,27 @@
+name: Definition request
+description: Ask for something purga can't clean yet
+labels: [enhancement]
+body:
+  - type: input
+    id: application
+    attributes:
+      label: App, game or tool
+      placeholder: Adobe Photoshop
+    validations:
+      required: true
+
+  - type: textarea
+    id: locations
+    attributes:
+      label: What to clean
+      description: The folders, or the app's own clean-up command if it has one, and how much space they take on your machine.
+    validations:
+      required: true
+
+  - type: textarea
+    id: risk
+    attributes:
+      label: What is lost
+      description: What the user loses if this is removed, and whether the application rebuilds it.
+    validations:
+      required: true

@@ -162,7 +162,7 @@ cargo build --release
 just ci
 ```
 
-`just ci` also lints the workflows in Docker, so it needs Docker running. The workspace has three crates: `purga-core`, the library, `purga`, the command line, and `purga-app`, the [desktop app](docs/desktop-app.md). On Linux the app needs the window system and font libraries to build; the `install-app` recipe in the `justfile` lists them.
+[`CONTRIBUTING.md`](https://github.com/purga-dev/purga/blob/main/CONTRIBUTING.md) says what `just ci` needs. The workspace has three crates: `purga-core`, the library, `purga`, the command line, and `purga-app`, the [desktop app](docs/desktop-app.md).
 
 ## License
 
