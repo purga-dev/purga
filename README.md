@@ -1,6 +1,6 @@
 # `purga`
 
-`purga` frees disk space on Linux, macOS and Windows. It finds caches and build leftovers of the tools you use, shows how much space each one takes, and cleans only what you name. Every path and command goes through a safety check first.
+`purga` frees disk space on Linux, macOS and Windows. It finds caches and leftovers of the apps, games and developer tools you use. It shows how much space each one takes and cleans only what you name. Every path and command goes through a safety check first.
 
 > [!WARNING]
 > `purga` is a beta. Commands, output and file formats may change in any release.
@@ -134,7 +134,7 @@ purga lint my-tool.yaml
 
 ## Definitions
 
-What `purga` can clean lives in YAML files, one per tool. The built-in ones cover package caches such as `npm`, `pip`, `uv`, `cargo` and `go`, Docker, Flatpak, Nix, the systemd journal, core dumps, project build directories and more. Add your own to `definitions/` in the config directory below, no rebuild needed, and check them with `purga lint`.
+What `purga` can clean lives in YAML files, one per app or tool. The built-in ones cover the NVIDIA shader caches, the Epic Games Launcher, the Adobe media cache, package caches such as `npm`, `pip`, `uv`, `cargo` and `go`, Docker, Flatpak, Nix, the systemd journal, core dumps, project build directories and more. Add your own to `definitions/` in the config directory below, no rebuild needed, and check them with `purga lint`.
 
 ## Safety
 

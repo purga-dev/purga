@@ -1,0 +1,47 @@
+schema: 1
+id: adobe-media-cache
+kind: application
+name: Adobe media cache
+
+# No `cache` tag: without the media cache a large project is slow to open
+#  again, so `purga clean --yes cache` on a weekly schedule leaves it alone.
+tags: [adobe, video]
+detect:
+  any:
+    - path: "{data}/Adobe/Common"
+
+targets:
+  # Premiere Pro, After Effects and Media Encoder share one media cache. Adobe
+  #  says to close Premiere Pro before deleting it.
+  #  https://helpx.adobe.com/media-encoder/using/media-cache-database.html
+  #  https://community.adobe.com/t5/premiere-pro-discussions/faq-how-to-clear-your-media-cache-in-premiere-pro/td-p/11017257
+  - id: files
+    label: Media cache files
+    description: >-
+      Audio and video previews Premiere Pro, After Effects and Media Encoder
+      made of imported media. They are made again when a project opens, which
+      takes a while on a large project. A cache moved to another drive in the
+      apps' settings isn't found here.
+    risk: safe
+    os: [macos, windows]
+    owners: &adobe-apps
+      - command: Adobe Premiere Pro
+      - command: After Effects
+      - command: AfterFX
+      - command: Adobe Media Encoder
+    select:
+      children:
+        dir: "{data}/Adobe/Common/Media Cache Files"
+    clean: delete
+
+  - id: database
+    label: Media cache database
+    description: >-
+      The index of the media cache files. The apps build it again.
+    risk: safe
+    os: [macos, windows]
+    owners: *adobe-apps
+    select:
+      children:
+        dir: "{data}/Adobe/Common/Media Cache"
+    clean: delete

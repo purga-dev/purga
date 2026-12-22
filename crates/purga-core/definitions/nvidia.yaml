@@ -1,0 +1,93 @@
+schema: 1
+id: nvidia
+kind: system
+name: NVIDIA shader caches
+
+# No `cache` tag: after a clean every game stutters while it compiles its
+#  shaders again, so `purga clean --yes cache` on a weekly schedule leaves it alone.
+tags: [nvidia, gpu, games]
+detect:
+  any:
+    - path: "{cache}/NVIDIA"
+    - path: "{cache}/nvidia/GLCache"
+    - path: "{home}/.nv/GLCache"
+    - path: "{cache}/.nv/GLCache"
+    - path: "{cache}/NVIDIA Corporation/NV_Cache"
+
+targets:
+  # NVIDIA names these three Windows folders and says to turn the shader cache
+  #  off and restart first. Without that, a file in use is left.
+  #  https://nvidia.custhelp.com/app/answers/detail/a_id/5735/~/deleting-nvidia-shader-cache-files
+  - id: dx-cache
+    label: DirectX shader cache
+    description: >-
+      Shaders the NVIDIA driver compiled for DirectX games. Each game compiles
+      them again on its next start, which can stutter for a while.
+    risk: safe
+    os: [windows]
+    select:
+      children:
+        dir: "{cache}/NVIDIA/DXCache"
+    clean: delete
+
+  - id: gl-cache
+    label: OpenGL and Vulkan shader cache
+    description: &gl-description >-
+      Shaders the NVIDIA driver compiled for OpenGL and Vulkan programs. Each
+      program compiles them again on its next start, which can stutter for a
+      while.
+    risk: safe
+    os: [windows]
+    select:
+      children:
+        dir: "{cache}/NVIDIA/GLCache"
+    clean: delete
+
+  - id: nv-cache
+    label: Shader cache in NV_Cache
+    description: >-
+      Shaders the NVIDIA driver compiled for games. Each game compiles them
+      again on its next start, which can stutter for a while.
+    risk: safe
+    os: [windows]
+    select:
+      children:
+        dir: "{cache}/NVIDIA Corporation/NV_Cache"
+    clean: delete
+
+  # The driver reuses an older driver's `.nv/GLCache` where it exists, and
+  #  says that folder is safe to remove.
+  #  https://download.nvidia.com/XFree86/Linux-x86_64/510.39.01/README/openglenvvariables.html
+  - id: linux-gl-cache
+    label: OpenGL and Vulkan shader cache
+    description: *gl-description
+    risk: safe
+    os: [linux]
+    select:
+      children:
+        dir: "{cache}/nvidia/GLCache"
+    clean: delete
+
+  - id: linux-old-gl-cache
+    label: OpenGL and Vulkan shader cache of an older driver
+    description: >-
+      The same shaders, in the folder older NVIDIA drivers used and newer ones
+      keep using once it is there.
+    risk: safe
+    os: [linux]
+    select:
+      children:
+        dir: "{home}/.nv/GLCache"
+    clean: delete
+
+  - id: linux-old-xdg-gl-cache
+    label: OpenGL and Vulkan shader cache of an older driver
+    description: >-
+      The same shaders, in the folder older NVIDIA drivers used under the cache
+      folder, and newer ones keep using once it is there.
+    risk: safe
+    os: [linux]
+    select:
+      children:
+        dir: "{cache}/.nv/GLCache"
+    clean: delete
