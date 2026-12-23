@@ -7,7 +7,7 @@
 
 use std::cell::OnceCell;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
@@ -90,6 +90,10 @@ pub enum Reason {
     /// Whether an owner runs cannot be told on this system.
     #[error("whether an owner runs cannot be told on this system")]
     OwnerUnknown,
+    /// The recheck right before a clean no longer finds the item; `apply`
+    /// refuses it as not offered, and the scan never gives this reason.
+    #[error("gone from the fresh listing")]
+    Gone,
     /// Something in the item changed more recently than the target allows.
     #[error("changed {changed_days_ago} days ago, the target waits {age_days}")]
     TooYoung {
@@ -178,6 +182,46 @@ pub fn scan_with(
         entities,
         not_cleaned: scanner.not_cleaned,
     }
+}
+
+/// The scan's checks for a running program, made again for one item of
+/// `target` that the scan offered; `Gone` when the fresh listing lacks it.
+pub(crate) fn busy_reason(
+    target: &Target,
+    action: &Action,
+    host: &dyn Host,
+    validator: &Validator,
+) -> Option<Reason> {
+    let scanner = Scanner {
+        host,
+        validator,
+        processes: OnceCell::new(),
+        not_cleaned: Vec::new(),
+    };
+
+    if let Some(reason) = scanner.owner_reason(&target.owners) {
+        return Some(reason);
+    }
+
+    let Selector::Children(children) = &target.select else {
+        return None;
+    };
+
+    children.busy_if_listed_by.as_ref()?;
+
+    let candidates = match scanner.children_candidates(children, &target.clean) {
+        Ok(candidates) => candidates,
+        Err(reason) => return Some(reason),
+    };
+
+    let Some(candidate) = candidates
+        .into_iter()
+        .find(|candidate| is_same_item(&candidate.action, action, children.join.as_deref()))
+    else {
+        return Some(Reason::Gone);
+    };
+
+    candidate.busy.map(|owner| Reason::OwnerRunning { owner })
 }
 
 struct Scanner<'scan> {
@@ -714,6 +758,38 @@ impl Scanner<'_> {
                 .unwrap_or_else(|| joined(self.host.home().to_path_buf(), Some(default))),
         )
     }
+}
+
+/// The same action, or deletes of one item whose listing folder each path
+/// reaches through its own symlinks, as when a directory query falls back to
+/// its default; the entry and its `join` are compared as written, never
+/// followed.
+fn is_same_item(candidate: &Action, action: &Action, join: Option<&str>) -> bool {
+    if candidate == action {
+        return true;
+    }
+
+    let (Action::Delete { path: candidate }, Action::Delete { path: action }) = (candidate, action)
+    else {
+        return false;
+    };
+
+    let joined_depth = join.map_or(0, |join| {
+        Path::new(join)
+            .components()
+            .filter(|part| *part != Component::CurDir)
+            .count()
+    });
+
+    let depth = joined_depth + 1;
+    let folder = |path: &Path| path.ancestors().nth(depth)?.canonicalize().ok();
+
+    candidate
+        .components()
+        .rev()
+        .take(depth)
+        .eq(action.components().rev().take(depth))
+        && folder(candidate).is_some_and(|left| Some(left) == folder(action))
 }
 
 fn joined(base: PathBuf, join: Option<&str>) -> PathBuf {
