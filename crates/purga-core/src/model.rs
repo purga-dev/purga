@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 /// There is deliberately no `Default` impl and no `#[serde(default)]`
 /// anywhere this type is used: a definition that omits `risk`
 /// must fail to parse, never silently fall back to a permissive value.
+/// The order runs from safe to protected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Risk {

@@ -1,5 +1,6 @@
-//! The command line: `scan`, `apply`, `clean` and `lint`. [`run`] takes the
-//! host and the output streams, so tests drive it without the machine.
+//! The command line: `scan`, `apply`, `clean` and `lint`, or the interactive
+//! tree with no command. [`run`] takes the host and the output streams, so
+//! tests drive it without the machine.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -34,13 +35,12 @@ const USER_DEFINITIONS: &str = "definitions";
 #[command(
     name = "purga",
     version,
-    about = "Safe, declarative disk cleanup",
-    arg_required_else_help = true,
+    about = "Safe, declarative disk cleanup; with no command, the interactive tree",
     help_expected = true
 )]
 struct Arguments {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -80,35 +80,47 @@ pub struct Console<'out> {
     pub stderr: &'out mut dyn Write,
 }
 
-/// Whether `arguments` name a command that reads the home: help, the version,
-/// a usage error and `lint` of named files do not.
+/// Whether `arguments` ask for anything that reads the home, the tree
+/// included: help, the version, a usage error and `lint` of named files do not.
 pub fn reads_home(arguments: &[OsString]) -> bool {
-    Arguments::try_parse_from(arguments)
-        .is_ok_and(|parsed| !matches!(parsed.command, Command::Lint { files } if !files.is_empty()))
+    Arguments::try_parse_from(arguments).is_ok_and(
+        |parsed| !matches!(parsed.command, Some(Command::Lint { files }) if !files.is_empty()),
+    )
 }
 
-/// Parse `arguments` (the program name first), run the command and return
-/// the exit code.
-pub fn run(arguments: Vec<OsString>, host: &dyn Host, console: &mut Console) -> u8 {
+/// What `main` does after [`run`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Run {
+    Exit(u8),
+    /// No command was given: open the tree.
+    Tree,
+}
+
+/// Parse `arguments` (the program name first) and run the command.
+pub fn run(arguments: Vec<OsString>, host: &dyn Host, console: &mut Console) -> Run {
     let parsed = match Arguments::try_parse_from(arguments) {
         Ok(parsed) => parsed,
-        Err(error) => return usage_error(&error, console),
+        Err(error) => return Run::Exit(usage_error(&error, console)),
+    };
+
+    let Some(command) = parsed.command else {
+        return Run::Tree;
     };
 
     let context = Context { host };
-    let result = match parsed.command {
+    let result = match command {
         Command::Scan { json } => context.scan(json, console),
         Command::Apply { selection, dry_run } => context.apply(&selection, dry_run, console),
         Command::Clean { yes, names } => context.clean(yes, &names, console),
         Command::Lint { files } => context.lint(&files, console),
     };
 
-    result.unwrap_or_else(|error| {
+    Run::Exit(result.unwrap_or_else(|error| {
         // Nothing is left to report to when standard error is gone too.
         let _ = writeln!(console.stderr, "purga: {error}");
 
         FAILURE
-    })
+    }))
 }
 
 fn usage_error(error: &clap::Error, console: &mut Console) -> u8 {
@@ -243,7 +255,7 @@ impl Context<'_> {
 
     fn lint(&self, files: &[PathBuf], console: &mut Console) -> Result<u8, CliError> {
         let catalog = if files.is_empty() {
-            self.load()
+            load_catalog(self.host)
         } else {
             load_files(files)
         };
@@ -272,24 +284,24 @@ impl Context<'_> {
 
     /// Every layer, its problems reported as warnings; a bad file is skipped.
     fn catalog(&self, console: &mut Console) -> Result<Catalog, CliError> {
-        let catalog = self.load();
+        let catalog = load_catalog(self.host);
         for problem in &catalog.problems {
             writeln!(console.stderr, "warning: {problem}")?;
         }
 
         Ok(catalog)
     }
+}
 
-    /// The built-in definitions and the user layer in `purga`'s config
-    /// directory; a bad file is a problem in the catalog, never a stop.
-    fn load(&self) -> Catalog {
-        let directory = Places::for_host(self.host).config.join(USER_DEFINITIONS);
-        let mut sources = definitions::built_in_sources();
-        let user = definitions::read_layer(Layer::User, &directory);
-        sources.extend(user.sources);
+/// The built-in definitions and the user layer in `purga`'s config
+/// directory; a bad file is a problem in the catalog, never a stop.
+pub fn load_catalog(host: &dyn Host) -> Catalog {
+    let directory = Places::for_host(host).config.join(USER_DEFINITIONS);
+    let mut sources = definitions::built_in_sources();
+    let user = definitions::read_layer(Layer::User, &directory);
+    sources.extend(user.sources);
 
-        with_read_problems(sources, user.problems)
-    }
+    with_read_problems(sources, user.problems)
 }
 
 /// The named files as one user layer.
@@ -331,7 +343,7 @@ fn is_known(catalog: &Catalog, name: &str) -> bool {
 }
 
 /// Every item of the named entities' targets, except unsafe and protected
-/// ones, which only a selection file for `apply` cleans.
+/// ones, which are checked in the `purga` tree or a selection file for `apply`.
 fn headless_selection(
     report: &ScanReport,
     names: &[String],
@@ -350,7 +362,7 @@ fn headless_selection(
             if matches!(target.risk, Risk::Unsafe | Risk::Protected) {
                 writeln!(
                     stderr,
-                    "skipped {}/{}: {}, clean it with a selection file for `purga apply`",
+                    "skipped {}/{}: {}, check it in `purga`, or use a selection file for `purga apply`",
                     entity.id,
                     target.id,
                     target.risk.name()

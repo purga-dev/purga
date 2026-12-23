@@ -51,11 +51,15 @@ purga clean npm
 purga clean --yes npm
 ```
 
-`purga clean` takes ids or tags of definitions. Without `--yes` it only prints the plan, and exits with code 2 when there is anything to clean. Items that need root run under `sudo`, which may ask for your password. It never cleans an `unsafe` or `protected` target; clean those with `purga apply`.
+`purga clean` takes ids or tags of definitions. Without `--yes` it only prints the plan, and exits with code 2 when there is anything to clean. Items that need root run under `sudo`, which may ask for your password. It never cleans an `unsafe` or `protected` target: clean those in the tree, see [Pick by hand](#pick-by-hand), or with `purga apply`.
+
+### Pick by hand
+
+Run `purga` with no command in a terminal. It scans and shows what it found as a tree: each target with its risk and size, and the items inside it. `space` checks a row, `enter` shows what the checked items will do, and `y` cleans them. Checking a `protected` target asks you to confirm it first. `?` lists every key, `q` quits.
 
 ### Apply
 
-`purga apply <selection.json>` cleans the items of a selection file. A selection file is the only way to clean an `unsafe` item, and to confirm a `protected` one.
+`purga apply <selection.json>` cleans the items of a selection file. Besides the tree, a selection file is the only way to clean an `unsafe` item and to confirm a `protected` one.
 
 Each item copies `entity_id`, `target_id` and `action` of one item from `purga scan --json`. A `protected` item also needs its `entity_id/target_id` in `protected_overrides`. Emptying the trash:
 

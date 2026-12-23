@@ -1,8 +1,9 @@
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
-use purga::cli::{self, Console, FAILURE};
+use purga::cli::{self, Console, FAILURE, Run, USAGE};
+use purga::tui;
 use purga_core::host::SystemHost;
 
 fn main() -> ExitCode {
@@ -25,7 +26,7 @@ fn main() -> ExitCode {
     }
 
     let host = SystemHost::new(home);
-    let code = cli::run(
+    let run = cli::run(
         arguments,
         &host,
         &mut Console {
@@ -34,5 +35,25 @@ fn main() -> ExitCode {
         },
     );
 
-    ExitCode::from(code)
+    if let Run::Exit(code) = run {
+        return ExitCode::from(code);
+    }
+
+    if !io::stdout().is_terminal() {
+        let _ = writeln!(
+            io::stderr(),
+            "purga: the tree needs a terminal; see `purga --help`"
+        );
+
+        return ExitCode::from(USAGE);
+    }
+
+    match tui::run(&host) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            let _ = writeln!(io::stderr(), "purga: the tree failed: {error}");
+
+            ExitCode::from(FAILURE)
+        }
+    }
 }

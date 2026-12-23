@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::{FakeHost, Sample, TestResult, home, strings, write};
-use purga::cli::{self, Console, FAILURE, SUCCESS, USAGE};
+use purga::cli::{self, Console, FAILURE, Run, SUCCESS, USAGE};
 use purga_core::host::ToolError;
 use purga_core::model::{Action, Selection};
 
@@ -49,7 +49,9 @@ fn run(host: &FakeHost, arguments: &[&str]) -> Result<Ran, Box<dyn std::error::E
 
     let mut argv = vec![OsString::from("purga")];
     argv.extend(arguments.iter().map(OsString::from));
-    let code = cli::run(argv, host, &mut console);
+    let Run::Exit(code) = cli::run(argv, host, &mut console) else {
+        return Err("the tree was asked for".into());
+    };
 
     Ok(Ran {
         code,
@@ -445,10 +447,9 @@ fn clean_skips_unsafe_and_protected_targets() -> TestResult {
         let ran = run(&FakeHost::new(&home), &["clean", "--yes", "sample"])?;
 
         assert_eq!(ran.code, SUCCESS);
-        assert!(
-            ran.stderr
-                .contains(&format!("skipped sample/cache: {risk}"))
-        );
+        assert!(ran.stderr.contains(&format!(
+            "skipped sample/cache: {risk}, check it in `purga`"
+        )));
 
         assert_eq!(ran.stdout, "nothing to clean\n");
         assert!(item.exists());
@@ -595,6 +596,43 @@ fn the_binary_needs_no_home_for_help_or_a_named_file() -> TestResult {
 }
 
 #[test]
+fn no_command_asks_for_the_tree() -> TestResult {
+    let home = home("no-command")?;
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+
+    let ran = cli::run(
+        vec![OsString::from("purga")],
+        &FakeHost::new(&home),
+        &mut Console {
+            stdout: &mut stdout,
+            stderr: &mut stderr,
+        },
+    );
+
+    assert_eq!(ran, Run::Tree);
+    assert!(stdout.is_empty() && stderr.is_empty());
+
+    Ok(())
+}
+
+#[test]
+fn the_binary_needs_a_terminal_for_the_tree() -> TestResult {
+    let home = home("binary-no-terminal")?;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_purga"))
+        .env_clear()
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .output()?;
+
+    assert_eq!(output.status.code(), Some(i32::from(USAGE)));
+    assert!(String::from_utf8(output.stderr)?.contains("the tree needs a terminal"));
+
+    Ok(())
+}
+
+#[test]
 fn the_binary_finds_nothing_in_an_empty_home() -> TestResult {
     let home = home("binary-empty-home")?;
 
@@ -636,6 +674,20 @@ fn the_binary_refuses_a_root_a_relative_or_a_file_home() -> TestResult {
         assert!(stderr.contains(&format!("`{home}`")), "{stderr}");
         assert_eq!(String::from_utf8(output.stdout)?, "");
     }
+
+    Ok(())
+}
+
+#[test]
+fn the_binary_refuses_a_root_home_before_it_opens_the_tree() -> TestResult {
+    let output = Command::new(env!("CARGO_BIN_EXE_purga"))
+        .env_clear()
+        .env("HOME", "/")
+        .env("USERPROFILE", "/")
+        .output()?;
+
+    assert_eq!(output.status.code(), Some(i32::from(FAILURE)));
+    assert!(String::from_utf8(output.stderr)?.contains("below the filesystem root"));
 
     Ok(())
 }

@@ -1,0 +1,744 @@
+//! Drawing [`App`] into a frame.
+
+use purga_core::apply::{ItemOutcome, Outcome};
+use purga_core::model::Risk;
+use ratatui::Frame;
+use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row as TableRow, Table, Wrap};
+
+use super::app::{App, Check, CleanRun, Row, Screen};
+use super::keys::Action;
+use crate::format::{count, format_size, is_problem, total_size};
+
+/// The footer's entries: the actions whose first keys it shows, and what
+/// it calls them.
+const FOOTER: [(&[Action], &str); 9] = [
+    (&[Action::Down, Action::Up], "move"),
+    (&[Action::Close, Action::Open], "close/open"),
+    (&[Action::Check], "check"),
+    (&[Action::CheckSafe], "all safe"),
+    (&[Action::UncheckAll], "none"),
+    (&[Action::Clean], "clean"),
+    (&[Action::Rescan], "rescan"),
+    (&[Action::Help], "help"),
+    (&[Action::Quit], "quit"),
+];
+
+const HELP_TAIL: &str = "\
+Nothing is cleaned before the review screen gets `y`.";
+
+const RISKS: [Risk; 4] = [Risk::Safe, Risk::Risky, Risk::Unsafe, Risk::Protected];
+
+/// The most text lines the details pane grows to.
+const DETAILS_LINES: usize = 4;
+
+/// The most lines the footer wraps to.
+const FOOTER_LINES: usize = 3;
+
+/// The tree's columns by terminal width: `Items` goes below the first
+/// width and `Risk` below the second, so names keep room.
+const COLUMNS: [(u16, &[usize]); 2] = [(70, &[0, 1, 2, 3]), (50, &[0, 1, 2])];
+
+/// The columns below the narrowest width in `COLUMNS`.
+const NARROW_COLUMNS: &[usize] = &[0, 2];
+
+pub fn draw(frame: &mut Frame, app: &mut App) {
+    if let Screen::Clean(run) = &app.screen {
+        draw_clean(frame, run);
+        return;
+    }
+
+    let area = frame.area();
+    let sixth = usize::from(area.height / 6).max(1);
+
+    let details_pane = Paragraph::new(details_text(app)).wrap(Wrap { trim: true });
+    let lines = details_pane
+        .line_count(area.width.saturating_sub(2))
+        .clamp(1, DETAILS_LINES.min(sixth));
+
+    let details_height = u16::try_from(lines + 2).unwrap_or(u16::MAX);
+
+    let footer_room = FOOTER_LINES.min(sixth);
+    let footer_lines = if app.nothing_checked {
+        vec![nothing_checked_text()]
+    } else {
+        footer_lines(area.width, footer_room)
+    };
+
+    let footer_height = u16::try_from(footer_lines.len().clamp(1, footer_room)).unwrap_or(1);
+
+    let [header, body, details, footer] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Fill(1),
+        Constraint::Length(details_height),
+        Constraint::Length(footer_height),
+    ])
+    .areas(area);
+
+    frame.render_widget(Paragraph::new(header_line(app)), header);
+    draw_table(frame, app, body);
+    frame.render_widget(
+        details_pane.block(Block::bordered().title(" Details ")),
+        details,
+    );
+
+    let footer_style = if app.nothing_checked {
+        Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+    } else {
+        Style::new().fg(Color::DarkGray)
+    };
+
+    frame.render_widget(
+        Paragraph::new(footer_lines.join("\n"))
+            .style(footer_style)
+            .wrap(Wrap { trim: true }),
+        footer,
+    );
+
+    match &app.screen {
+        Screen::Browse | Screen::Clean(_) => {}
+        Screen::ConfirmProtected { entity, target } => {
+            let label = app
+                .target(*entity, *target)
+                .map_or("", |report| report.label.as_str());
+
+            let text = format!("`{label}` is protected.\n\ny check it, any other key cancels");
+            draw_modal(frame, "Protected", &text);
+        }
+        Screen::ConfirmApply => draw_modal(frame, "Clean", &apply_summary(app)),
+        Screen::Help => draw_modal(frame, "Keys", &help_text()),
+    }
+}
+
+/// One line in the middle of the screen, shown while the tree blocks
+/// on the machine.
+pub fn draw_message(frame: &mut Frame, message: &str) {
+    let area = frame.area();
+
+    let [line] = Layout::vertical([Constraint::Length(1)])
+        .flex(Flex::Center)
+        .areas(area);
+
+    frame.render_widget(
+        Paragraph::new(message.to_owned()).alignment(Alignment::Center),
+        line,
+    );
+}
+
+fn header_line(app: &App) -> Line<'static> {
+    let found: Vec<Option<u64>> = app
+        .report
+        .entities
+        .iter()
+        .flat_map(|entity| &entity.targets)
+        .flat_map(|target| &target.items)
+        .map(|item| item.size_bytes)
+        .collect();
+
+    let checked: Vec<Option<u64>> = app
+        .checked_items()
+        .iter()
+        .map(|item| item.size_bytes)
+        .collect();
+
+    let mut spans = vec![
+        Span::styled("purga  ", Style::new().add_modifier(Modifier::BOLD)),
+        Span::raw(format!(
+            "found {} in {}",
+            total_size(&found),
+            count(found.len(), "item")
+        )),
+        Span::raw(format!(
+            "  checked {} in {}",
+            total_size(&checked),
+            count(checked.len(), "item")
+        )),
+    ];
+
+    if !app.problems.is_empty() {
+        spans.push(Span::styled(
+            format!(
+                "  {} skipped, see `purga lint`",
+                count(app.problems.len(), "definition file")
+            ),
+            Style::new().fg(Color::Yellow),
+        ));
+    }
+
+    Line::from(spans)
+}
+
+fn first_label(action: Action) -> String {
+    action.labels().into_iter().next().unwrap_or_default()
+}
+
+fn nothing_checked_text() -> String {
+    format!(
+        "Nothing is checked: {} checks the row, {} every safe target",
+        first_label(Action::Check),
+        first_label(Action::CheckSafe)
+    )
+}
+
+/// The footer's entries.
+fn footer_entries() -> Vec<String> {
+    FOOTER
+        .iter()
+        .map(|(actions, name)| {
+            let firsts: Vec<String> = actions.iter().map(|action| first_label(*action)).collect();
+
+            format!("{} {name}", firsts.join("/"))
+        })
+        .collect()
+}
+
+/// The footer in at most `room` lines; when it does not fit, help and
+/// quit move to the front so they stay on screen.
+fn footer_lines(width: u16, room: usize) -> Vec<String> {
+    let mut entries = footer_entries();
+    let lines = packed(&entries, width);
+    if lines.len() <= room {
+        return lines;
+    }
+
+    let tail = entries.split_off(entries.len().saturating_sub(2));
+
+    packed(&[tail, entries].concat(), width)
+}
+
+/// `entries` two spaces apart, a new line where the next one would not
+/// fit in `width`, so no entry is cut in half.
+fn packed(entries: &[String], width: u16) -> Vec<String> {
+    let width = usize::from(width);
+    let mut lines: Vec<String> = Vec::new();
+
+    for entry in entries {
+        match lines.last_mut() {
+            Some(line) if line.chars().count() + 2 + entry.chars().count() <= width => {
+                line.push_str("  ");
+                line.push_str(entry);
+            }
+            _ => lines.push(entry.clone()),
+        }
+    }
+
+    lines
+}
+
+fn help_text() -> String {
+    let mut text = String::new();
+    for action in Action::ALL {
+        let labels = action.labels().join(", ");
+        text.push_str(&format!("{labels:<14}{}\n", action.describe()));
+    }
+
+    text.push_str("\nRisk, what cleaning costs:\n");
+    for risk in RISKS {
+        text.push_str(&format!("{:<14}{}\n", risk.name(), risk_meaning(risk)));
+    }
+
+    text.push_str(&format!("\n{HELP_TAIL}"));
+
+    text
+}
+
+fn draw_table(frame: &mut Frame, app: &mut App, area: Rect) {
+    let rows = app.rows();
+    if rows.is_empty() {
+        frame.render_widget(
+            Paragraph::new(format!(
+                "Nothing to clean was found. {} scans again, {} quits.",
+                first_label(Action::Rescan),
+                first_label(Action::Quit)
+            )),
+            area,
+        );
+
+        return;
+    }
+
+    let titles = ["Name", "Risk", "Size", "Items"];
+
+    let columns = COLUMNS
+        .iter()
+        .find(|(width, _)| area.width >= *width)
+        .map_or(NARROW_COLUMNS, |(_, columns)| columns);
+
+    let header = TableRow::new(picked(titles, columns))
+        .style(Style::new().add_modifier(Modifier::BOLD | Modifier::UNDERLINED));
+
+    let table_rows: Vec<TableRow> = rows
+        .iter()
+        .map(|row| table_row(app, *row, columns))
+        .collect();
+
+    let widths = [
+        Constraint::Fill(1),
+        Constraint::Length(10),
+        Constraint::Length(if compact(columns) { 10 } else { 18 }),
+        Constraint::Length(10),
+    ];
+
+    let table = Table::new(table_rows, picked(widths, columns))
+        .header(header)
+        .row_highlight_style(Style::new().add_modifier(Modifier::REVERSED));
+
+    frame.render_stateful_widget(table, area, &mut app.table);
+}
+
+/// What the row under the cursor is and what its risk means.
+fn details_text(app: &App) -> String {
+    let rows = app.rows();
+    let Some(row) = app.table.selected().and_then(|cursor| rows.get(cursor)) else {
+        return String::new();
+    };
+
+    match *row {
+        Row::Entity(entity) => app
+            .report
+            .entities
+            .get(entity)
+            .map_or_else(String::new, |report| {
+                let risk = app.highest_risk(entity).map_or_else(String::new, |risk| {
+                    format!(
+                        "highest risk inside {}: {}\n",
+                        risk.name(),
+                        risk_meaning(risk)
+                    )
+                });
+
+                format!("{risk}{}, tags: {}", report.origin, report.tags.join(", "))
+            }),
+        Row::Target(entity, target) => {
+            app.target(entity, target)
+                .map_or_else(String::new, |report| {
+                    let elevate = if report.elevate { ", needs sudo" } else { "" };
+
+                    format!(
+                        "risk {}: {}{elevate}\n{}",
+                        report.risk.name(),
+                        risk_meaning(report.risk),
+                        report.description
+                    )
+                })
+        }
+        Row::Item(entity, target, item) => {
+            app.item((entity, target, item))
+                .map_or_else(String::new, |report| {
+                    format!(
+                        "risk {}: {}\n{} {}",
+                        report.risk.name(),
+                        risk_meaning(report.risk),
+                        report.action.verb(),
+                        report.action.subject()
+                    )
+                })
+        }
+    }
+}
+
+/// Whether the tree is down to its name and size columns.
+fn compact(columns: &[usize]) -> bool {
+    columns.len() <= 2
+}
+
+/// The size, shortened to fit ten columns when the tree is [`compact`].
+fn size_text(sizes: &[Option<u64>], columns: &[usize]) -> String {
+    let text = total_size(sizes);
+    if !compact(columns) {
+        return text;
+    }
+
+    text.replace("at least ", "≥")
+        .replace("size unknown", "unknown")
+}
+
+/// The entries of `all` at `columns`, in that order.
+fn picked<T: Clone>(all: [T; 4], columns: &[usize]) -> Vec<T> {
+    columns
+        .iter()
+        .filter_map(|column| all.get(*column).cloned())
+        .collect()
+}
+
+/// The row's cells at `columns`.
+fn table_row(app: &App, row: Row, columns: &[usize]) -> TableRow<'static> {
+    let mark = match app.check(row) {
+        Check::Unchecked => "[ ] ",
+        Check::Partly => "[-] ",
+        Check::Checked => "[x] ",
+    };
+
+    let fold = if app.is_open(row) { "▾ " } else { "▸ " };
+
+    match row {
+        Row::Entity(entity) => {
+            let Some(report) = app.report.entities.get(entity) else {
+                return TableRow::default();
+            };
+
+            let sizes: Vec<Option<u64>> = report
+                .targets
+                .iter()
+                .flat_map(|target| &target.items)
+                .map(|item| item.size_bytes)
+                .collect();
+
+            let risk = app
+                .highest_risk(entity)
+                .map_or_else(Cell::default, risk_cell);
+
+            TableRow::new(picked(
+                [
+                    Cell::from(format!("{mark}{fold}{}", report.name))
+                        .style(Style::new().add_modifier(Modifier::BOLD)),
+                    risk,
+                    Cell::from(size_text(&sizes, columns)),
+                    Cell::from(count(sizes.len(), "item")),
+                ],
+                columns,
+            ))
+        }
+        Row::Target(entity, target) => {
+            let Some(report) = app.target(entity, target) else {
+                return TableRow::default();
+            };
+
+            let sizes: Vec<Option<u64>> = report.items.iter().map(|item| item.size_bytes).collect();
+
+            TableRow::new(picked(
+                [
+                    Cell::from(format!("  {mark}{fold}{}", report.label)),
+                    risk_cell(report.risk),
+                    Cell::from(size_text(&sizes, columns)),
+                    Cell::from(count(sizes.len(), "item")),
+                ],
+                columns,
+            ))
+        }
+        Row::Item(entity, target, item) => {
+            let Some(report) = app.item((entity, target, item)) else {
+                return TableRow::default();
+            };
+
+            TableRow::new(picked(
+                [
+                    Cell::from(format!("      {mark}{}", report.action.subject())),
+                    Cell::from(""),
+                    Cell::from(size_text(&[report.size_bytes], columns)),
+                    Cell::from(""),
+                ],
+                columns,
+            ))
+        }
+    }
+}
+
+fn risk_cell(risk: Risk) -> Cell<'static> {
+    Cell::from(risk.name()).style(risk_style(risk))
+}
+
+fn risk_meaning(risk: Risk) -> &'static str {
+    match risk {
+        Risk::Safe => "the tool rebuilds it by itself",
+        Risk::Risky => "it comes back by downloading or building again",
+        Risk::Unsafe => "it may hold data you want",
+        Risk::Protected => "it may hold data you want, so it asks before it is checked",
+    }
+}
+
+fn risk_style(risk: Risk) -> Style {
+    match risk {
+        Risk::Safe => Style::new().fg(Color::Green),
+        Risk::Risky => Style::new().fg(Color::Yellow),
+        Risk::Unsafe => Style::new().fg(Color::LightRed),
+        Risk::Protected => Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
+    }
+}
+
+/// A warning block naming the `unsafe` and `protected` targets, or nothing.
+fn data_warning(app: &App, targets: &[(usize, usize)]) -> String {
+    let warned: Vec<String> = targets
+        .iter()
+        .filter_map(|(entity, target)| {
+            let entity_name = &app.report.entities.get(*entity)?.name;
+            let report = app.target(*entity, *target)?;
+
+            (report.risk >= Risk::Unsafe).then(|| format!("  {entity_name}: {}", report.label))
+        })
+        .collect();
+
+    if warned.is_empty() {
+        return String::new();
+    }
+
+    format!(
+        "\n\nWarning, these may hold data you want:\n{}",
+        warned.join("\n")
+    )
+}
+
+fn apply_summary(app: &App) -> String {
+    let items = app.checked_items();
+    let sizes: Vec<Option<u64>> = items.iter().map(|item| item.size_bytes).collect();
+
+    let mut verbs: Vec<(&str, usize)> = Vec::new();
+    for item in &items {
+        let verb = item.action.verb();
+        match verbs.iter_mut().find(|(name, _)| *name == verb) {
+            Some((_, number)) => *number += 1,
+            None => verbs.push((verb, 1)),
+        }
+    }
+
+    let actions: Vec<String> = verbs
+        .iter()
+        .map(|(verb, number)| format!("{verb}: {}", count(*number, "item")))
+        .collect();
+
+    let targets = app.checked_targets();
+
+    format!(
+        "Clean {}, {}?\n\n{}{}\n\ny clean, any other key goes back",
+        count(items.len(), "item"),
+        total_size(&sizes),
+        actions.join("\n"),
+        data_warning(app, &targets)
+    )
+}
+
+fn section(title: &str) -> Block<'_> {
+    Block::bordered()
+        .border_style(Style::new().fg(Color::DarkGray))
+        .title(Span::styled(
+            format!(" {title} "),
+            Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+        ))
+}
+
+fn draw_clean(frame: &mut Frame, run: &CleanRun) {
+    let area = frame.area();
+
+    // The reason a run stopped can be long, so the summary wraps, and half the
+    //  screen at most leaves room for the items.
+    let summary = Paragraph::new(clean_summary(run)).wrap(Wrap { trim: true });
+    let height = u16::try_from(summary.line_count(area.width.saturating_sub(2)) + 2)
+        .unwrap_or(u16::MAX)
+        .min(area.height / 2);
+
+    let [top, done, footer] = Layout::vertical([
+        Constraint::Length(height),
+        Constraint::Fill(1),
+        Constraint::Length(1),
+    ])
+    .areas(area);
+
+    frame.render_widget(summary.block(section("purga, Result")), top);
+    draw_finished(frame, run, done);
+
+    frame.render_widget(
+        Paragraph::new(format!(
+            "any key scans again, {} quits",
+            first_label(Action::Quit)
+        ))
+        .style(Style::new().fg(Color::DarkGray)),
+        footer,
+    );
+}
+
+/// How the run ended and what it freed, then why it stopped or how many
+/// items went wrong, in red.
+fn clean_summary(run: &CleanRun) -> Vec<Line<'static>> {
+    let state = if run.stopped.is_some() {
+        "Stopped"
+    } else {
+        "Finished"
+    };
+
+    let freed: Vec<Option<u64>> = run
+        .finished
+        .iter()
+        .filter_map(|item| match item.outcome {
+            Outcome::Cleaned { size_bytes } => Some(size_bytes),
+            Outcome::Planned | Outcome::Refused { .. } | Outcome::Failed { .. } => None,
+        })
+        .collect();
+
+    let mut lines = vec![Line::from(vec![
+        Span::raw(format!(
+            "{state}, {} of {} done, ",
+            run.finished.len(),
+            run.total
+        )),
+        Span::styled(
+            format!("{} freed", total_size(&freed)),
+            Style::new()
+                .fg(Color::LightGreen)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ])];
+
+    let problems = run.finished.iter().filter(|item| is_problem(item)).count();
+    let warning = match &run.stopped {
+        Some(stopped) => Some(stopped.clone()),
+        None if problems > 0 => Some(format!("{} refused or failed", count(problems, "item"))),
+        None => None,
+    };
+
+    lines.extend(warning.map(|text| {
+        Line::styled(
+            text,
+            Style::new()
+                .fg(Color::LightRed)
+                .add_modifier(Modifier::BOLD),
+        )
+    }));
+
+    lines
+}
+
+/// The last items that fit, refused and failed ones moved to the end so they
+/// take the rows first.
+fn draw_finished(frame: &mut Frame, run: &CleanRun, area: Rect) {
+    let block = section("Done");
+
+    if run.finished.is_empty() {
+        frame.render_widget(
+            Paragraph::new("Nothing was cleaned.")
+                .style(Style::new().fg(Color::DarkGray))
+                .block(block),
+            area,
+        );
+
+        return;
+    }
+
+    let room = usize::from(block.inner(area).height.saturating_sub(1));
+    let mut ordered: Vec<&ItemOutcome> = run.finished.iter().collect();
+    ordered.sort_by_key(|item| is_problem(item));
+
+    let shown = ordered
+        .get(ordered.len().saturating_sub(room)..)
+        .unwrap_or_default();
+
+    let cells: Vec<FinishedCells> = shown.iter().map(|item| finished_cells(item)).collect();
+    let widest = |text: fn(&FinishedCells) -> &str, title: &str| {
+        cells
+            .iter()
+            .map(|row| text(row).chars().count())
+            .chain([title.chars().count()])
+            .max()
+            .map_or(0, |width| u16::try_from(width).unwrap_or(u16::MAX))
+    };
+
+    let widths = [
+        Constraint::Length(widest(|row| &row.target, "Target").min(36)),
+        Constraint::Length(widest(|row| &row.size, "Size")),
+        Constraint::Length(widest(|row| row.word, "Result")),
+        Constraint::Fill(1),
+    ];
+
+    let header = TableRow::new(["Target", "Size", "Result", "Action"])
+        .style(Style::new().add_modifier(Modifier::BOLD | Modifier::UNDERLINED));
+
+    frame.render_widget(
+        Table::new(cells.into_iter().map(finished_row), widths)
+            .header(header)
+            .column_spacing(2)
+            .block(block),
+        area,
+    );
+}
+
+/// One finished item as the clean table shows it.
+struct FinishedCells {
+    word: &'static str,
+    color: Color,
+    target: String,
+    size: String,
+    action: String,
+    /// The action failed or was refused.
+    problem: bool,
+}
+
+/// The result word and its color, the target, the size and what was done.
+fn finished_cells(item: &ItemOutcome) -> FinishedCells {
+    let (word, color, size, problem) = match &item.outcome {
+        Outcome::Cleaned { size_bytes } => ("cleaned", Color::LightGreen, Some(*size_bytes), None),
+        Outcome::Planned => ("would", Color::Yellow, None, None),
+        Outcome::Refused { refusal } => {
+            ("refused", Color::LightRed, None, Some(refusal.to_string()))
+        }
+        Outcome::Failed { message } => ("failed", Color::LightRed, None, Some(message.clone())),
+    };
+
+    let action = format!("{} {}", item.action.verb(), item.action.subject());
+    let size = match size {
+        None => String::new(),
+        Some(None) => String::from("unknown"),
+        Some(Some(bytes)) => format_size(bytes),
+    };
+
+    FinishedCells {
+        word,
+        color,
+        target: format!("{}/{}", item.entity_id, item.target_id),
+        size,
+        action: match &problem {
+            Some(problem) => format!("{problem}: {action}"),
+            None => action,
+        },
+        problem: problem.is_some(),
+    }
+}
+
+/// The target, the size to the right, the result word in its color, then the
+/// action, in red when it failed and dimmed when it was done.
+fn finished_row(cells: FinishedCells) -> TableRow<'static> {
+    let action_color = if cells.problem {
+        Color::LightRed
+    } else {
+        Color::DarkGray
+    };
+
+    TableRow::new([
+        Cell::from(cells.target),
+        Cell::from(Line::from(cells.size).alignment(Alignment::Right)),
+        Cell::from(cells.word).style(Style::new().fg(cells.color).add_modifier(Modifier::BOLD)),
+        Cell::from(cells.action).style(Style::new().fg(action_color)),
+    ])
+}
+
+/// A box over the tree: the protected question, the review or the keys.
+fn draw_modal(frame: &mut Frame, title: &str, text: &str) {
+    let outer = frame.area();
+    let widest = text
+        .lines()
+        .map(|line| line.chars().count())
+        .max()
+        .unwrap_or(0);
+
+    let width = u16::try_from(widest + 4)
+        .unwrap_or(u16::MAX)
+        .min(outer.width);
+
+    let paragraph = Paragraph::new(text.to_owned()).wrap(Wrap { trim: false });
+    let height =
+        u16::try_from(paragraph.line_count(width.saturating_sub(2)) + 2).unwrap_or(u16::MAX);
+
+    let [row] = Layout::vertical([Constraint::Length(height)])
+        .flex(Flex::Center)
+        .areas(outer);
+
+    let [area] = Layout::horizontal([Constraint::Length(width)])
+        .flex(Flex::Center)
+        .areas(row);
+
+    frame.render_widget(Clear, area);
+    frame.render_widget(
+        paragraph.block(Block::bordered().title(format!(" {title} "))),
+        area,
+    );
+}

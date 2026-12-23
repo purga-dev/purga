@@ -13,6 +13,10 @@ readme = "../../README.md"
 [dependencies]
 clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
 purga-core.workspace = true
+# `Paragraph::line_count`, which sizes the details pane and the boxes over the
+#  tree and the result, is behind this feature.
+#  https://github.com/ratatui/ratatui/blob/e665c36cb14752a61cd777fbd06dbef8474f2add/ratatui-widgets/src/paragraph.rs#L328-L332
+ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_29", "unstable-rendered-line-info"] }
 serde_json.workspace = true
 thiserror.workspace = true
 
