@@ -228,15 +228,16 @@ fn packed(entries: &[String], width: u16) -> Vec<String> {
 }
 
 fn help_text() -> String {
+    let width = 16;
     let mut text = String::new();
     for action in Action::ALL {
         let labels = action.labels().join(", ");
-        text.push_str(&format!("{labels:<14}{}\n", action.describe()));
+        text.push_str(&format!("{labels:<width$}{}\n", action.describe()));
     }
 
     text.push_str("\nRisk, what cleaning costs:\n");
     for risk in RISKS {
-        text.push_str(&format!("{:<14}{}\n", risk.name(), risk_meaning(risk)));
+        text.push_str(&format!("{:<width$}{}\n", risk.name(), risk_meaning(risk)));
     }
 
     text.push_str(&format!("\n{HELP_TAIL}"));

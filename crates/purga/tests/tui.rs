@@ -1415,10 +1415,38 @@ fn question_mark_lists_the_keys_until_the_next_key() -> TestResult {
 
     press(&mut app, "?");
     assert_eq!(app.screen, Screen::Help);
-    assert!(screen_text(&mut app)?.contains("show the keys"));
+
+    let help = screen_text(&mut app)?;
+    assert!(help.contains("show the keys"));
+    assert!(help.contains("q, esc, ctrl-c  quit"), "{help}");
 
     press(&mut app, "x");
     assert_eq!(app.screen, Screen::Browse);
+
+    Ok(())
+}
+
+#[test]
+fn ctrl_c_quits_from_every_screen() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-ctrl-c")?;
+    let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+
+    for screen in [
+        Screen::Browse,
+        Screen::ConfirmProtected {
+            entity: 0,
+            target: 1,
+        },
+        Screen::ConfirmApply,
+        Screen::Help,
+        ended(1, Vec::new(), None),
+    ] {
+        app.screen = screen.clone();
+        assert_eq!(app.handle(ctrl_c), Request::Quit, "{screen:?}");
+    }
+
+    app.screen = Screen::Browse;
+    assert_eq!(press(&mut app, "c"), Request::Nothing);
 
     Ok(())
 }

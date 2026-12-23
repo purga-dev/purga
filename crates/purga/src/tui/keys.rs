@@ -54,8 +54,14 @@ impl Action {
             .find(|action| action.defaults().contains(&key))
     }
 
+    /// `Quit` also lists `ctrl-c`, which [`App::handle`](super::app::App::handle) checks before any binding.
     pub fn labels(self) -> Vec<String> {
-        self.defaults().iter().map(|key| label(*key)).collect()
+        let mut labels: Vec<String> = self.defaults().iter().map(|key| label(*key)).collect();
+        if self == Self::Quit {
+            labels.push("ctrl-c".to_owned());
+        }
+
+        labels
     }
 
     fn defaults(self) -> &'static [KeyCode] {
