@@ -8,9 +8,19 @@ set windows-shell := ["sh", "-uc"]
 
 version := `sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml`
 
+# `cargo-codspeed` asks for the same major version as the
+#  `codspeed-divan-compat` the benchmarks build with, so it reads that version.
+#  https://github.com/CodSpeedHQ/codspeed-rust/blob/cdefd420691d7caabd42bf9342960228e431d569/crates/cargo-codspeed/src/run.rs#L176-L182
+codspeed-version := `sed -n 's/^divan = .*version = "\(.*\)".*/\1/p' crates/purga-core/Cargo.toml`
+
 [doc("Show the recipes")]
 default:
     @just --list
+
+[group("setup")]
+[doc("Install `cargo-codspeed`, which builds and runs the benchmarks for CodSpeed")]
+install-bench:
+    cargo install cargo-codspeed --version {{ codspeed-version }} --locked
 
 [group("check")]
 [doc("Check formatting, lints and doc links, writing nothing")]
@@ -57,6 +67,23 @@ test-msrv:
     msrv=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
     rustup toolchain install "$msrv" --profile minimal
     cargo "+$msrv" test --workspace --locked
+
+[group("test")]
+[doc("Run the benchmarks and print their times")]
+bench:
+    cargo bench -p purga-core --bench core --locked
+
+# Built before the run, so the instrument runs only the benchmarks.
+#  https://codspeed.io/docs/benchmarks/rust
+[group("test")]
+[doc("Build the benchmarks for CodSpeed")]
+bench-build:
+    cargo codspeed build -p purga-core
+
+[group("test")]
+[doc("Run the benchmarks built by `bench-build`; CI runs it under CodSpeed's instrument")]
+bench-run:
+    cargo codspeed run
 
 [group("release")]
 [doc("Build the release archive of `purga` for one target triple into `dist/`")]
