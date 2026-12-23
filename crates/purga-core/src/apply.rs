@@ -27,7 +27,8 @@ const ELEVATED_RM: [&str; 2] = ["rm", "--"];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Apply,
-    /// Every check runs; nothing is changed and nothing is logged.
+    /// Every check runs, except that whether a program holds an item is
+    /// the scan's answer; nothing is changed and nothing is logged.
     DryRun,
 }
 
@@ -90,13 +91,17 @@ pub enum Refusal {
     Invalid { message: String },
     #[error("the item's parent cannot be resolved: {message}")]
     Unresolvable { message: String },
+    /// A program holds the item, started since the scan, or its listing
+    /// tool failed, so whether one runs can no longer be told.
+    #[error("{message}")]
+    Busy { message: String },
 }
 
 /// Check the selection and scan again, without acting yet, so a caller can
 /// ask for the `sudo` password between the scan and the first action.
 pub fn plan<'run>(
     selection: &'run Selection,
-    catalog: &Catalog,
+    catalog: &'run Catalog,
     host: &'run dyn Host,
 ) -> Result<Plan<'run>, ApplyError> {
     if selection.schema != SCHEMA_VERSION {
@@ -120,6 +125,7 @@ pub fn plan<'run>(
 
     Ok(Plan {
         selection,
+        catalog,
         offers: detect::scan(
             catalog,
             host,
@@ -149,6 +155,7 @@ struct Offer<'scan> {
 /// A checked selection against a fresh scan.
 pub struct Plan<'run> {
     selection: &'run Selection,
+    catalog: &'run Catalog,
     offers: ScanReport,
     host: &'run dyn Host,
     /// The same policy anchored at the canonical home, for canonical paths.
@@ -246,6 +253,17 @@ impl Plan<'_> {
             return refused(Refusal::ProtectedWithoutOverride);
         }
 
+        if mode == Mode::Apply
+            && let Some(reason) = self.busy_reason(selected)
+        {
+            return refused(match reason {
+                detect::Reason::Gone => Refusal::NotOffered,
+                reason => Refusal::Busy {
+                    message: reason.to_string(),
+                },
+            });
+        }
+
         let size_bytes = offer.item.size_bytes;
         let path = match &offer.item.action {
             Action::RunTool { .. } if mode == Mode::DryRun => return Outcome::Planned,
@@ -283,6 +301,20 @@ impl Plan<'_> {
                 message: error.to_string(),
             },
         }
+    }
+
+    /// The scan's checks for a running program, made again just before the
+    /// item is cleaned: the `sudo` prompt and the items before it took time.
+    fn busy_reason(&self, selected: &SelectedItem) -> Option<detect::Reason> {
+        let target = self
+            .catalog
+            .definitions
+            .iter()
+            .filter(|loaded| loaded.definition.id == selected.entity_id)
+            .flat_map(|loaded| &loaded.definition.targets)
+            .find(|target| target.id == selected.target_id)?;
+
+        detect::busy_reason(target, &selected.action, self.host, &self.canonical)
     }
 
     fn offer(&self, selected: &SelectedItem) -> Option<Offer<'_>> {
