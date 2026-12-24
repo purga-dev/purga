@@ -15,7 +15,7 @@ use purga::tui::keys::Keymap;
 use purga::tui::view;
 use purga_core::apply::{self, ItemOutcome, Mode, Outcome, Refusal};
 use purga_core::definitions::Catalog;
-use purga_core::detect;
+use purga_core::detect::{self, ScanProgress};
 use purga_core::host::{Host, ToolError};
 use purga_core::model::{Action, Risk, SelectedItem, Selection};
 use purga_core::validator::Validator;
@@ -430,14 +430,14 @@ fn a_rescan_reads_the_definitions_again() -> TestResult {
             .any(|entity| entity.id == "sample")
     };
 
-    let mut first = tui::scan(&host);
+    let mut first = tui::scan(&host, &mut |_| Ok(()));
     assert!(!has_sample(&first));
     assert_eq!(press(&mut first, "r"), Request::Rescan);
 
     write(&definitions(&home).join("sample.yaml"), TWO_TARGETS)?;
     write(&definitions(&home).join("broken.yaml"), "schema: 1\nid: [")?;
 
-    let again = tui::scan(&host);
+    let again = tui::scan(&host, &mut |_| Ok(()));
     assert!(has_sample(&again));
     assert_eq!(again.problems.len(), 1, "{:?}", again.problems);
 
@@ -727,6 +727,95 @@ fn the_message_screen_centers_its_line() -> TestResult {
 
     assert_eq!(line.trim(), "Scanning…", "{rows:?}");
     assert!(left.abs_diff(right) <= 1, "{left} left, {right} right");
+
+    Ok(())
+}
+
+#[test]
+fn the_scan_screen_names_the_definition_and_fills_a_bar() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(40, 9))?;
+    let progress = ScanProgress {
+        index: 1,
+        total: 4,
+        name: "Sample",
+    };
+
+    terminal.draw(|frame| view::draw_scan(frame, progress))?;
+
+    let buffer = terminal.backend().buffer();
+    let rows: Vec<String> = buffer
+        .content()
+        .chunks(40)
+        .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
+        .collect();
+
+    assert_eq!(
+        rows.get(3).map(|row| row.trim()),
+        Some("Scanning Sample"),
+        "{rows:?}"
+    );
+
+    assert_eq!(
+        rows.get(5).map(String::as_str),
+        Some("██████████       1 of 4                 "),
+        "a quarter of the bar is filled"
+    );
+
+    Ok(())
+}
+
+#[test]
+fn the_scan_announces_each_definition_it_reads() -> TestResult {
+    let home = home("tui-scan-announced")?;
+    write(
+        &definitions(&home).join("sample.yaml"),
+        &Sample::default().yaml(),
+    )?;
+
+    let mut names = Vec::new();
+    tui::scan(&FakeHost::new(&home), &mut |progress| {
+        names.push(progress.name.to_owned());
+
+        Ok(())
+    });
+
+    assert!(names.contains(&String::from("Sample")), "{names:?}");
+
+    Ok(())
+}
+
+#[test]
+fn a_scan_whose_screen_cannot_be_drawn_still_returns_the_tree() -> TestResult {
+    let home = home("tui-scan-draw-fails")?;
+    write(
+        &definitions(&home).join("first.yaml"),
+        &Sample::default().yaml(),
+    )?;
+
+    let second = Sample {
+        id: "second",
+        name: "Second",
+        ..Sample::default()
+    };
+
+    write(&definitions(&home).join("second.yaml"), &second.yaml())?;
+
+    let mut draws = 0;
+    let app = tui::scan(&FakeHost::new(&home), &mut |_| {
+        draws += 1;
+
+        Err(std::io::Error::other("the terminal is gone"))
+    });
+
+    assert!(
+        app.report
+            .entities
+            .iter()
+            .any(|entity| entity.id == "second"),
+        "the scan went on past the failed draw"
+    );
+
+    assert_eq!(draws, 1, "no draw after the first failed");
 
     Ok(())
 }
@@ -1282,7 +1371,7 @@ fn a_rescan_keeps_the_order() -> TestResult {
     let Scanned { mut app, host, .. } = scanned("tui-sort-rescan")?;
     press(&mut app, "sS");
 
-    let mut app = tui::rescan(&host, &app);
+    let mut app = tui::rescan(&host, &app, &mut |_| Ok(()));
 
     let screen = screen_at(&mut app, 140, 20)?;
     assert!(screen.contains("Risk ▲"), "{screen}");
@@ -1959,7 +2048,7 @@ fn a_symbol_typed_with_altgr_runs_its_rebound_key() -> TestResult {
     let Scanned { host, .. } = scanned("tui-altgr")?;
     write(&keys_file(&host), "help: ['#']\n")?;
 
-    let mut app = tui::scan(&host);
+    let mut app = tui::scan(&host, &mut |_| Ok(()));
     let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
 
     press(&mut app, "a");
@@ -1987,7 +2076,7 @@ fn a_rebound_key_runs_its_action_and_is_listed() -> TestResult {
         "down: [n]\ncheck: [c]\ncheck_safe: [v]\nquit: [x]\n",
     )?;
 
-    let mut app = tui::scan(&host);
+    let mut app = tui::scan(&host, &mut |_| Ok(()));
 
     press(&mut app, "d");
     let notice = screen_text(&mut app)?;
@@ -2024,10 +2113,13 @@ fn a_rebound_key_runs_its_action_and_is_listed() -> TestResult {
 #[test]
 fn a_rescan_reads_keys_yaml_again() -> TestResult {
     let Scanned { host, .. } = scanned("tui-keys-file")?;
-    assert_eq!(press(&mut tui::scan(&host), "q"), Request::Quit);
+    assert_eq!(
+        press(&mut tui::scan(&host, &mut |_| Ok(())), "q"),
+        Request::Quit
+    );
 
     write(&keys_file(&host), "quit: [x]\n")?;
-    let mut app = tui::scan(&host);
+    let mut app = tui::scan(&host, &mut |_| Ok(()));
 
     assert!(matches!(press(&mut app, "q"), Request::Nothing));
     assert!(matches!(press(&mut app, "x"), Request::Quit));
@@ -2039,7 +2131,7 @@ fn a_rescan_reads_keys_yaml_again() -> TestResult {
 fn a_refused_keys_file_is_named_in_the_header_and_explained_in_the_help() -> TestResult {
     let Scanned { host, .. } = scanned("tui-keys-refused")?;
     write(&keys_file(&host), "jump: [x]\n")?;
-    let mut app = tui::scan(&host);
+    let mut app = tui::scan(&host, &mut |_| Ok(()));
 
     let browse = screen_text(&mut app)?;
     assert!(

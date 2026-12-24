@@ -1,6 +1,7 @@
 //! Drawing [`App`] into a frame.
 
 use purga_core::apply::{ItemOutcome, Outcome};
+use purga_core::detect::ScanProgress;
 use purga_core::model::Risk;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
@@ -147,6 +148,24 @@ pub fn draw_message(frame: &mut Frame, message: &str) {
         Paragraph::new(message.to_owned()).alignment(Alignment::Center),
         line,
     );
+}
+
+/// The definition the scan reads now, and a bar of how many it has read.
+pub fn draw_scan(frame: &mut Frame, progress: ScanProgress<'_>) {
+    let [column] = Layout::horizontal([Constraint::Length(60)])
+        .flex(Flex::Center)
+        .areas(frame.area());
+
+    let [line, _, bar] = Layout::vertical([Constraint::Length(1); 3])
+        .flex(Flex::Center)
+        .areas(column);
+
+    frame.render_widget(
+        Paragraph::new(format!("Scanning {}", progress.name)).alignment(Alignment::Center),
+        line,
+    );
+
+    frame.render_widget(progress_bar(progress.index, progress.total), bar);
 }
 
 fn header_line(app: &App) -> Line<'static> {
@@ -659,13 +678,7 @@ pub fn draw_clean(frame: &mut Frame, run: &CleanRun, keys: &Keymap) {
 
     frame.render_widget(block, top);
     frame.render_widget(summary, text);
-    frame.render_widget(
-        Gauge::default()
-            .percent(percent(run.finished.len(), run.total))
-            .label(format!("{} of {}", run.finished.len(), run.total))
-            .gauge_style(Style::new().fg(Color::LightBlue).bg(Color::DarkGray)),
-        bar,
-    );
+    frame.render_widget(progress_bar(run.finished.len(), run.total), bar);
 
     draw_finished(frame, run, done);
 
@@ -688,6 +701,14 @@ pub fn draw_clean(frame: &mut Frame, run: &CleanRun, keys: &Keymap) {
         Paragraph::new(footer_text).style(Style::new().fg(Color::DarkGray)),
         footer,
     );
+}
+
+/// A bar filled `done` of `total`, which it also says.
+fn progress_bar(done: usize, total: usize) -> Gauge<'static> {
+    Gauge::default()
+        .percent(percent(done, total))
+        .label(format!("{done} of {total}"))
+        .gauge_style(Style::new().fg(Color::LightBlue).bg(Color::DarkGray))
 }
 
 /// `done` of `total` in whole percent; an empty run is full.
