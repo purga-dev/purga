@@ -425,7 +425,9 @@ impl Scanner<'_> {
             pending.extend(descend.into_iter().map(|(_, child)| (child, depth + 1)));
         }
 
+        // Overlapping roots walk the same folder once from each.
         found.sort();
+        found.dedup();
 
         found
     }

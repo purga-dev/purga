@@ -685,6 +685,23 @@ fn projects_target(depth: u32) -> String {
 }
 
 #[test]
+fn overlapping_project_roots_offer_each_folder_once() -> TestResult {
+    let home = home("projects-overlap")?;
+    write(&home.join("code/app/.venv/lib/x.py"), "x")?;
+
+    let host = FakeHost::new(&home);
+    let target = path_target(
+        "      projects:\n        roots: [\"{home}/code\", \"{home}/code/app\"]\n        depth: 8\n        names: [.venv]",
+    );
+
+    let report = scan(&host, &target);
+
+    assert_eq!(items(&report), [delete(home.join("code/app/.venv"))]);
+
+    Ok(())
+}
+
+#[test]
 fn projects_find_listed_and_guarded_artifacts() -> TestResult {
     let home = home("projects")?;
     write(&home.join("code/app/.venv/lib/x.py"), "x")?;
