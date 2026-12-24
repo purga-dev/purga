@@ -735,7 +735,7 @@ pub fn draw_clean(frame: &mut Frame, run: &CleanRun, keys: &Keymap) {
 fn progress_bar(done: usize, total: usize) -> Gauge<'static> {
     Gauge::default()
         .percent(percent(done, total))
-        .label(format!("{done} of {total}"))
+        .label(format!("{done} of {total} done"))
         .gauge_style(Style::new().fg(Color::LightBlue).bg(Color::DarkGray))
 }
 
@@ -767,14 +767,12 @@ fn clean_summary(run: &CleanRun) -> Vec<Line<'static>> {
         })
         .collect();
 
-    let done = run
-        .finished
-        .iter()
-        .filter(|item| item.outcome != Outcome::Untouched)
-        .count();
-
     let mut lines = vec![Line::from(vec![
-        Span::raw(format!("{state}, {done} of {} done, ", run.total)),
+        Span::raw(format!(
+            "{state}, {} of {} cleaned, ",
+            freed.len(),
+            run.total
+        )),
         Span::styled(
             format!("{} freed", total_size(&freed)),
             Style::new()

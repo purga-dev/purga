@@ -654,7 +654,7 @@ fn a_finished_clean_shows_each_item_and_ends_on_any_key() -> TestResult {
     app.screen = ended(1, report.outcomes, None);
     let done = screen_text(&mut app)?;
 
-    assert!(done.contains("Finished, 1 of 1 done, "), "{done}");
+    assert!(done.contains("Finished, 1 of 1 cleaned, "), "{done}");
     assert!(!done.contains(" 0 B freed"), "{done}");
     assert!(
         has_line(&done, &["sample/cache", "cleaned", "delete "]),
@@ -709,7 +709,7 @@ fn a_finished_clean_shows_each_item_and_ends_on_any_key() -> TestResult {
     let stopped = screen_text(&mut app)?;
 
     assert!(stopped.contains("the run stopped: disk full"), "{stopped}");
-    assert!(stopped.contains("Stopped, 0 of 1 done"), "{stopped}");
+    assert!(stopped.contains("Stopped, 0 of 1 cleaned"), "{stopped}");
     assert!(!stopped.contains("Finished"), "{stopped}");
 
     assert_eq!(
@@ -781,7 +781,7 @@ fn the_scan_screen_names_the_definition_and_fills_a_bar() -> TestResult {
 
     assert_eq!(
         rows.get(5).map(String::as_str),
-        Some("██████████       1 of 4                 "),
+        Some("██████████    1 of 4 done               "),
         "a quarter of the bar is filled"
     );
 
@@ -1038,6 +1038,7 @@ fn a_refused_or_failed_item_shows_its_reason_and_the_run_ends_in_red() -> TestRe
         "{screen}"
     );
 
+    assert!(screen.contains("Finished, 0 of 2 cleaned, "), "{screen}");
     assert!(screen.contains("2 items refused or failed"), "{screen}");
 
     for (line, text, modifier) in [
@@ -1151,7 +1152,7 @@ fn the_clean_table_reads_target_size_result_and_action_from_the_left() -> TestRe
     assert!(row.starts_with("│sample/store"), "{wide}");
     assert!(!row.contains("size unknown"), "{wide}");
     assert!(
-        wide.contains("Finished, 1 of 1 done, size unknown freed"),
+        wide.contains("Finished, 1 of 1 cleaned, size unknown freed"),
         "{wide}"
     );
 
@@ -1724,7 +1725,7 @@ fn a_real_clean_shows_what_it_freed() -> TestResult {
 
     let text = screen_text(&mut app)?;
 
-    assert!(text.contains("Finished, 1 of 1 done, "), "{text}");
+    assert!(text.contains("Finished, 1 of 1 cleaned, "), "{text}");
     assert!(text.contains(" freed"), "{text}");
     assert!(!text.contains(" 0 B freed"), "{text}");
     assert!(!text.contains("size unknown"), "{text}");
@@ -2040,7 +2041,7 @@ fn a_running_clean_shows_its_progress_the_item_and_the_key_that_stops_it() -> Te
 
     for text in [
         "purga, Progress",
-        "Cleaning, 1 of 2 done, 10 B freed",
+        "Cleaning, 1 of 2 cleaned, 10 B freed",
         "sample/cache  delete /home/alice/.cache/sample/two",
         "q stops the run after this item",
     ] {
@@ -2053,8 +2054,8 @@ fn a_running_clean_shows_its_progress_the_item_and_the_key_that_stops_it() -> Te
         .find(|line| line.contains('█'))
         .ok_or("no bar")?;
 
-    assert!(bar.contains("1 of 2"), "{screen}");
-    assert_eq!(bar.matches('█').count(), 46, "{screen}");
+    assert!(bar.contains("1 of 2 done"), "{screen}");
+    assert_eq!(bar.matches('█').count(), 43, "{screen}");
 
     app.screen = Screen::Clean(CleanRun {
         finished: Vec::new(),
@@ -2142,7 +2143,7 @@ fn a_stopped_clean_lists_what_it_left_and_what_went_wrong() -> TestResult {
     let screen = screen_text(&mut app)?;
 
     for text in [
-        "Stopped, 1 of 2 done, 10 B freed",
+        "Stopped, 1 of 2 cleaned, 10 B freed",
         "you stopped the run: 1 item untouched",
         "untouched  delete /home/alice/.cache/sample/two",
     ] {
