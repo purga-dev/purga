@@ -116,6 +116,10 @@ jobs:
 
       - uses: $/.github/actions/setup-just
 
+      # `cargo publish` builds each crate, and `purga-app` needs the window system libraries.
+      - name: Install the app build libraries
+        run: just install-app
+
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
 

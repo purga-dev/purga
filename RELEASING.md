@@ -1,6 +1,6 @@
 # Releasing
 
-The crates share one version, set in the root `Cargo.toml`. A release is a `v<version>` tag on `main`; pushing it runs `.github/workflows/release.yml`, which builds the archives, creates the GitHub Release and publishes `purga-core` and `purga`; `purga-app` is not published. A tag with a `-`, such as `v0.0.1-beta.1`, makes a pre-release.
+The crates share one version, set in the root `Cargo.toml`. A release is a `v<version>` tag on `main`; pushing it runs `.github/workflows/release.yml`, which builds the archives, creates the GitHub Release and publishes `purga-core`, `purga` and `purga-app`. A tag with a `-`, such as `v0.0.1-beta.1`, makes a pre-release.
 
 ## Steps
 
@@ -19,9 +19,9 @@ The crates share one version, set in the root `Cargo.toml`. A release is a `v<ve
 
 crates.io sets up trusted publishing only for a crate that is already published, so the first version of each crate goes up by hand, before its tag:
 
-1. Create an API token at <https://crates.io/settings/tokens> with the `publish-new` scope, and run `cargo publish --locked -p purga-core`, then `cargo publish --locked -p purga` with it.
+1. Create an API token at <https://crates.io/settings/tokens> with the `publish-new` scope, and run `cargo publish --locked -p purga-core`, then `cargo publish --locked -p purga` and `cargo publish --locked -p purga-app` with it. Building `purga-app` needs the window system libraries: `just install-app` installs them on Debian or Ubuntu.
 2. On each crate's settings page, add a trusted publisher: repository `purga-dev/purga`, workflow `release.yml`, environment `release`.
-3. Delete the token, then push the tag; the workflow's crates.io job finds both versions published and skips them.
+3. Delete the token, then push the tag; the workflow's crates.io job finds all three versions published and skips them.
 
 ## Checking an archive
 

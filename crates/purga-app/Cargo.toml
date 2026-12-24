@@ -1,11 +1,13 @@
 [package]
 name = "purga-app"
 description = "The desktop app of purga: a GPUI window whose interface is a script"
+keywords = ["cleanup", "disk", "cache", "gui"]
+categories = ["gui", "filesystem"]
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+readme = "../../README.md"
 
 [dependencies]
 gpui = "=0.3.0"
