@@ -41,6 +41,11 @@ pub enum Screen {
         entity: usize,
         target: usize,
     },
+    /// `y` checks every checkable target of this entity, unsafe ones
+    /// included.
+    ConfirmUnsafe {
+        entity: usize,
+    },
     /// `y` checks every target [`App::checkable_targets`] lists.
     ConfirmCheckAll,
     /// `y` applies the checked items.
@@ -382,6 +387,17 @@ impl App {
 
                 Request::Nothing
             }
+            Screen::ConfirmUnsafe { entity } if keys::typed(key, 'y') => {
+                self.check_entity(entity);
+                self.screen = Screen::Browse;
+
+                Request::Nothing
+            }
+            Screen::ConfirmUnsafe { .. } => {
+                self.screen = Screen::Browse;
+
+                Request::Nothing
+            }
             Screen::ConfirmCheckAll if keys::typed(key, 'y') => {
                 self.check_all();
                 self.screen = Screen::Browse;
@@ -688,6 +704,12 @@ impl App {
                 .iter()
                 .any(|target| self.check(*target) != Check::Checked);
 
+            if !self.unchecked_unsafe(entity).is_empty() {
+                self.box_scroll = 0;
+                self.screen = Screen::ConfirmUnsafe { entity };
+                return;
+            }
+
             for target in targets {
                 self.set(target, check);
             }
@@ -739,6 +761,29 @@ impl App {
         });
 
         ranked.into_iter().map(|row| row.index).collect()
+    }
+
+    fn check_entity(&mut self, entity: usize) {
+        for target in self.checkable(entity) {
+            self.set(target, true);
+        }
+    }
+
+    /// The unsafe targets of `entity` that a check of its row would check
+    /// now.
+    pub fn unchecked_unsafe(&self, entity: usize) -> Vec<TargetIndex> {
+        self.checkable(entity)
+            .into_iter()
+            .filter(|row| self.check(*row) != Check::Checked)
+            .filter_map(|row| match row {
+                Row::Target(entity, target) => Some((entity, target)),
+                Row::Entity(_) | Row::Item(..) => None,
+            })
+            .filter(|(entity, target)| {
+                self.target(*entity, *target)
+                    .is_some_and(|report| report.risk == Risk::Unsafe)
+            })
+            .collect()
     }
 
     fn checkable(&self, entity: usize) -> Vec<Row> {

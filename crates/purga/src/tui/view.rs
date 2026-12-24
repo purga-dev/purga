@@ -130,6 +130,22 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 question: Some("y check it, Esc cancels"),
             }
         }
+        Screen::ConfirmUnsafe { entity } => {
+            let name = app
+                .report
+                .entities
+                .get(*entity)
+                .map_or("", |report| report.name.as_str());
+
+            Dialog {
+                title: "Unsafe",
+                body: format!(
+                    "Check \"{name}\"?{}",
+                    data_warning(app, &app.unchecked_unsafe(*entity))
+                ),
+                question: Some("y checks it, Esc goes back"),
+            }
+        }
         Screen::ConfirmCheckAll => Dialog {
             title: "Check all",
             body: check_all_summary(app),
