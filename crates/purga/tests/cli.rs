@@ -245,6 +245,7 @@ fn apply_runs_nothing_when_sudo_is_refused() -> TestResult {
     let selection = selection_file(&home, TOOL_ITEM)?;
 
     let mut host = FakeHost::new(&home).with_tool(&SUDO_TOOL, Ok(""));
+
     host.sudo = Err(ToolError::Status(String::from("exit status: 1")));
 
     let ran = run(&host, &["apply", &selection])?;
@@ -405,6 +406,66 @@ fn clean_yes_asks_for_sudo_once_before_an_elevated_tool() -> TestResult {
     assert_eq!(ran.code, SUCCESS, "{}", ran.stderr);
     assert_eq!(host.sudo_prompts.get(), 1);
     assert_eq!(*host.runs.borrow(), [strings(&SUDO_TOOL)]);
+
+    Ok(())
+}
+
+/// The named entity holds an unsafe target whose tool is missing and an
+/// unsafe target with one refused item; another entity is held back too.
+#[test]
+fn clean_yes_names_each_held_back_target_of_the_named_entity_once() -> TestResult {
+    let home = home("clean-no-tool")?;
+    let missing = Sample {
+        risk: "unsafe",
+        select: "none",
+        clean: "{ run_tool: [apt-get, clean] }",
+        ..Sample::default()
+    };
+
+    let volumes = Sample {
+        target_id: "volumes",
+        risk: "unsafe",
+        select: "{ tool_list: [docker, volume, ls, --filter, dangling=true, --quiet] }",
+        clean: r#"{ run_tool: [docker, volume, rm, "{item}"] }"#,
+        ..Sample::default()
+    };
+
+    with_definition(&home, &format!("{}{}", missing.yaml(), volumes.target()))?;
+
+    let other = Sample {
+        id: "other",
+        clean: "{ run_tool: [uv, cache, clean] }",
+        ..missing
+    };
+
+    write(&definitions(&home).join("other.yaml"), &other.yaml())?;
+    let host = FakeHost::new(&home).with_tool(
+        &[
+            "docker",
+            "volume",
+            "ls",
+            "--filter",
+            "dangling=true",
+            "--quiet",
+        ],
+        Ok("good\nbad;rm -rf ~\n"),
+    );
+
+    let ran = run(&host, &["clean", "--yes", "sample"])?;
+
+    assert_eq!(
+        ran.stderr
+            .lines()
+            .filter(|line| line.starts_with("skipped"))
+            .collect::<Vec<_>>(),
+        [
+            "skipped sample/cache: `apt-get` is not installed",
+            "skipped sample/volumes: unsafe, check it in `purga`, or use a selection file for `purga apply`"
+        ],
+        "{}{}",
+        ran.stdout,
+        ran.stderr
+    );
 
     Ok(())
 }

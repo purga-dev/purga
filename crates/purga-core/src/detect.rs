@@ -109,6 +109,9 @@ pub enum Reason {
     /// version it runs is unknown.
     #[error("`{launcher}` is missing or outside the versions, so the version in use is unknown")]
     LauncherUnknown { launcher: String },
+    /// The program the clean step runs is not on `PATH`.
+    #[error("`{tool}` is not installed")]
+    ToolMissing { tool: String },
 }
 
 /// The definition a scan is about to read, and how far it is.
@@ -235,6 +238,19 @@ impl Scanner<'_> {
         };
 
         if let Some(reason) = self.owner_reason(&target.owners) {
+            self.not_cleaned.push(held_back(None, reason));
+            return report;
+        }
+
+        // `sudo` may look an elevated program up on its `secure_path`, which
+        //  replaces the user's `PATH`, so a program missing here can still run.
+        //  https://github.com/sudo-project/sudo/blob/3d19f16a6b4e3dbc6c04c1756bd333f45a77b113/docs/sudoers.mdoc.in#L5361-L5365
+        if let Clean::RunTool(argv) = &target.clean
+            && !target.elevate
+            && let Some(tool) = argv.first()
+            && self.host.find_program(tool).is_none()
+        {
+            let reason = Reason::ToolMissing { tool: tool.clone() };
             self.not_cleaned.push(held_back(None, reason));
             return report;
         }
