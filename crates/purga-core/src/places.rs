@@ -33,7 +33,7 @@ const WINDOWS_LOCAL: &str = "AppData/Local";
 pub struct Places {
     /// The user definitions and `keys.yaml`.
     pub config: PathBuf,
-    /// The operations log.
+    /// The operations log, and the app's built-in interface.
     pub state: PathBuf,
     /// `XDG_CONFIG_HOME` when set: other programs' configuration.
     pub xdg_config: Option<PathBuf>,

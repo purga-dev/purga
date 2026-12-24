@@ -41,6 +41,9 @@ const ITEM_STAND_IN: &str = "item";
 /// The built-in pack, embedded in the binary.
 static BUILT_IN: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/definitions");
 
+/// The user layer's folder inside `purga`'s config directory.
+const USER_DEFINITIONS: &str = "definitions";
+
 /// The extension of a definition file in a layer folder.
 const DEFINITION_EXTENSION: &str = "yaml";
 
@@ -1004,4 +1007,23 @@ pub fn read_layer(layer: Layer, directory: &Path) -> LayerFiles {
     }
 
     LayerFiles { sources, problems }
+}
+
+/// The built-in definitions and the user layer in `config`, `purga`'s config
+/// directory; a bad file is a problem in the catalog, never a stop.
+pub fn load_installed(config: &Path) -> Catalog {
+    let mut sources = built_in_sources();
+    let user = read_layer(Layer::User, &config.join(USER_DEFINITIONS));
+    sources.extend(user.sources);
+
+    load_with_problems(sources, user.problems)
+}
+
+/// The loaded catalog, the files that could not be read listed first.
+pub fn load_with_problems(sources: Vec<Source>, mut problems: Vec<LoadProblem>) -> Catalog {
+    let mut catalog = load(sources, &CommandPolicy::built_in());
+    problems.append(&mut catalog.problems);
+    catalog.problems = problems;
+
+    catalog
 }

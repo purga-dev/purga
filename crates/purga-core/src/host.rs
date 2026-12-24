@@ -75,6 +75,14 @@ pub trait Host {
     fn now(&self) -> SystemTime;
 }
 
+/// Whether `home` can hold the places a definition names: an existing
+/// absolute folder below the filesystem root.
+pub fn is_usable_home(home: &Path) -> bool {
+    home.is_absolute()
+        && std::fs::canonicalize(home)
+            .is_ok_and(|resolved| resolved.is_dir() && resolved.parent().is_some())
+}
+
 /// The real machine.
 #[derive(Debug, Clone)]
 pub struct SystemHost {

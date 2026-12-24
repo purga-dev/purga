@@ -128,6 +128,10 @@ purga lint my-tool.yaml
 
 [`docs/schedule`](docs/schedule/README.md) holds a weekly schedule for Linux, macOS and Windows that runs `purga clean --yes cache`, and says how to pick what it cleans.
 
+## Desktop app
+
+`purga-app` opens a window that scans, lets you check what to clean, asks before it deletes, and cleans. It is not in the releases yet: build it from a checkout with `cargo run --release -p purga-app`. On Debian or Ubuntu, `just install-app` first installs the libraries it builds against. Its interface is a JavaScript file you can replace; [`docs/desktop-app.md`](docs/desktop-app.md) says how.
+
 ## Definitions
 
 What `purga` can clean lives in YAML files, one per tool. The built-in ones cover package caches such as `npm`, `pip`, `uv`, `cargo` and `go`, Docker, Flatpak, Nix, the systemd journal, core dumps, project build directories and more. Add your own to `definitions/` in the config directory below, no rebuild needed, and check them with `purga lint`.
@@ -142,7 +146,7 @@ What `purga` can clean lives in YAML files, one per tool. The built-in ones cove
 
 ## Where `purga` keeps its files
 
-The config directory holds your definitions and `keys.yaml`. The state directory holds the operations log.
+The config directory holds your definitions, `keys.yaml`, and your own desktop app interface in `app/`. The state directory holds the operations log, and the built-in desktop app interface in `bundled-app/`.
 
 | Directory | Linux | macOS | Windows |
 | --------- | ----- | ----- | ------- |
@@ -158,7 +162,7 @@ cargo build --release
 just ci
 ```
 
-`just ci` also lints the workflows in Docker, so it needs Docker running. The workspace has two crates: `purga-core`, the library, and `purga`, the command line.
+`just ci` also lints the workflows in Docker, so it needs Docker running. The workspace has three crates: `purga-core`, the library, `purga`, the command line, and `purga-app`, the [desktop app](docs/desktop-app.md). On Linux the app needs the window system and font libraries to build; the `install-app` recipe in the `justfile` lists them.
 
 ## License
 
