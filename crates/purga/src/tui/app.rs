@@ -1,13 +1,17 @@
 //! The tree's state: which rows are open, which items are checked, and
-//! what a key does. Nothing here draws or touches the machine.
+//! what a key or the mouse does. Nothing here draws or touches the machine.
 
 use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
 use purga_core::apply::ItemOutcome;
 use purga_core::definitions::SCHEMA_VERSION;
 use purga_core::detect::{ScanReport, TargetReport};
 use purga_core::model::{CleanupItem, Risk, SelectedItem, Selection};
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::layout::{Position, Rect};
 use ratatui::widgets::TableState;
 
 use super::keys::{self, Action, Keymap, KeysError};
@@ -50,7 +54,7 @@ pub struct CleanRun {
     pub total: usize,
 }
 
-/// What the event loop does after a key.
+/// What the event loop does after a key or a mouse event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     Nothing,
@@ -68,6 +72,25 @@ struct Ranked {
 type ItemIndex = (usize, usize, usize);
 type TargetIndex = (usize, usize);
 
+/// A second click on a row this soon after the first opens it.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+
+/// The row under a click, and the click's column inside the tree.
+struct Place {
+    index: usize,
+    row: Row,
+    column: u16,
+}
+
+/// A click on a row that checked it, and the checks before it, so a second
+/// click soon after opens the row instead.
+struct RowClick {
+    row: Row,
+    line: u16,
+    time: Instant,
+    checked: BTreeSet<ItemIndex>,
+}
+
 pub struct App {
     pub report: ScanReport,
     /// Definition files that were skipped, one line each.
@@ -82,6 +105,10 @@ pub struct App {
     pub keys: Keymap,
     /// Why `keys.yaml` was not used, when it was not.
     pub keys_problem: Option<String>,
+    /// Where the last frame drew the tree, header row included, so a
+    /// click finds its row.
+    pub table_area: Rect,
+    last_click: Option<RowClick>,
 }
 
 impl App {
@@ -100,6 +127,8 @@ impl App {
             nothing_checked: false,
             keys: Keymap::default(),
             keys_problem: None,
+            table_area: Rect::default(),
+            last_click: None,
         }
     }
 
@@ -240,6 +269,8 @@ impl App {
     /// Ctrl-C quits; any other key `held_with_ctrl_or_alt` matches does nothing,
     /// so Ctrl+y never confirms.
     pub fn handle(&mut self, key: KeyEvent) -> Request {
+        self.last_click = None;
+
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             return Request::Quit;
         }
@@ -288,10 +319,8 @@ impl App {
             Some(Action::Quit) => return Request::Quit,
             Some(Action::Rescan) => return Request::Rescan,
             Some(Action::Help) => self.screen = Screen::Help,
-            Some(Action::Down) => self
-                .table
-                .select(Some((cursor + 1).min(rows.len().saturating_sub(1)))),
-            Some(Action::Up) => self.table.select(Some(cursor.saturating_sub(1))),
+            Some(Action::Down) => self.move_down(rows.len()),
+            Some(Action::Up) => self.move_up(),
             Some(Action::Open) => self.expand(current),
             Some(Action::Close) => self.close(current, &rows),
             Some(Action::Check) => self.toggle(current),
@@ -303,6 +332,126 @@ impl App {
         }
 
         Request::Nothing
+    }
+
+    /// The wheel moves the cursor a row; a left click selects and checks the
+    /// row under it. Only the tree takes the mouse, and only these events.
+    pub fn mouse(&mut self, event: MouseEvent, now: Instant) -> Request {
+        if !matches!(
+            event.kind,
+            MouseEventKind::ScrollDown
+                | MouseEventKind::ScrollUp
+                | MouseEventKind::Down(MouseButton::Left)
+        ) {
+            return Request::Nothing;
+        }
+
+        let rows = self.rows();
+        if event.kind == MouseEventKind::Down(MouseButton::Left)
+            && let Some(previous) = self.last_click.take()
+            && now.saturating_duration_since(previous.time) < DOUBLE_CLICK
+            && event.row == previous.line
+        {
+            self.checked = previous.checked;
+            self.screen = Screen::Browse;
+            self.fold(previous.row);
+
+            return Request::Nothing;
+        }
+
+        if self.screen != Screen::Browse
+            || !self
+                .table_area
+                .contains(Position::new(event.column, event.row))
+        {
+            return Request::Nothing;
+        }
+
+        if event.kind == MouseEventKind::Down(MouseButton::Left) {
+            self.click(&rows, event, now);
+            return Request::Nothing;
+        }
+
+        self.nothing_checked = false;
+        if event.kind == MouseEventKind::ScrollDown {
+            self.move_down(rows.len());
+        } else {
+            self.move_up();
+        }
+
+        Request::Nothing
+    }
+
+    fn move_down(&mut self, rows: usize) {
+        let cursor = self.table.selected().unwrap_or(0);
+        self.table
+            .select(Some((cursor + 1).min(rows.saturating_sub(1))));
+    }
+
+    fn move_up(&mut self) {
+        let cursor = self.table.selected().unwrap_or(0);
+        self.table.select(Some(cursor.saturating_sub(1)));
+    }
+
+    /// The box checks, the arrow opens, and the rest of the row checks
+    /// until a second click opens it.
+    fn click(&mut self, rows: &[Row], event: MouseEvent, now: Instant) {
+        let Some(Place { index, row, column }) = self.place(rows, event.column, event.row) else {
+            return;
+        };
+
+        self.nothing_checked = false;
+        self.table.select(Some(index));
+
+        // The columns of the checkbox and the arrow in each kind of row `view::table_row` draws.
+        let (box_start, arrow) = match row {
+            Row::Entity(_) => (0, Some(4)),
+            Row::Target(..) => (2, Some(6)),
+            Row::Item(..) => (6, None),
+        };
+
+        if (box_start..box_start + 3).contains(&column) {
+            self.toggle(Some(row));
+            return;
+        }
+
+        if arrow == Some(column) {
+            self.fold(row);
+            return;
+        }
+
+        let checked = self.checked.clone();
+        self.toggle(Some(row));
+
+        self.last_click = Some(RowClick {
+            row,
+            line: event.row,
+            time: now,
+            checked,
+        });
+    }
+
+    fn place(&self, rows: &[Row], column: u16, line: u16) -> Option<Place> {
+        let area = self.table_area;
+        let first_row = area.y.saturating_add(1);
+        if line < first_row {
+            return None;
+        }
+
+        let index = self.table.offset() + usize::from(line - first_row);
+        let row = rows.get(index).copied()?;
+
+        Some(Place {
+            index,
+            row,
+            column: column - area.x,
+        })
+    }
+
+    fn fold(&mut self, row: Row) {
+        if !matches!(row, Row::Item(..)) && !self.open.remove(&row) {
+            self.open.insert(row);
+        }
     }
 
     fn confirm(&mut self, entity: usize, target: usize) {

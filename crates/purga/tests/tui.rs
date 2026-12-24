@@ -1,10 +1,12 @@
-//! The tree's keys against a real scan of fixture files, and what a
+//! The tree's keys and mouse against a real scan of fixture files, and what a
 //! frame shows, drawn into a buffer.
 
 #[path = "../../purga-core/tests/common/mod.rs"]
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use common::{FakeHost, Sample, TestResult, catalog, home, write};
 use purga::tui;
@@ -19,7 +21,10 @@ use purga_core::model::{Action, SelectedItem, Selection};
 use purga_core::validator::Validator;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 
 /// A safe cache and a protected one, each holding one directory.
@@ -460,6 +465,10 @@ fn an_empty_scan_says_so() -> TestResult {
         empty.contains("Nothing to clean was found. r scans again, q quits."),
         "{empty}"
     );
+
+    mouse(&mut app, MouseEventKind::ScrollDown, 0, 1);
+    mouse(&mut app, MouseEventKind::ScrollUp, 0, 1);
+    assert_eq!(screen_text(&mut app)?, empty);
 
     app = app.with_keys(Keymap::parse("rescan: [s]\nquit: [x]\n"));
     let rebound = screen_text(&mut app)?;
@@ -1615,6 +1624,430 @@ fn a_plan_the_engine_refuses_cleans_nothing_and_says_why() -> TestResult {
     );
 
     assert!(host.home.join(".cache/sample/blob").exists());
+
+    Ok(())
+}
+
+const LEFT: MouseEventKind = MouseEventKind::Down(MouseButton::Left);
+
+/// Seconds apart, so no two calls make a double click.
+fn mouse(app: &mut App, kind: MouseEventKind, column: u16, row: u16) -> Request {
+    static CLOCK: AtomicU64 = AtomicU64::new(0);
+    let time = Instant::now() + Duration::from_secs(CLOCK.fetch_add(10, Ordering::Relaxed));
+
+    app.mouse(mouse_event(kind, column, row), time)
+}
+
+/// A left click at `time`, to make or miss a double click.
+fn click(app: &mut App, column: u16, row: u16, time: Instant) {
+    app.mouse(mouse_event(LEFT, column, row), time);
+}
+
+fn mouse_event(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
+    MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }
+}
+
+#[test]
+fn the_wheel_moves_and_a_click_on_the_row_or_its_box_checks_it() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-mouse")?;
+    screen_text(&mut app)?;
+    let top = app.table_area.y + 1;
+
+    press(&mut app, "d");
+    assert!(app.nothing_checked);
+
+    mouse(&mut app, MouseEventKind::Moved, 20, top + 1);
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Right),
+        20,
+        top + 1,
+    );
+
+    assert!(app.nothing_checked);
+    assert_eq!(app.table.selected(), Some(0));
+
+    mouse(&mut app, MouseEventKind::ScrollDown, 0, top);
+    assert_eq!(app.table.selected(), Some(1));
+    assert!(!app.nothing_checked);
+
+    mouse(&mut app, MouseEventKind::ScrollUp, 0, top);
+    mouse(&mut app, MouseEventKind::ScrollUp, 0, top);
+    assert_eq!(app.table.selected(), Some(0));
+
+    let last = app.rows().len() - 1;
+    for _ in 0..=last + 1 {
+        mouse(&mut app, MouseEventKind::ScrollDown, 0, top);
+    }
+
+    assert_eq!(app.table.selected(), Some(last));
+    mouse(&mut app, MouseEventKind::ScrollUp, 0, top);
+    assert_eq!(app.table.selected(), Some(last - 1));
+
+    mouse(&mut app, LEFT, 20, top + 1);
+    assert_eq!(app.table.selected(), Some(1));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    mouse(&mut app, LEFT, 3, top + 1);
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Unchecked);
+
+    mouse(&mut app, LEFT, 3, top - 1);
+    assert_eq!(app.table.selected(), Some(1));
+
+    press(&mut app, "?");
+    mouse(&mut app, LEFT, 3, top + 2);
+    assert_eq!(app.table.selected(), Some(1));
+
+    Ok(())
+}
+
+#[test]
+fn a_click_on_the_fold_mark_opens_and_closes_the_row() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-mouse-fold")?;
+
+    // Where `mark` is on the drawn screen, so the clicks follow what is
+    //  drawn and not the columns `App::click` assumes.
+    let drawn = |app: &mut App, mark: &str| -> Result<Position, Box<dyn std::error::Error>> {
+        let text = screen_text(app)?;
+        let (line, content) = text
+            .lines()
+            .enumerate()
+            .find(|(_, content)| content.contains(mark))
+            .ok_or(format!("no `{mark}` in\n{text}"))?;
+
+        let column = content
+            .find(mark)
+            .map_or(0, |byte| content[..byte].chars().count());
+
+        Ok(Position::new(u16::try_from(column)?, u16::try_from(line)?))
+    };
+
+    let target = drawn(&mut app, "▸ Sample cache")?;
+    mouse(&mut app, LEFT, target.x, target.y);
+
+    assert!(app.is_open(Row::Target(0, 0)));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Unchecked);
+    assert_eq!(app.table.selected(), Some(1));
+
+    let entity = drawn(&mut app, "▾ Sample ")?;
+    mouse(&mut app, LEFT, entity.x, entity.y);
+
+    assert!(!app.is_open(Row::Entity(0)));
+    assert_eq!(app.rows(), [Row::Entity(0)]);
+    assert_eq!(app.table.selected(), Some(0));
+
+    Ok(())
+}
+
+#[test]
+fn the_space_after_a_box_or_an_arrow_is_the_row() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-mouse-gaps")?;
+    screen_text(&mut app)?;
+    let top = app.table_area.y + 1;
+
+    mouse(&mut app, LEFT, 7, top + 1);
+    assert!(!app.is_open(Row::Target(0, 0)));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    let first = Instant::now() + Duration::from_secs(3600);
+
+    click(&mut app, 5, top + 1, first);
+    click(&mut app, 5, top + 1, first + Duration::from_millis(100));
+    assert!(app.is_open(Row::Target(0, 0)));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    Ok(())
+}
+
+#[test]
+fn a_double_click_opens_the_row_and_keeps_its_checks() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-double-click")?;
+    screen_text(&mut app)?;
+    let top = app.table_area.y + 1;
+    let first = Instant::now();
+
+    click(&mut app, 20, top + 1, first);
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    click(&mut app, 20, top + 1, first + Duration::from_millis(300));
+    assert!(app.is_open(Row::Target(0, 0)));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Unchecked);
+
+    click(&mut app, 20, top + 1, first + Duration::from_secs(5));
+    click(&mut app, 20, top + 1, first + Duration::from_secs(6));
+    assert!(app.is_open(Row::Target(0, 0)));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Unchecked);
+
+    Ok(())
+}
+
+#[test]
+fn a_third_quick_click_or_a_click_on_another_arrow_starts_over() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-third-click")?;
+    screen_text(&mut app)?;
+    let top = app.table_area.y + 1;
+    let first = Instant::now();
+
+    click(&mut app, 20, top + 1, first);
+    click(&mut app, 20, top + 1, first + Duration::from_millis(150));
+    click(&mut app, 20, top + 1, first + Duration::from_millis(300));
+
+    assert!(app.is_open(Row::Target(0, 0)));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    let Scanned { mut app, .. } = scanned("tui-click-between")?;
+    screen_text(&mut app)?;
+
+    click(&mut app, 20, top + 1, first);
+    click(&mut app, 6, top + 2, first + Duration::from_millis(100));
+    click(&mut app, 20, top + 1, first + Duration::from_millis(200));
+
+    assert!(!app.is_open(Row::Target(0, 0)));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Unchecked);
+
+    Ok(())
+}
+
+#[test]
+fn a_double_click_on_a_protected_target_opens_it_without_asking() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-double-click-protected")?;
+    screen_text(&mut app)?;
+    let top = app.table_area.y + 1;
+    let first = Instant::now();
+
+    click(&mut app, 3, top + 1, first);
+    click(&mut app, 20, top + 2, first + Duration::from_secs(5));
+    assert_eq!(
+        app.screen,
+        Screen::ConfirmProtected {
+            entity: 0,
+            target: 1
+        }
+    );
+
+    click(&mut app, 20, top + 2, first + Duration::from_millis(5300));
+    assert_eq!(app.screen, Screen::Browse);
+    assert!(app.is_open(Row::Target(0, 1)));
+
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+    assert_eq!(app.check(Row::Target(0, 1)), Check::Unchecked);
+
+    Ok(())
+}
+
+#[test]
+fn a_click_after_a_key_is_never_a_double_click() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-mouse-after-key")?;
+    screen_text(&mut app)?;
+    let top = app.table_area.y + 1;
+    let first = Instant::now();
+
+    click(&mut app, 20, top + 1, first);
+    press(&mut app, "d");
+    assert_eq!(app.screen, Screen::ConfirmApply);
+
+    click(&mut app, 20, top + 1, first + Duration::from_millis(300));
+    assert_eq!(app.screen, Screen::ConfirmApply);
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    Ok(())
+}
+
+#[test]
+fn a_click_then_its_release_or_the_wheel_checks_the_row_once() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-mouse-release")?;
+    screen_text(&mut app)?;
+    let top = app.table_area.y + 1;
+    let first = Instant::now();
+
+    click(&mut app, 20, top + 1, first);
+
+    let release = mouse_event(MouseEventKind::Up(MouseButton::Left), 20, top + 1);
+    app.mouse(release, first + Duration::from_millis(80));
+
+    let scroll = mouse_event(MouseEventKind::ScrollDown, 20, top + 1);
+    app.mouse(scroll, first + Duration::from_millis(160));
+
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+    assert!(!app.is_open(Row::Target(0, 0)));
+    assert_eq!(app.table.selected(), Some(2));
+
+    Ok(())
+}
+
+#[test]
+fn an_item_takes_a_click_anywhere_on_it_and_never_opens() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-mouse-item")?;
+    press(&mut app, "jl");
+    screen_text(&mut app)?;
+    let top = app.table_area.y + 1;
+
+    assert_eq!(app.rows().get(2), Some(&Row::Item(0, 0, 0)));
+
+    mouse(&mut app, LEFT, 8, top + 2);
+    assert_eq!(app.table.selected(), Some(2));
+    assert_eq!(app.check(Row::Item(0, 0, 0)), Check::Checked);
+
+    let first = Instant::now();
+    click(&mut app, 10, top + 2, first);
+    assert_eq!(app.check(Row::Item(0, 0, 0)), Check::Unchecked);
+
+    click(&mut app, 10, top + 2, first + Duration::from_millis(300));
+    assert_eq!(app.check(Row::Item(0, 0, 0)), Check::Checked);
+    assert!(!app.is_open(Row::Item(0, 0, 0)));
+
+    Ok(())
+}
+
+#[test]
+fn two_quick_clicks_on_a_box_check_and_uncheck_it() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-mouse-box-twice")?;
+    screen_text(&mut app)?;
+    let top = app.table_area.y + 1;
+    let first = Instant::now();
+
+    click(&mut app, 4, top + 1, first);
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    click(&mut app, 4, top + 1, first + Duration::from_millis(300));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Unchecked);
+    assert!(!app.is_open(Row::Target(0, 0)));
+
+    let later = first + Duration::from_secs(10);
+    click(&mut app, 0, top, later);
+    assert_eq!(app.check(Row::Entity(0)), Check::Partly);
+
+    click(&mut app, 0, top, later + Duration::from_millis(300));
+    assert_eq!(app.check(Row::Entity(0)), Check::Unchecked);
+    assert!(app.is_open(Row::Entity(0)));
+
+    mouse(&mut app, LEFT, 6, top + 2);
+    let screen = screen_text(&mut app)?;
+    assert_eq!(app.rows().get(3), Some(&Row::Item(0, 1, 0)));
+
+    // Both edges of the drawn box, so the click columns can't drift from the drawing.
+    let item_line = screen.lines().nth(usize::from(top + 3)).unwrap_or_default();
+    let box_start = item_line.find("[ ]").ok_or("no box on the item line")?;
+    let first_column = u16::try_from(item_line[..box_start].chars().count())?;
+
+    let asking = Screen::ConfirmProtected {
+        entity: 0,
+        target: 1,
+    };
+
+    for (seconds, column) in [(10, first_column), (20, first_column + 2)] {
+        let time = later + Duration::from_secs(seconds);
+        click(&mut app, column, top + 3, time);
+        click(&mut app, column, top + 3, time + Duration::from_millis(300));
+        assert_eq!(app.screen, asking, "column {column}");
+
+        press(&mut app, "n");
+    }
+
+    Ok(())
+}
+
+#[test]
+fn a_click_counts_columns_from_the_left_edge_of_the_tree() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-mouse-columns")?;
+    screen_text(&mut app)?;
+    let top = app.table_area.y + 1;
+    app.table_area = Rect {
+        x: 2,
+        width: 40,
+        ..app.table_area
+    };
+
+    mouse(&mut app, LEFT, 1, top + 1);
+    mouse(&mut app, LEFT, 42, top + 1);
+    assert_eq!(app.table.selected(), Some(0));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Unchecked);
+
+    mouse(&mut app, LEFT, 8, top + 1);
+    assert!(app.is_open(Row::Target(0, 0)));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Unchecked);
+
+    Ok(())
+}
+
+#[test]
+fn the_mouse_outside_the_tree_changes_nothing() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-mouse-outside")?;
+    screen_text(&mut app)?;
+    let area = app.table_area;
+
+    let below_rows = area.y + 1 + u16::try_from(app.rows().len())?;
+    assert!(below_rows < area.bottom());
+
+    press(&mut app, "d");
+    for line in [area.y, below_rows, area.bottom()] {
+        mouse(&mut app, LEFT, 20, line);
+    }
+
+    assert!(app.nothing_checked);
+    assert!(app.checked_targets().is_empty());
+
+    for (column, line) in [
+        (0, area.y - 1),
+        (20, area.bottom()),
+        (area.right(), area.y + 1),
+    ] {
+        mouse(&mut app, MouseEventKind::ScrollDown, column, line);
+    }
+
+    assert_eq!(app.table.selected(), Some(0));
+    assert!(app.nothing_checked);
+
+    mouse(&mut app, LEFT, 20, area.y + 1);
+    assert!(!app.nothing_checked);
+
+    Ok(())
+}
+
+#[test]
+fn a_double_click_holds_when_the_tree_scrolls_between_the_clicks() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-mouse-double-scrolled")?;
+    screen_text(&mut app)?;
+    let top = app.table_area.y + 1;
+    let start = Instant::now();
+
+    click(&mut app, 20, top + 1, start);
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    *app.table.offset_mut() = 1;
+    click(&mut app, 20, top + 1, start + Duration::from_millis(100));
+    assert!(app.is_open(Row::Target(0, 0)));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Unchecked);
+
+    Ok(())
+}
+
+#[test]
+fn a_click_finds_its_row_in_a_scrolled_tree_and_not_below_it() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-mouse-scrolled")?;
+    screen_text(&mut app)?;
+    let top = app.table_area.y + 1;
+
+    mouse(&mut app, LEFT, 20, top + 3);
+    assert_eq!(app.table.selected(), Some(0));
+    assert_eq!(app.check(Row::Entity(0)), Check::Unchecked);
+
+    *app.table.offset_mut() = 1;
+    mouse(&mut app, LEFT, 20, top);
+    assert_eq!(app.table.selected(), Some(1));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    *app.table.offset_mut() = 0;
+    app.table_area.height = 2;
+
+    mouse(&mut app, LEFT, 20, top + 1);
+    assert_eq!(app.table.selected(), Some(1));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
 
     Ok(())
 }
