@@ -23,7 +23,7 @@ use purga_core::validator::Validator;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{
-    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -2476,6 +2476,21 @@ fn mouse_event(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
 }
 
 #[test]
+fn a_resize_draws_again_and_an_event_that_changes_nothing_does_not() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-events")?;
+    let now = Instant::now();
+    let mut release = KeyEvent::from(KeyCode::Char('j'));
+    release.kind = KeyEventKind::Release;
+
+    assert_eq!(app.event(Event::Resize(80, 24), now), Request::Nothing);
+    assert_eq!(app.event(Event::FocusGained, now), Request::Unchanged);
+    assert_eq!(app.event(Event::Key(release), now), Request::Unchanged);
+    assert_eq!(app.table.selected(), Some(0));
+
+    Ok(())
+}
+
+#[test]
 fn the_wheel_moves_and_a_click_on_the_row_or_its_box_checks_it() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-mouse")?;
     screen_text(&mut app)?;
@@ -2484,12 +2499,19 @@ fn the_wheel_moves_and_a_click_on_the_row_or_its_box_checks_it() -> TestResult {
     press(&mut app, "d");
     assert!(app.nothing_checked);
 
-    mouse(&mut app, MouseEventKind::Moved, 20, top + 1);
-    mouse(
-        &mut app,
-        MouseEventKind::Down(MouseButton::Right),
-        20,
-        top + 1,
+    assert_eq!(
+        mouse(&mut app, MouseEventKind::Moved, 20, top + 1),
+        Request::Unchanged
+    );
+
+    assert_eq!(
+        mouse(
+            &mut app,
+            MouseEventKind::Down(MouseButton::Right),
+            20,
+            top + 1,
+        ),
+        Request::Unchanged
     );
 
     assert!(app.nothing_checked);
