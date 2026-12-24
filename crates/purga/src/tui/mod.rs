@@ -6,9 +6,10 @@ pub mod view;
 
 use std::cell::RefCell;
 use std::io::{self, Write};
+use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
-use purga_core::apply::{self, ApplyError, Mode};
+use purga_core::apply::{self, ApplyError, ApplyReport, Mode, Outcome};
 use purga_core::detect::{self, ScanProgress};
 use purga_core::host::{Host, ToolError};
 use purga_core::model::Selection;
@@ -147,9 +148,10 @@ impl Session<'_> {
         }))
     }
 
-    /// Apply `selection` behind a message, drawing each item as it starts,
-    /// then drop the keys typed while it ran, so none of them dismisses the
-    /// result, even when reading them fails.
+    /// Apply `selection` behind a message, drawing each item as it starts and
+    /// stopping before it on a key [`App::stops`] takes, then drop the keys
+    /// typed while the last item ran, so none of them dismisses the result,
+    /// even when reading them fails.
     fn clean(&mut self, app: &mut App, selection: &Selection) -> io::Result<()> {
         let message = format!("Cleaning {}…", count(selection.items.len(), "item"));
         self.terminal
@@ -161,9 +163,11 @@ impl Session<'_> {
             self.host,
             &mut || validate_sudo(&mut terminal.borrow_mut(), self.host, &message),
             &mut |run| {
-                draw_or_clear(&mut terminal.borrow_mut(), |frame| {
+                let drawn = draw_or_clear(&mut terminal.borrow_mut(), |frame| {
                     view::draw_clean(frame, run, &app.keys);
-                })
+                });
+
+                stop_or_drawn(drawn, || stop_typed(app))
             },
         )?;
 
@@ -173,6 +177,35 @@ impl Session<'_> {
 
         Ok(())
     }
+}
+
+/// Stops the run when `stop_typed` reads a stop key, even when this draw
+/// failed; otherwise returns the error of the key read, then of `drawn`, or
+/// goes on.
+pub fn stop_or_drawn(
+    drawn: io::Result<()>,
+    stop_typed: impl FnOnce() -> io::Result<bool>,
+) -> io::Result<ControlFlow<()>> {
+    if stop_typed()? {
+        return Ok(ControlFlow::Break(()));
+    }
+
+    drawn.map(|()| ControlFlow::Continue(()))
+}
+
+/// Whether a key [`App::stops`] takes was typed since the last look; every
+/// other key is dropped.
+fn stop_typed(app: &App) -> io::Result<bool> {
+    while event::poll(Duration::ZERO)? {
+        if let Event::Key(key) = event::read()?
+            && key.kind == KeyEventKind::Press
+            && app.stops(key)
+        {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
 }
 
 /// `sudo` asks for its password on the plain terminal, so the tree
@@ -218,15 +251,16 @@ pub fn draw_or_clear<B: Backend<Error = io::Error>>(
 
 /// Cleans `selection` against the definitions as they are now, as
 /// `purga apply` does, so a definition edited since the scan refuses what it
-/// no longer offers, and passes `show` the run before each item; a refusal of
-/// the whole run is returned in `stopped`. After a failed `show` the run goes
-/// on undrawn and is still returned, since the result screen drawn next
-/// returns the error of a terminal that stays broken.
+/// no longer offers, and passes `show` the run before each item, stopping
+/// there when it breaks; a refusal of the whole run, or that stop, is
+/// returned in `stopped`. After a failed `show` the run goes on undrawn and
+/// is still returned, since the result screen drawn next returns the error
+/// of a terminal that stays broken.
 pub fn clean(
     selection: &Selection,
     host: &dyn Host,
     validate_sudo: &mut dyn FnMut() -> io::Result<Result<(), ToolError>>,
-    show: &mut dyn FnMut(&CleanRun) -> io::Result<()>,
+    show: &mut dyn FnMut(&CleanRun) -> io::Result<ControlFlow<()>>,
 ) -> io::Result<CleanRun> {
     let total = selection.items.len();
     let unchanged = |message: String| {
@@ -253,23 +287,32 @@ pub fn clean(
     }
 
     let mut drawing = true;
+    let mut stop = false;
     let result = plan.run_with(Mode::Apply, &mut |finished, next| {
         if drawing {
-            drawing = show(&CleanRun {
+            match show(&CleanRun {
                 finished: finished.to_vec(),
                 now: Some(next.clone()),
                 stopped: None,
                 total,
-            })
-            .is_ok();
+            }) {
+                Ok(flow) => stop = flow.is_break(),
+                Err(_) => drawing = false,
+            }
+        }
+
+        if stop {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
         }
     });
 
     let run = match result {
         Ok(report) => CleanRun {
+            stopped: stop.then(|| stop_message(&report)),
             finished: report.outcomes,
             now: None,
-            stopped: None,
             total,
         },
         Err(error) => {
@@ -288,4 +331,17 @@ pub fn clean(
     };
 
     Ok(run)
+}
+
+fn stop_message(report: &ApplyReport) -> String {
+    let untouched = report
+        .outcomes
+        .iter()
+        .filter(|item| item.outcome == Outcome::Untouched)
+        .count();
+
+    format!(
+        "you stopped the run: {} untouched",
+        count(untouched, "item")
+    )
 }
