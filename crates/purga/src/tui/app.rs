@@ -452,9 +452,9 @@ impl App {
             Some(Action::PageUp) => self.move_up(self.page()),
             Some(Action::Open) => self.expand(current),
             Some(Action::Close) => self.close(current, &rows),
-            Some(Action::CloseAll) => self.close_all(current),
-            Some(Action::OpenAll) => {
-                self.open_all();
+            Some(Action::CollapseAll) => self.collapse_all(current),
+            Some(Action::ExpandAll) => {
+                self.expand_all();
                 self.select_row(current);
             }
             Some(Action::Check) => self.toggle(current),
@@ -627,8 +627,8 @@ impl App {
         self.open.insert(row);
     }
 
-    /// Close every row and keep the cursor on the entity it was in.
-    fn close_all(&mut self, current: Option<Row>) {
+    /// Collapse every row and keep the cursor on the entity it was in.
+    fn collapse_all(&mut self, current: Option<Row>) {
         self.open.clear();
 
         if let Some(Row::Entity(entity) | Row::Target(entity, _) | Row::Item(entity, _, _)) =
@@ -645,7 +645,7 @@ impl App {
         }
     }
 
-    fn open_all(&mut self) {
+    fn expand_all(&mut self) {
         for (entity, report) in self.report.entities.iter().enumerate() {
             self.open.insert(Row::Entity(entity));
             self.open

@@ -25,7 +25,10 @@ const FOOTER: [(&[Action], &str); 13] = [
     (&[Action::CheckSafe], "all safe"),
     (&[Action::UncheckAll], "none"),
     (&[Action::Clean], "clean"),
-    (&[Action::CloseAll, Action::OpenAll], "close/open all"),
+    (
+        &[Action::CollapseAll, Action::ExpandAll],
+        "collapse/expand all",
+    ),
     (&[Action::Sort], "sort"),
     (&[Action::Reverse], "reverse"),
     (&[Action::CheckAll], "all"),
@@ -332,9 +335,9 @@ fn draw_table(frame: &mut Frame, app: &mut App, area: Rect) {
 
     app.table_area = area;
 
-    // `Table` keeps an offset past the rows left after `z` closes them, and draws
+    // `Table` keeps an offset past the rows left after `z` collapses them, and draws
     //  blank lines under the last rows instead of the ones above; the test
-    //  `closing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top` shows it.
+    //  `collapsing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top` shows it.
     let shown = usize::from(area.height.saturating_sub(1));
     let last_offset = rows.len().saturating_sub(shown);
     *app.table.offset_mut() = app.table.offset().min(last_offset);

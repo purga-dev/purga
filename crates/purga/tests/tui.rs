@@ -234,8 +234,8 @@ fn the_jump_keys_reach_the_ends_and_a_page_key_moves_what_the_screen_shows() -> 
 }
 
 #[test]
-fn open_all_shows_every_item_and_both_keep_the_cursor_on_its_row() -> TestResult {
-    let Scanned { app, .. } = scanned("tui-close-all")?;
+fn expand_all_shows_every_item_and_both_keep_the_cursor_on_its_row() -> TestResult {
+    let Scanned { app, .. } = scanned("tui-collapse-all")?;
     let mut report = app.report;
     report.entities.extend(report.entities.clone());
 
@@ -251,7 +251,7 @@ fn open_all_shows_every_item_and_both_keep_the_cursor_on_its_row() -> TestResult
         + entities;
 
     let screen = screen_at(&mut app, 140, 20)?;
-    assert!(screen.contains("z/Z close/open all"), "{screen}");
+    assert!(screen.contains("z/Z collapse/expand all"), "{screen}");
 
     press(&mut app, "z");
     assert_eq!(app.rows().len(), entities);
@@ -275,8 +275,8 @@ fn open_all_shows_every_item_and_both_keep_the_cursor_on_its_row() -> TestResult
 }
 
 #[test]
-fn closing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top() -> TestResult {
-    let Scanned { app, .. } = scanned("tui-close-all-scrolled")?;
+fn collapsing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top() -> TestResult {
+    let Scanned { app, .. } = scanned("tui-collapse-all-scrolled")?;
     let mut report = app.report;
     report.entities.extend(report.entities.clone());
 
@@ -2257,7 +2257,10 @@ fn question_mark_lists_the_keys_until_a_key_other_than_up_or_down() -> TestResul
     assert_eq!(app.screen, Screen::Help);
 
     let help = screen_at(&mut app, 100, 40)?;
+
     assert!(help.contains("show the keys"));
+    assert!(help.contains("collapse every row"), "{help}");
+    assert!(help.contains("expand every row"), "{help}");
     assert!(help.contains("q, esc, ctrl-c  quit"), "{help}");
 
     press(&mut app, "x");
