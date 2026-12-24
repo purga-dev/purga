@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
 use purga_core::apply::{self, ApplyError, Mode};
-use purga_core::detect;
+use purga_core::detect::{self, ScanProgress};
 use purga_core::host::{Host, ToolError};
 use purga_core::model::Selection;
 use purga_core::places::Places;
@@ -74,10 +74,25 @@ struct Session<'run> {
 
 /// Load the definitions and `keys.yaml` afresh and scan with them, so a
 /// file edited while the tree is open counts on the next scan; a refused
-/// `keys.yaml` leaves the default keys and says why.
-pub fn scan(host: &dyn Host) -> App {
+/// `keys.yaml` leaves the default keys and says why. `show` is called
+/// before each definition is read; once it fails it is not called again and
+/// the scan goes on, since the tree drawn next returns the error of a
+/// terminal that stays broken.
+pub fn scan(host: &dyn Host, show: &mut dyn FnMut(ScanProgress<'_>) -> io::Result<()>) -> App {
     let catalog = cli::load_catalog(host);
-    let report = detect::scan(&catalog, host, &Validator::for_host(host));
+
+    let mut drawing = true;
+    let report = detect::scan_with(
+        &catalog,
+        host,
+        &Validator::for_host(host),
+        &mut |progress| {
+            if drawing {
+                drawing = show(progress).is_ok();
+            }
+        },
+    );
+
     let problems = catalog.problems.iter().map(ToString::to_string).collect();
     let keys = Keymap::load(&Places::for_host(host).config.join("keys.yaml"));
 
@@ -85,8 +100,12 @@ pub fn scan(host: &dyn Host) -> App {
 }
 
 /// A fresh [`scan`] shown in the order `previous` was sorted by.
-pub fn rescan(host: &dyn Host, previous: &App) -> App {
-    let mut app = scan(host);
+pub fn rescan(
+    host: &dyn Host,
+    previous: &App,
+    show: &mut dyn FnMut(ScanProgress<'_>) -> io::Result<()>,
+) -> App {
+    let mut app = scan(host, show);
     app.order = previous.order;
 
     app
@@ -108,18 +127,24 @@ impl Session<'_> {
             match request {
                 Request::Nothing => {}
                 Request::Quit => return Ok(()),
-                Request::Rescan => app = self.scanning(|host| rescan(host, &app))?,
+                Request::Rescan => app = self.scanning(|host, show| rescan(host, &app, show))?,
                 Request::Apply(selection) => self.clean(&mut app, &selection)?,
             }
         }
     }
 
-    /// Run `scan` behind a message.
-    fn scanning(&mut self, scan: impl FnOnce(&dyn Host) -> App) -> io::Result<App> {
+    /// Run `scan` behind a message, then behind the definition it reads and
+    /// a bar.
+    fn scanning(
+        &mut self,
+        scan: impl FnOnce(&dyn Host, &mut dyn FnMut(ScanProgress<'_>) -> io::Result<()>) -> App,
+    ) -> io::Result<App> {
         self.terminal
             .draw(|frame| view::draw_message(frame, "Scanning…"))?;
 
-        Ok(scan(self.host))
+        Ok(scan(self.host, &mut |progress| {
+            draw_or_clear(self.terminal, |frame| view::draw_scan(frame, progress))
+        }))
     }
 
     /// Apply `selection` behind a message, drawing each item as it starts,
