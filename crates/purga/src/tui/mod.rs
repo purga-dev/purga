@@ -4,6 +4,7 @@ pub mod app;
 pub mod keys;
 pub mod view;
 
+use std::cell::RefCell;
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
@@ -13,12 +14,13 @@ use purga_core::host::{Host, ToolError};
 use purga_core::model::Selection;
 use purga_core::places::Places;
 use purga_core::validator::Validator;
-use ratatui::DefaultTerminal;
+use ratatui::backend::Backend;
 use ratatui::crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
 };
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{self, EnterAlternateScreen};
+use ratatui::{DefaultTerminal, Frame, Terminal};
 
 use self::app::{App, CleanRun, Request, Screen};
 use self::keys::Keymap;
@@ -120,16 +122,25 @@ impl Session<'_> {
         Ok(scan(self.host))
     }
 
-    /// Apply `selection` behind a message, then drop the keys typed while
-    /// it ran, so none of them dismisses the result, even when reading them fails.
+    /// Apply `selection` behind a message, drawing each item as it starts,
+    /// then drop the keys typed while it ran, so none of them dismisses the
+    /// result, even when reading them fails.
     fn clean(&mut self, app: &mut App, selection: &Selection) -> io::Result<()> {
         let message = format!("Cleaning {}…", count(selection.items.len(), "item"));
         self.terminal
             .draw(|frame| view::draw_message(frame, &message))?;
 
-        let run = clean(selection, self.host, &mut || {
-            validate_sudo(self.terminal, self.host, &message)
-        })?;
+        let terminal = RefCell::new(&mut *self.terminal);
+        let run = clean(
+            selection,
+            self.host,
+            &mut || validate_sudo(&mut terminal.borrow_mut(), self.host, &message),
+            &mut |run| {
+                draw_or_clear(&mut terminal.borrow_mut(), |frame| {
+                    view::draw_clean(frame, run, &app.keys);
+                })
+            },
+        )?;
 
         app.screen = Screen::Clean(run);
 
@@ -164,18 +175,39 @@ fn validate_sudo(
     Ok(validated)
 }
 
+/// Draws `render`; a failed draw drops its half written frame and clears the
+/// screen, so the next draw paints every cell. On a failed backend write
+/// ratatui returns before it swaps the buffers, so the next frame would be
+/// drawn over the failed one.
+/// <https://github.com/ratatui/ratatui/blob/e665c36cb14752a61cd777fbd06dbef8474f2add/ratatui-core/src/terminal/render.rs#L294-L305>
+pub fn draw_or_clear<B: Backend<Error = io::Error>>(
+    terminal: &mut Terminal<B>,
+    render: impl FnOnce(&mut Frame),
+) -> io::Result<()> {
+    terminal.draw(render).map(drop).or_else(|error| {
+        terminal.current_buffer_mut().reset();
+
+        terminal.clear().and(Err(error))
+    })
+}
+
 /// Cleans `selection` against the definitions as they are now, as
 /// `purga apply` does, so a definition edited since the scan refuses what it
-/// no longer offers; a refusal of the whole run is returned in `stopped`.
+/// no longer offers, and passes `show` the run before each item; a refusal of
+/// the whole run is returned in `stopped`. After a failed `show` the run goes
+/// on undrawn and is still returned, since the result screen drawn next
+/// returns the error of a terminal that stays broken.
 pub fn clean(
     selection: &Selection,
     host: &dyn Host,
     validate_sudo: &mut dyn FnMut() -> io::Result<Result<(), ToolError>>,
+    show: &mut dyn FnMut(&CleanRun) -> io::Result<()>,
 ) -> io::Result<CleanRun> {
     let total = selection.items.len();
     let unchanged = |message: String| {
         Ok(CleanRun {
             finished: Vec::new(),
+            now: None,
             stopped: Some(message),
             total,
         })
@@ -195,9 +227,23 @@ pub fn clean(
         ));
     }
 
-    let run = match plan.run(Mode::Apply) {
+    let mut drawing = true;
+    let result = plan.run_with(Mode::Apply, &mut |finished, next| {
+        if drawing {
+            drawing = show(&CleanRun {
+                finished: finished.to_vec(),
+                now: Some(next.clone()),
+                stopped: None,
+                total,
+            })
+            .is_ok();
+        }
+    });
+
+    let run = match result {
         Ok(report) => CleanRun {
             finished: report.outcomes,
+            now: None,
             stopped: None,
             total,
         },
@@ -209,6 +255,7 @@ pub fn clean(
 
             CleanRun {
                 finished,
+                now: None,
                 stopped: Some(format!("the run stopped: {error}")),
                 total,
             }

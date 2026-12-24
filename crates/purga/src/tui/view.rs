@@ -6,7 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row as TableRow, Table, Wrap};
+use ratatui::widgets::{Block, Cell, Clear, Gauge, Paragraph, Row as TableRow, Table, Wrap};
 
 use super::app::{App, Check, CleanRun, Row, Screen, SortKey};
 use super::keys::{Action, Keymap};
@@ -607,43 +607,103 @@ fn section(title: &str) -> Block<'_> {
         ))
 }
 
-fn draw_clean(frame: &mut Frame, run: &CleanRun, keys: &Keymap) {
+/// The clean as it runs, while [`CleanRun::now`] names an item, then its result.
+pub fn draw_clean(frame: &mut Frame, run: &CleanRun, keys: &Keymap) {
     let area = frame.area();
+
+    // The bar and the "Now" panel show only while the run goes.
+    let running = run.now.is_some();
+    let bar_height = u16::from(running);
 
     // The reason a run stopped can be long, so the summary wraps, and half the
     //  screen at most leaves room for the items.
     let summary = Paragraph::new(clean_summary(run)).wrap(Wrap { trim: true });
     let height = u16::try_from(summary.line_count(area.width.saturating_sub(2)) + 2)
         .unwrap_or(u16::MAX)
+        .saturating_add(bar_height)
         .min(area.height / 2);
 
-    let [top, done, footer] = Layout::vertical([
+    // A long path wraps, so the end of it, which names the item, stays.
+    let now_text = run.now.as_ref().map(|next| {
+        Paragraph::new(format!(
+            "{}/{}  {} {}",
+            next.entity_id,
+            next.target_id,
+            next.action.verb(),
+            next.action.subject()
+        ))
+        .wrap(Wrap { trim: false })
+        .block(section("Now"))
+    });
+
+    let now_height = now_text.as_ref().map_or(0, |text| {
+        u16::try_from(text.line_count(area.width.saturating_sub(2))).unwrap_or(u16::MAX)
+    });
+
+    let [top, done, now, footer] = Layout::vertical([
         Constraint::Length(height),
         Constraint::Fill(1),
+        Constraint::Length(now_height),
         Constraint::Length(1),
     ])
     .areas(area);
 
-    frame.render_widget(summary.block(section("purga, Result")), top);
+    let block = section(if running {
+        "purga, Progress"
+    } else {
+        "purga, Result"
+    });
+
+    let [text, bar] = Layout::vertical([Constraint::Fill(1), Constraint::Length(bar_height)])
+        .areas(block.inner(top));
+
+    frame.render_widget(block, top);
+    frame.render_widget(summary, text);
+    frame.render_widget(
+        Gauge::default()
+            .percent(percent(run.finished.len(), run.total))
+            .label(format!("{} of {}", run.finished.len(), run.total))
+            .gauge_style(Style::new().fg(Color::LightBlue).bg(Color::DarkGray)),
+        bar,
+    );
+
     draw_finished(frame, run, done);
 
-    frame.render_widget(
-        Paragraph::new(format!(
+    // On a short terminal the panel gets fewer rows than it needs, so it
+    //  scrolls to the last ones, which name the item.
+    if let Some(text) = now_text {
+        frame.render_widget(text.scroll((now_height.saturating_sub(now.height), 0)), now);
+    }
+
+    let footer_text = if running {
+        String::from("keys do nothing until the run ends")
+    } else {
+        format!(
             "any key scans again, {} quits",
             first_label(keys, Action::Quit)
-        ))
-        .style(Style::new().fg(Color::DarkGray)),
+        )
+    };
+
+    frame.render_widget(
+        Paragraph::new(footer_text).style(Style::new().fg(Color::DarkGray)),
         footer,
     );
+}
+
+/// `done` of `total` in whole percent; an empty run is full.
+fn percent(done: usize, total: usize) -> u16 {
+    let percent = (done * 100).checked_div(total).unwrap_or(100);
+
+    u16::try_from(percent).unwrap_or(100)
 }
 
 /// How the run ended and what it freed, then why it stopped or how many
 /// items went wrong, in red.
 fn clean_summary(run: &CleanRun) -> Vec<Line<'static>> {
-    let state = if run.stopped.is_some() {
-        "Stopped"
-    } else {
-        "Finished"
+    let state = match (&run.now, &run.stopped) {
+        (Some(_), _) => "Cleaning",
+        (None, Some(_)) => "Stopped",
+        (None, None) => "Finished",
     };
 
     let freed: Vec<Option<u64>> = run
@@ -695,9 +755,13 @@ fn draw_finished(frame: &mut Frame, run: &CleanRun, area: Rect) {
 
     if run.finished.is_empty() {
         frame.render_widget(
-            Paragraph::new("Nothing was cleaned.")
-                .style(Style::new().fg(Color::DarkGray))
-                .block(block),
+            Paragraph::new(if run.now.is_some() {
+                "Nothing has finished yet."
+            } else {
+                "Nothing was cleaned."
+            })
+            .style(Style::new().fg(Color::DarkGray))
+            .block(block),
             area,
         );
 
