@@ -47,10 +47,12 @@ pub enum Screen {
     Clean(CleanRun),
 }
 
-/// A clean that ended.
+/// A clean as it runs, or once it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CleanRun {
     pub finished: Vec<ItemOutcome>,
+    /// The item running now; `None` once the run ended.
+    pub now: Option<SelectedItem>,
     /// Why the run stopped before its first item or halfway.
     pub stopped: Option<String>,
     pub total: usize,

@@ -89,6 +89,7 @@ fn keys_file(host: &FakeHost) -> PathBuf {
 fn ended(total: usize, finished: Vec<ItemOutcome>, stopped: Option<String>) -> Screen {
     Screen::Clean(CleanRun {
         finished,
+        now: None,
         stopped,
         total,
     })
@@ -451,7 +452,13 @@ fn a_clean_reads_the_definitions_as_they_are_now() -> TestResult {
     let protected = TWO_TARGETS.replace("risk: safe", "risk: protected");
     write(&definitions(&host.home).join("sample.yaml"), &protected)?;
 
-    let run = tui::clean(&selection, &host, &mut || Ok(host.validate_sudo()))?;
+    let run = tui::clean(
+        &selection,
+        &host,
+        &mut || Ok(host.validate_sudo()),
+        &mut |_| Ok(()),
+    )?;
+
     let outcomes: Vec<&Outcome> = run.finished.iter().map(|item| &item.outcome).collect();
 
     assert_eq!(
@@ -1546,9 +1553,12 @@ fn a_clean_without_a_sudo_credential_changes_nothing() -> TestResult {
 
     write(&definitions(&home).join("sample.yaml"), &elevated_yaml())?;
 
-    let run = tui::clean(&elevated_selection(), &host, &mut || {
-        Ok(host.validate_sudo())
-    })?;
+    let run = tui::clean(
+        &elevated_selection(),
+        &host,
+        &mut || Ok(host.validate_sudo()),
+        &mut |_| Ok(()),
+    )?;
 
     assert_eq!(run.finished, []);
     assert_eq!(
@@ -1567,9 +1577,12 @@ fn a_real_clean_shows_what_it_freed() -> TestResult {
     let Scanned { mut app, host, .. } = scanned("tui-freed")?;
 
     let selection = applied(press(&mut app, "ady"))?;
-    app.screen = Screen::Clean(tui::clean(&selection, &host, &mut || {
-        Ok(host.validate_sudo())
-    })?);
+    app.screen = Screen::Clean(tui::clean(
+        &selection,
+        &host,
+        &mut || Ok(host.validate_sudo()),
+        &mut |_| Ok(()),
+    )?);
 
     let text = screen_text(&mut app)?;
 
@@ -1597,7 +1610,12 @@ fn a_clean_needing_no_sudo_never_asks_for_it() -> TestResult {
     let Scanned { mut app, host, .. } = scanned("tui-no-sudo-needed")?;
 
     let selection = applied(press(&mut app, "ady"))?;
-    let run = tui::clean(&selection, &host, &mut || Ok(host.validate_sudo()))?;
+    let run = tui::clean(
+        &selection,
+        &host,
+        &mut || Ok(host.validate_sudo()),
+        &mut |_| Ok(()),
+    )?;
 
     assert_eq!(run.finished.len(), 1);
     assert_eq!(run.stopped, None);
@@ -1642,7 +1660,12 @@ fn a_clean_that_cannot_write_its_log_keeps_what_finished() -> TestResult {
 
     write(&definitions(&home).join("sample.yaml"), &yaml)?;
 
-    let run = tui::clean(&selection, &host, &mut || Ok(host.validate_sudo()))?;
+    let run = tui::clean(
+        &selection,
+        &host,
+        &mut || Ok(host.validate_sudo()),
+        &mut |_| Ok(()),
+    )?;
 
     assert_eq!(run.finished.len(), 1);
     assert_eq!(run.total, 2);
@@ -1652,6 +1675,211 @@ fn a_clean_that_cannot_write_its_log_keeps_what_finished() -> TestResult {
             .is_some_and(|message| message.starts_with("the run stopped: ")),
         "{run:?}"
     );
+
+    Ok(())
+}
+
+#[test]
+fn the_clean_shows_the_run_before_each_item() -> TestResult {
+    let home = home("tui-clean-shown")?;
+    write(&home.join(".cache/sample/one/blob"), "1")?;
+    write(&home.join(".cache/sample/two/blob"), "2")?;
+
+    let host = FakeHost::new(&home);
+    let yaml = Sample {
+        select: r#"{ children: { dir: "{cache}/sample" } }"#,
+        ..Sample::default()
+    }
+    .yaml();
+
+    write(&definitions(&home).join("sample.yaml"), &yaml)?;
+
+    let item = |name: &str| SelectedItem {
+        entity_id: String::from("sample"),
+        target_id: String::from("cache"),
+        action: Action::Delete {
+            path: home.join(".cache/sample").join(name),
+        },
+    };
+
+    let selection = Selection {
+        schema: 1,
+        items: vec![item("one"), item("two")],
+        protected_overrides: Vec::new(),
+    };
+
+    let mut shown = Vec::new();
+    let run = tui::clean(
+        &selection,
+        &host,
+        &mut || Ok(host.validate_sudo()),
+        &mut |run| {
+            shown.push(run.clone());
+
+            Ok(())
+        },
+    )?;
+
+    let first = run.finished.first().cloned().ok_or("no outcome")?;
+    let running = |finished: Vec<ItemOutcome>, name: &str| CleanRun {
+        finished,
+        now: Some(item(name)),
+        stopped: None,
+        total: 2,
+    };
+
+    assert_eq!(
+        shown,
+        [running(Vec::new(), "one"), running(vec![first], "two")]
+    );
+
+    assert_eq!(run.now, None);
+
+    Ok(())
+}
+
+#[test]
+fn a_clean_whose_progress_cannot_be_drawn_still_returns_what_it_did() -> TestResult {
+    let home = home("tui-clean-draw-fails")?;
+    write(&home.join(".cache/sample/one/blob"), "1")?;
+    write(&home.join(".cache/sample/two/blob"), "2")?;
+
+    let host = FakeHost::new(&home);
+    let yaml = Sample {
+        select: r#"{ children: { dir: "{cache}/sample" } }"#,
+        ..Sample::default()
+    }
+    .yaml();
+
+    write(&definitions(&home).join("sample.yaml"), &yaml)?;
+
+    let item = |name: &str| SelectedItem {
+        entity_id: String::from("sample"),
+        target_id: String::from("cache"),
+        action: Action::Delete {
+            path: home.join(".cache/sample").join(name),
+        },
+    };
+
+    let selection = Selection {
+        schema: 1,
+        items: vec![item("one"), item("two")],
+        protected_overrides: Vec::new(),
+    };
+
+    let mut draws = 0;
+    let run = tui::clean(
+        &selection,
+        &host,
+        &mut || Ok(host.validate_sudo()),
+        &mut |_| {
+            draws += 1;
+
+            Err(std::io::Error::other("the terminal is gone"))
+        },
+    )?;
+
+    // The run goes on without a screen, and what it did comes back.
+    assert_eq!(draws, 1);
+    assert_eq!(run.finished.len(), 2);
+    assert_eq!(run.stopped, None);
+    assert!(!home.join(".cache/sample/two").exists());
+
+    Ok(())
+}
+
+#[test]
+fn a_running_clean_shows_its_progress_the_item_and_that_keys_do_nothing() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-clean-running")?;
+    let item = |name: &str| SelectedItem {
+        entity_id: String::from("sample"),
+        target_id: String::from("cache"),
+        action: Action::Delete {
+            path: PathBuf::from(format!("/home/alice/.cache/sample/{name}")),
+        },
+    };
+
+    let cleaned = ItemOutcome {
+        entity_id: String::from("sample"),
+        target_id: String::from("cache"),
+        action: item("one").action,
+        outcome: Outcome::Cleaned {
+            size_bytes: Some(10),
+        },
+    };
+
+    app.screen = Screen::Clean(CleanRun {
+        finished: vec![cleaned],
+        now: Some(item("two")),
+        stopped: None,
+        total: 2,
+    });
+
+    let screen = screen_text(&mut app)?;
+
+    for text in [
+        "purga, Progress",
+        "Cleaning, 1 of 2 done, 10 B freed",
+        "sample/cache  delete /home/alice/.cache/sample/two",
+        "keys do nothing until the run ends",
+    ] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
+
+    // Half of the 98 cells inside the border are filled, less the label's.
+    let bar = screen
+        .lines()
+        .find(|line| line.contains('█'))
+        .ok_or("no bar")?;
+
+    assert!(bar.contains("1 of 2"), "{screen}");
+    assert_eq!(bar.matches('█').count(), 46, "{screen}");
+
+    app.screen = Screen::Clean(CleanRun {
+        finished: Vec::new(),
+        now: Some(item("one")),
+        stopped: None,
+        total: 2,
+    });
+
+    let screen = screen_text(&mut app)?;
+
+    assert!(screen.contains("Nothing has finished yet."), "{screen}");
+
+    // A path wider than the screen wraps, so its end, the item's name, shows:
+    //  this one is 100 characters, so 2 of them go past the 98 inside the border.
+    let long = "Code/Work/client-dashboard/packages/web-frontend/packages/web/node_modules";
+
+    app.screen = Screen::Clean(CleanRun {
+        finished: Vec::new(),
+        now: Some(item(long)),
+        stopped: None,
+        total: 2,
+    });
+
+    let screen = screen_text(&mut app)?;
+
+    assert!(
+        screen.lines().any(|line| line.starts_with("│es ")),
+        "{screen}"
+    );
+
+    // On a short terminal the panel shows the path's last rows.
+    let deep = format!(
+        "{}/tail",
+        ["a", "b", "c", "d"].map(|name| name.repeat(120)).join("/")
+    );
+
+    app.screen = Screen::Clean(CleanRun {
+        finished: Vec::new(),
+        now: Some(item(&deep)),
+        stopped: None,
+        total: 2,
+    });
+
+    let short = screen_at(&mut app, 40, 9)?;
+
+    assert!(short.contains("/tail"), "{short}");
 
     Ok(())
 }
@@ -1937,7 +2165,12 @@ fn a_plan_the_engine_refuses_cleans_nothing_and_says_why() -> TestResult {
     let selection = applied(press(&mut app, "ady"))?;
     let gone = FakeHost::new(&host.home.join("missing"));
 
-    let run = tui::clean(&selection, &gone, &mut || Ok(gone.validate_sudo()))?;
+    let run = tui::clean(
+        &selection,
+        &gone,
+        &mut || Ok(gone.validate_sudo()),
+        &mut |_| Ok(()),
+    )?;
 
     assert_eq!(run.finished, []);
     assert!(
@@ -2522,6 +2755,95 @@ fn y_and_esc_bound_to_a_move_still_answer_a_confirmation() -> TestResult {
     press(&mut app, "y");
     assert_eq!(app.screen, Screen::Browse);
     assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    Ok(())
+}
+
+/// The test backend, whose next `draw` reaches the screen and then fails
+/// once `fail` is set, as a write cut off on its way.
+struct FailingBackend {
+    inner: TestBackend,
+    fail: bool,
+}
+
+/// `TestBackend` never fails, so its error has no value to convert.
+fn never(error: std::convert::Infallible) -> std::io::Error {
+    match error {}
+}
+
+impl ratatui::backend::Backend for FailingBackend {
+    type Error = std::io::Error;
+
+    fn draw<'cell, Cells>(&mut self, content: Cells) -> std::io::Result<()>
+    where
+        Cells: Iterator<Item = (u16, u16, &'cell ratatui::buffer::Cell)>,
+    {
+        self.inner.draw(content).map_err(never)?;
+
+        if std::mem::take(&mut self.fail) {
+            return Err(std::io::Error::other("the write was cut off"));
+        }
+
+        Ok(())
+    }
+
+    fn hide_cursor(&mut self) -> std::io::Result<()> {
+        self.inner.hide_cursor().map_err(never)
+    }
+
+    fn show_cursor(&mut self) -> std::io::Result<()> {
+        self.inner.show_cursor().map_err(never)
+    }
+
+    fn get_cursor_position(&mut self) -> std::io::Result<Position> {
+        self.inner.get_cursor_position().map_err(never)
+    }
+
+    fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> std::io::Result<()> {
+        self.inner.set_cursor_position(position).map_err(never)
+    }
+
+    fn clear(&mut self) -> std::io::Result<()> {
+        self.inner.clear().map_err(never)
+    }
+
+    fn clear_region(&mut self, clear_type: ratatui::backend::ClearType) -> std::io::Result<()> {
+        self.inner.clear_region(clear_type).map_err(never)
+    }
+
+    fn size(&self) -> std::io::Result<ratatui::layout::Size> {
+        self.inner.size().map_err(never)
+    }
+
+    fn window_size(&mut self) -> std::io::Result<ratatui::backend::WindowSize> {
+        self.inner.window_size().map_err(never)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush().map_err(never)
+    }
+}
+
+#[test]
+fn a_draw_after_a_failed_one_shows_nothing_of_the_failed_frame() -> TestResult {
+    let mut terminal = Terminal::new(FailingBackend {
+        inner: TestBackend::new(40, 3),
+        fail: true,
+    })?;
+
+    let failed = tui::draw_or_clear(&mut terminal, |frame| {
+        frame.render_widget("keys do nothing until the run ends", frame.area());
+    });
+
+    assert!(failed.is_err());
+
+    tui::draw_or_clear(&mut terminal, |frame| {
+        frame.render_widget("q quits", frame.area());
+    })?;
+
+    let screen = terminal.backend().inner.buffer();
+    let first_row: String = (0..40).map(|column| screen[(column, 0)].symbol()).collect();
+    assert_eq!(first_row.trim_end(), "q quits");
 
     Ok(())
 }
