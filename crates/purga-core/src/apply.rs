@@ -4,6 +4,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -74,6 +75,8 @@ pub enum Outcome {
     Failed {
         message: String,
     },
+    /// Left alone because the run was stopped before it.
+    Untouched,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
@@ -163,15 +166,16 @@ impl Plan<'_> {
     }
 
     pub fn run(&self, mode: Mode) -> Result<ApplyReport, ApplyError> {
-        self.run_with(mode, &mut |_, _| {})
+        self.run_with(mode, &mut |_, _| ControlFlow::Continue(()))
     }
 
     /// [`Plan::run`], calling `before_each` with what finished so far and
-    /// the item about to run.
+    /// the item about to run; a `Break` leaves that item and every later one
+    /// [`Outcome::Untouched`].
     pub fn run_with(
         &self,
         mode: Mode,
-        before_each: &mut dyn FnMut(&[ItemOutcome], &SelectedItem),
+        before_each: &mut dyn FnMut(&[ItemOutcome], &SelectedItem) -> ControlFlow<()>,
     ) -> Result<ApplyReport, ApplyError> {
         let log = match mode {
             Mode::Apply => Some(open_log(&self.log_path).map_err(|error| ApplyError::Log {
@@ -185,21 +189,29 @@ impl Plan<'_> {
         };
 
         let mut outcomes: Vec<ItemOutcome> = Vec::new();
+        let mut stopped = false;
         for selected in &self.selection.items {
             if outcomes.iter().any(|done| is_same(done, selected)) {
                 continue;
             }
 
-            before_each(&outcomes, selected);
+            stopped = stopped || before_each(&outcomes, selected).is_break();
+
+            let outcome = if stopped {
+                Outcome::Untouched
+            } else {
+                self.apply_item(selected, mode)
+            };
 
             let outcome = ItemOutcome {
                 entity_id: selected.entity_id.clone(),
                 target_id: selected.target_id.clone(),
                 action: selected.action.clone(),
-                outcome: self.apply_item(selected, mode),
+                outcome,
             };
 
-            if let Some(file) = &log
+            if !stopped
+                && let Some(file) = &log
                 && let Err(error) = write_line(file, self.host.now(), &outcome)
             {
                 outcomes.push(outcome);
@@ -364,6 +376,7 @@ fn write_line(mut file: &File, now: SystemTime, item: &ItemOutcome) -> io::Resul
         Outcome::Planned => ("planned", None, String::new()),
         Outcome::Refused { refusal } => ("refused", None, refusal.to_string()),
         Outcome::Failed { message } => ("failed", None, message.clone()),
+        Outcome::Untouched => ("untouched", None, String::new()),
     };
 
     let fields = [

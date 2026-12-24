@@ -4,6 +4,7 @@
 #[path = "../../purga-core/tests/common/mod.rs"]
 mod common;
 
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -456,7 +457,7 @@ fn a_clean_reads_the_definitions_as_they_are_now() -> TestResult {
         &selection,
         &host,
         &mut || Ok(host.validate_sudo()),
-        &mut |_| Ok(()),
+        &mut |_| Ok(ControlFlow::Continue(())),
     )?;
 
     let outcomes: Vec<&Outcome> = run.finished.iter().map(|item| &item.outcome).collect();
@@ -1646,7 +1647,7 @@ fn a_clean_without_a_sudo_credential_changes_nothing() -> TestResult {
         &elevated_selection(),
         &host,
         &mut || Ok(host.validate_sudo()),
-        &mut |_| Ok(()),
+        &mut |_| Ok(ControlFlow::Continue(())),
     )?;
 
     assert_eq!(run.finished, []);
@@ -1670,7 +1671,7 @@ fn a_real_clean_shows_what_it_freed() -> TestResult {
         &selection,
         &host,
         &mut || Ok(host.validate_sudo()),
-        &mut |_| Ok(()),
+        &mut |_| Ok(ControlFlow::Continue(())),
     )?);
 
     let text = screen_text(&mut app)?;
@@ -1703,7 +1704,7 @@ fn a_clean_needing_no_sudo_never_asks_for_it() -> TestResult {
         &selection,
         &host,
         &mut || Ok(host.validate_sudo()),
-        &mut |_| Ok(()),
+        &mut |_| Ok(ControlFlow::Continue(())),
     )?;
 
     assert_eq!(run.finished.len(), 1);
@@ -1753,7 +1754,7 @@ fn a_clean_that_cannot_write_its_log_keeps_what_finished() -> TestResult {
         &selection,
         &host,
         &mut || Ok(host.validate_sudo()),
-        &mut |_| Ok(()),
+        &mut |_| Ok(ControlFlow::Continue(())),
     )?;
 
     assert_eq!(run.finished.len(), 1);
@@ -1805,7 +1806,7 @@ fn the_clean_shows_the_run_before_each_item() -> TestResult {
         &mut |run| {
             shown.push(run.clone());
 
-            Ok(())
+            Ok(ControlFlow::Continue(()))
         },
     )?;
 
@@ -1823,6 +1824,89 @@ fn the_clean_shows_the_run_before_each_item() -> TestResult {
     );
 
     assert_eq!(run.now, None);
+
+    Ok(())
+}
+
+#[test]
+fn a_clean_stopped_halfway_leaves_the_rest_untouched_and_says_so() -> TestResult {
+    let home = home("tui-clean-stopped")?;
+    for name in ["one", "two", "three"] {
+        write(&home.join(".cache/sample").join(name).join("blob"), name)?;
+    }
+
+    let host = FakeHost::new(&home);
+    let yaml = Sample {
+        select: r#"{ children: { dir: "{cache}/sample" } }"#,
+        ..Sample::default()
+    }
+    .yaml();
+
+    write(&definitions(&home).join("sample.yaml"), &yaml)?;
+
+    let item = |name: &str| SelectedItem {
+        entity_id: String::from("sample"),
+        target_id: String::from("cache"),
+        action: Action::Delete {
+            path: home.join(".cache/sample").join(name),
+        },
+    };
+
+    let selection = Selection {
+        schema: 1,
+        items: vec![item("one"), item("two"), item("three")],
+        protected_overrides: Vec::new(),
+    };
+
+    let run = tui::clean(
+        &selection,
+        &host,
+        &mut || Ok(host.validate_sudo()),
+        &mut |run| {
+            Ok(if run.finished.is_empty() {
+                ControlFlow::Continue(())
+            } else {
+                ControlFlow::Break(())
+            })
+        },
+    )?;
+
+    let outcomes: Vec<&Outcome> = run.finished.iter().map(|item| &item.outcome).collect();
+
+    assert!(
+        matches!(
+            outcomes[..],
+            [
+                Outcome::Cleaned { .. },
+                Outcome::Untouched,
+                Outcome::Untouched
+            ]
+        ),
+        "{outcomes:?}"
+    );
+
+    assert_eq!(
+        run.stopped.as_deref(),
+        Some("you stopped the run: 2 items untouched")
+    );
+
+    assert!(home.join(".cache/sample/two/blob").exists());
+    assert!(home.join(".cache/sample/three/blob").exists());
+
+    Ok(())
+}
+
+#[test]
+fn the_keys_that_quit_stop_a_running_clean_and_others_do_not() -> TestResult {
+    let Scanned { app, .. } = scanned("tui-clean-stop-keys")?;
+    let key = |code: KeyCode, modifiers: KeyModifiers| KeyEvent::new(code, modifiers);
+
+    assert!(app.stops(key(KeyCode::Char('q'), KeyModifiers::NONE)));
+    assert!(app.stops(key(KeyCode::Esc, KeyModifiers::NONE)));
+    assert!(app.stops(key(KeyCode::Char('c'), KeyModifiers::CONTROL)));
+
+    assert!(!app.stops(key(KeyCode::Char('q'), KeyModifiers::CONTROL)));
+    assert!(!app.stops(key(KeyCode::Char('j'), KeyModifiers::NONE)));
 
     Ok(())
 }
@@ -1878,7 +1962,7 @@ fn a_clean_whose_progress_cannot_be_drawn_still_returns_what_it_did() -> TestRes
 }
 
 #[test]
-fn a_running_clean_shows_its_progress_the_item_and_that_keys_do_nothing() -> TestResult {
+fn a_running_clean_shows_its_progress_the_item_and_the_key_that_stops_it() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-clean-running")?;
     let item = |name: &str| SelectedItem {
         entity_id: String::from("sample"),
@@ -1910,7 +1994,7 @@ fn a_running_clean_shows_its_progress_the_item_and_that_keys_do_nothing() -> Tes
         "purga, Progress",
         "Cleaning, 1 of 2 done, 10 B freed",
         "sample/cache  delete /home/alice/.cache/sample/two",
-        "keys do nothing until the run ends",
+        "q stops the run after this item",
     ] {
         assert!(screen.contains(text), "{text}\n{screen}");
     }
@@ -1969,6 +2053,96 @@ fn a_running_clean_shows_its_progress_the_item_and_that_keys_do_nothing() -> Tes
     let short = screen_at(&mut app, 40, 9)?;
 
     assert!(short.contains("/tail"), "{short}");
+
+    Ok(())
+}
+
+#[test]
+fn a_stopped_clean_lists_what_it_left_and_what_went_wrong() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-clean-stopped-screen")?;
+    let item = |name: &str| SelectedItem {
+        entity_id: String::from("sample"),
+        target_id: String::from("cache"),
+        action: Action::Delete {
+            path: PathBuf::from(format!("/home/alice/.cache/sample/{name}")),
+        },
+    };
+
+    let cleaned = ItemOutcome {
+        entity_id: String::from("sample"),
+        target_id: String::from("cache"),
+        action: item("one").action,
+        outcome: Outcome::Cleaned {
+            size_bytes: Some(10),
+        },
+    };
+
+    // A stopped run counts only what it cleaned, and lists the rest.
+    let untouched = ItemOutcome {
+        action: item("two").action,
+        outcome: Outcome::Untouched,
+        ..cleaned.clone()
+    };
+
+    app.screen = Screen::Clean(CleanRun {
+        finished: vec![cleaned.clone(), untouched],
+        now: None,
+        stopped: Some(String::from("you stopped the run: 1 item untouched")),
+        total: 2,
+    });
+
+    let screen = screen_text(&mut app)?;
+
+    for text in [
+        "Stopped, 1 of 2 done, 10 B freed",
+        "you stopped the run: 1 item untouched",
+        "untouched  delete /home/alice/.cache/sample/two",
+    ] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
+
+    assert_eq!(
+        style_of(&mut app, "untouched  delete", "untouched")?,
+        Some(
+            Style::new()
+                .fg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD)
+        )
+    );
+
+    // A stop after a failure says both, and a list longer than the screen
+    //  gives its rows to what failed and what was cleaned before the rest.
+    let failed = ItemOutcome {
+        action: item("two").action,
+        outcome: Outcome::Failed {
+            message: String::from("Permission denied (os error 13)"),
+        },
+        ..cleaned.clone()
+    };
+
+    let rest = (0..30).map(|index| ItemOutcome {
+        action: item(&format!("later-{index}")).action,
+        outcome: Outcome::Untouched,
+        ..cleaned.clone()
+    });
+
+    app.screen = Screen::Clean(CleanRun {
+        finished: [cleaned.clone(), failed].into_iter().chain(rest).collect(),
+        now: None,
+        stopped: Some(String::from("you stopped the run: 30 items untouched")),
+        total: 32,
+    });
+
+    let screen = screen_text(&mut app)?;
+
+    for text in [
+        "you stopped the run: 30 items untouched",
+        "1 item refused or failed",
+        "cleaned    delete /home/alice/.cache/sample/one",
+        "failed     Permission denied",
+    ] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
 
     Ok(())
 }
@@ -2261,7 +2435,7 @@ fn a_plan_the_engine_refuses_cleans_nothing_and_says_why() -> TestResult {
         &selection,
         &gone,
         &mut || Ok(gone.validate_sudo()),
-        &mut |_| Ok(()),
+        &mut |_| Ok(ControlFlow::Continue(())),
     )?;
 
     assert_eq!(run.finished, []);
@@ -2938,4 +3112,21 @@ fn a_draw_after_a_failed_one_shows_nothing_of_the_failed_frame() -> TestResult {
     assert_eq!(first_row.trim_end(), "q quits");
 
     Ok(())
+}
+
+#[test]
+fn a_stop_typed_stops_the_run_whether_or_not_its_draw_failed() {
+    let failed = || Err(std::io::Error::other("the write was cut off"));
+
+    let stopped = tui::stop_or_drawn(Ok(()), || Ok(true));
+    let stopped_after_failure = tui::stop_or_drawn(failed(), || Ok(true));
+    let broken = tui::stop_or_drawn(failed(), || Ok(false));
+    let unread = tui::stop_or_drawn(Ok(()), || Err(std::io::Error::other("the key read failed")));
+    let drawn = tui::stop_or_drawn(Ok(()), || Ok(false));
+
+    assert!(matches!(stopped, Ok(ControlFlow::Break(()))));
+    assert!(matches!(stopped_after_failure, Ok(ControlFlow::Break(()))));
+    assert!(broken.is_err());
+    assert!(unread.is_err());
+    assert!(matches!(drawn, Ok(ControlFlow::Continue(()))));
 }

@@ -58,6 +58,7 @@ pub fn outcome_line(item: &ItemOutcome) -> String {
         Outcome::Planned => format!("would  {key}  {subject}"),
         Outcome::Refused { refusal } => format!("refused  {key}  {subject}: {refusal}"),
         Outcome::Failed { message } => format!("failed  {key}  {subject}: {message}"),
+        Outcome::Untouched => format!("untouched  {key}  {subject}"),
     }
 }
 

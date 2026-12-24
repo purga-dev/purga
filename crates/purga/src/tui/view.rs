@@ -689,7 +689,10 @@ pub fn draw_clean(frame: &mut Frame, run: &CleanRun, keys: &Keymap) {
     }
 
     let footer_text = if running {
-        String::from("keys do nothing until the run ends")
+        format!(
+            "{} stops the run after this item",
+            first_label(keys, Action::Quit)
+        )
     } else {
         format!(
             "any key scans again, {} quits",
@@ -718,7 +721,7 @@ fn percent(done: usize, total: usize) -> u16 {
     u16::try_from(percent).unwrap_or(100)
 }
 
-/// How the run ended and what it freed, then why it stopped or how many
+/// How the run ended and what it freed, then why it stopped and how many
 /// items went wrong, in red.
 fn clean_summary(run: &CleanRun) -> Vec<Line<'static>> {
     let state = match (&run.now, &run.stopped) {
@@ -732,16 +735,21 @@ fn clean_summary(run: &CleanRun) -> Vec<Line<'static>> {
         .iter()
         .filter_map(|item| match item.outcome {
             Outcome::Cleaned { size_bytes } => Some(size_bytes),
-            Outcome::Planned | Outcome::Refused { .. } | Outcome::Failed { .. } => None,
+            Outcome::Planned
+            | Outcome::Refused { .. }
+            | Outcome::Failed { .. }
+            | Outcome::Untouched => None,
         })
         .collect();
 
+    let done = run
+        .finished
+        .iter()
+        .filter(|item| item.outcome != Outcome::Untouched)
+        .count();
+
     let mut lines = vec![Line::from(vec![
-        Span::raw(format!(
-            "{state}, {} of {} done, ",
-            run.finished.len(),
-            run.total
-        )),
+        Span::raw(format!("{state}, {done} of {} done, ", run.total)),
         Span::styled(
             format!("{} freed", total_size(&freed)),
             Style::new()
@@ -751,13 +759,12 @@ fn clean_summary(run: &CleanRun) -> Vec<Line<'static>> {
     ])];
 
     let problems = run.finished.iter().filter(|item| is_problem(item)).count();
-    let warning = match &run.stopped {
-        Some(stopped) => Some(stopped.clone()),
-        None if problems > 0 => Some(format!("{} refused or failed", count(problems, "item"))),
-        None => None,
-    };
+    let warnings =
+        run.stopped.iter().cloned().chain(
+            (problems > 0).then(|| format!("{} refused or failed", count(problems, "item"))),
+        );
 
-    lines.extend(warning.map(|text| {
+    lines.extend(warnings.map(|text| {
         Line::styled(
             text,
             Style::new()
@@ -769,8 +776,9 @@ fn clean_summary(run: &CleanRun) -> Vec<Line<'static>> {
     lines
 }
 
-/// The last items that fit, refused and failed ones moved to the end so they
-/// take the rows first.
+/// The last items that fit, untouched ones moved to the start and refused and
+/// failed ones to the end, so the rows go to what went wrong, then to what
+/// was cleaned.
 fn draw_finished(frame: &mut Frame, run: &CleanRun, area: Rect) {
     let block = section("Done");
 
@@ -791,7 +799,7 @@ fn draw_finished(frame: &mut Frame, run: &CleanRun, area: Rect) {
 
     let room = usize::from(block.inner(area).height.saturating_sub(1));
     let mut ordered: Vec<&ItemOutcome> = run.finished.iter().collect();
-    ordered.sort_by_key(|item| is_problem(item));
+    ordered.sort_by_key(|item| (item.outcome != Outcome::Untouched, is_problem(item)));
 
     let shown = ordered
         .get(ordered.len().saturating_sub(room)..)
@@ -846,6 +854,7 @@ fn finished_cells(item: &ItemOutcome) -> FinishedCells {
             ("refused", Color::LightRed, None, Some(refusal.to_string()))
         }
         Outcome::Failed { message } => ("failed", Color::LightRed, None, Some(message.clone())),
+        Outcome::Untouched => ("untouched", Color::DarkGray, None, None),
     };
 
     let action = format!("{} {}", item.action.verb(), item.action.subject());

@@ -5,6 +5,7 @@
 mod common;
 
 use std::fs;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -544,11 +545,10 @@ fn each_item_is_announced_before_it_runs_with_what_finished() -> TestResult {
     let report = apply::plan(&chosen, &catalog(&yaml), &host)?.run_with(
         Mode::Apply,
         &mut |finished, next| {
-            let Action::Delete { path } = &next.action else {
-                return;
-            };
+            let exists = matches!(&next.action, Action::Delete { path } if path.exists());
+            announced.push((finished.to_vec(), next.clone(), exists));
 
-            announced.push((finished.to_vec(), next.clone(), path.exists()));
+            ControlFlow::Continue(())
         },
     )?;
 
@@ -558,6 +558,59 @@ fn each_item_is_announced_before_it_runs_with_what_finished() -> TestResult {
         announced,
         [(Vec::new(), one, true), (vec![first], two, true)]
     );
+
+    Ok(())
+}
+
+#[test]
+fn a_stop_leaves_the_announced_item_and_every_later_one_untouched() -> TestResult {
+    let home = home("stopped")?;
+    for name in ["one", "two", "three"] {
+        write(&home.join(".cache/sample").join(name).join("blob"), name)?;
+    }
+
+    let host = FakeHost::new(&home);
+    let yaml = Sample {
+        select: CHILDREN,
+        ..Sample::default()
+    }
+    .yaml();
+
+    let item = |name: &str| selected(delete(home.join(".cache/sample").join(name)));
+    let two = item("two");
+    let chosen = selection(vec![item("one"), two.clone(), item("three"), two.clone()]);
+
+    let mut announced = 0;
+    let report =
+        apply::plan(&chosen, &catalog(&yaml), &host)?.run_with(Mode::Apply, &mut |_, next| {
+            announced += 1;
+
+            if *next == two {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        })?;
+
+    // Nothing is announced after the stop, and the duplicate of `two` is
+    //  left out as on a full run.
+    assert_eq!(announced, 2);
+    assert!(
+        matches!(
+            outcomes(&report)[..],
+            [
+                Outcome::Cleaned { .. },
+                Outcome::Untouched,
+                Outcome::Untouched
+            ]
+        ),
+        "{report:?}"
+    );
+
+    assert!(!home.join(".cache/sample/one").exists());
+    assert!(home.join(".cache/sample/two/blob").exists());
+    assert!(home.join(".cache/sample/three/blob").exists());
+    assert_eq!(log(&home)?.lines().count(), 1);
 
     Ok(())
 }

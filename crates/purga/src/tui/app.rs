@@ -325,12 +325,18 @@ impl App {
             .collect()
     }
 
+    /// Whether `key` stops a running clean: the keys that quit its result.
+    pub fn stops(&self, key: KeyEvent) -> bool {
+        is_ctrl_c(key)
+            || (!held_with_ctrl_or_alt(key) && self.keys.action(key.code) == Some(Action::Quit))
+    }
+
     /// Ctrl-C quits; any other key `held_with_ctrl_or_alt` matches does nothing,
     /// so Ctrl+y never confirms.
     pub fn handle(&mut self, key: KeyEvent) -> Request {
         self.last_click = None;
 
-        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        if is_ctrl_c(key) {
             return Request::Quit;
         }
 
@@ -846,6 +852,10 @@ fn known_size(sizes: impl Iterator<Item = Option<u64>>) -> Option<u64> {
         (None, None) => None,
         (total, size) => Some(total.unwrap_or(0) + size.unwrap_or(0)),
     })
+}
+
+fn is_ctrl_c(key: KeyEvent) -> bool {
+    key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL)
 }
 
 /// Windows reports AltGr as Ctrl and Alt held together, so a symbol typed
