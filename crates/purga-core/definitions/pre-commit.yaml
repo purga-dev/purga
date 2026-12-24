@@ -13,7 +13,7 @@ targets:
     label: Hook environments
     description: >-
       The environments pre-commit installed for each hook. The next commit or
-      `pre-commit run` installs them again, which takes a while on the first
+      "pre-commit run" installs them again, which takes a while on the first
       commit.
     risk: safe
     os: [linux]

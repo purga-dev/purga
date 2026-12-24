@@ -14,7 +14,7 @@ targets:
     description: >-
       Store paths no profile generation and no garbage collector root uses.
       Old generations stay, so a rollback still works. The size counts the
-      paths `nix-store --gc --print-dead` lists; a file also linked from a
+      paths "nix-store --gc --print-dead" lists; a file also linked from a
       live path frees nothing.
     risk: safe
     os: [linux]

@@ -12,7 +12,7 @@ targets:
     label: Driver
     description: >-
       The driver Playwright for Go downloaded. Tests fail until its
-      `playwright install` command installs it again.
+      "playwright install" command installs it again.
     risk: risky
     os: [linux]
     owners:

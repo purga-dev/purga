@@ -13,7 +13,7 @@ targets:
     label: Old versions
     description: >-
       Binaries of earlier Claude Code versions. The newest one and the one the
-      `claude` launcher points at stay.
+      claude launcher points at stay.
     risk: safe
     os: [linux]
     select:

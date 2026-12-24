@@ -11,8 +11,8 @@ targets:
   - id: dumps
     label: Crash dumps
     description: >-
-      Memory images systemd saved when a program crashed, read by `coredumpctl
-      debug`. A dump newer than three days is kept. `systemd-tmpfiles` removes
+      Memory images systemd saved when a program crashed, read by "coredumpctl
+      debug". A dump newer than three days is kept. systemd-tmpfiles removes
       them after two weeks anyway.
     risk: risky
     os: [linux]

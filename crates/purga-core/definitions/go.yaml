@@ -11,7 +11,7 @@ targets:
   - id: build-cache
     label: Build cache
     description: >-
-      Compiled packages `go build` reuses. The next build compiles again.
+      Compiled packages "go build" reuses. The next build compiles again.
     risk: safe
 
     # Go keeps it in its user cache directory, which is `{cache}` on all three.

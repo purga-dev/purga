@@ -27,7 +27,7 @@ targets:
   - id: npx
     label: npx packages
     description: >-
-      Packages `npx` installed to run a command once. The next `npx` run
+      Packages npx installed to run a command once. The next npx run
       installs them again.
     risk: safe
     os: [linux]

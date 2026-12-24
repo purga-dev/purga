@@ -25,7 +25,7 @@ targets:
     label: Unreferenced store packages
     description: >-
       Packages in the content-addressable store that no project references.
-      `pnpm store prune` removes only those.
+      "pnpm store prune" removes only those.
     risk: safe
     os: [linux]
     owners:
