@@ -111,8 +111,27 @@ pub enum Reason {
     LauncherUnknown { launcher: String },
 }
 
+/// The definition a scan is about to read, and how far it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanProgress<'scan> {
+    /// How many definitions were read before this one.
+    pub index: usize,
+    pub total: usize,
+    pub name: &'scan str,
+}
+
 /// Scan every definition of the catalog against the host.
 pub fn scan(catalog: &Catalog, host: &dyn Host, validator: &Validator) -> ScanReport {
+    scan_with(catalog, host, validator, &mut |_| {})
+}
+
+/// [`scan`], calling `before_each` before each definition is read.
+pub fn scan_with(
+    catalog: &Catalog,
+    host: &dyn Host,
+    validator: &Validator,
+    before_each: &mut dyn FnMut(ScanProgress<'_>),
+) -> ScanReport {
     let mut scanner = Scanner {
         host,
         validator,
@@ -121,8 +140,13 @@ pub fn scan(catalog: &Catalog, host: &dyn Host, validator: &Validator) -> ScanRe
     };
 
     let mut entities = Vec::new();
-    for loaded in &catalog.definitions {
+    for (index, loaded) in catalog.definitions.iter().enumerate() {
         let definition = &loaded.definition;
+        before_each(ScanProgress {
+            index,
+            total: catalog.definitions.len(),
+            name: &definition.name,
+        });
 
         if !scanner.is_detected(definition) {
             continue;

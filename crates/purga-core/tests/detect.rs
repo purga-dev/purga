@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 mod common;
 
 use common::{DAY, FakeHost, Sample, TestResult, catalog, delete, home, strings, write};
-use purga_core::definitions::{self, Os, PathSpec, Selector, ToolPath};
+use purga_core::definitions::{self, Layer, Origin, Os, PathSpec, Selector, Source, ToolPath};
 use purga_core::detect::{self, NotCleaned, Reason, ScanReport};
 use purga_core::host::{Process, ToolError};
 use purga_core::model::Action;
@@ -44,6 +44,56 @@ fn reasons(report: &ScanReport) -> Vec<Reason> {
         .iter()
         .map(|held| held.reason.clone())
         .collect()
+}
+
+#[test]
+fn each_definition_is_announced_before_it_is_read() -> TestResult {
+    let home = home("announced")?;
+    let host = FakeHost::new(&home);
+    let source = |id: &str, name: &str, detect: &str| Source {
+        origin: Origin {
+            layer: Layer::User,
+            file: format!("{id}.yaml"),
+        },
+        text: Sample {
+            id,
+            name,
+            detect,
+            ..Sample::default()
+        }
+        .yaml(),
+    };
+
+    // "Second" is not installed, and is still announced before its check.
+    let catalog = definitions::load(
+        vec![
+            source("first", "First", "always"),
+            source("second", "Second", "{ any: [{ program: sample }] }"),
+        ],
+        &CommandPolicy::built_in(),
+    );
+
+    assert_eq!(catalog.problems, Vec::new());
+
+    let mut announced = Vec::new();
+    detect::scan_with(
+        &catalog,
+        &host,
+        &Validator::for_host(&host),
+        &mut |progress| {
+            announced.push((progress.index, progress.total, progress.name.to_owned()));
+        },
+    );
+
+    assert_eq!(
+        announced,
+        [
+            (0, 2, String::from("First")),
+            (1, 2, String::from("Second"))
+        ]
+    );
+
+    Ok(())
 }
 
 #[test]
