@@ -7,7 +7,7 @@ mod common;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use common::{FakeHost, Sample, TestResult, catalog, home, write};
 use purga::tui;
@@ -17,7 +17,7 @@ use purga::tui::view;
 use purga_core::apply::{self, ItemOutcome, Mode, Outcome, Refusal};
 use purga_core::definitions::{Catalog, Layer};
 use purga_core::detect::{self, ScanProgress};
-use purga_core::host::{Host, ToolError};
+use purga_core::host::{Host, Process, ToolError};
 use purga_core::model::{Action, Risk, SelectedItem, Selection};
 use purga_core::validator::Validator;
 use ratatui::Terminal;
@@ -2414,18 +2414,18 @@ fn help_taller_than_the_screen_scrolls_with_the_move_keys() -> TestResult {
 
     press(&mut app, "?k");
     let tall = screen_at(&mut app, 100, 40)?;
-    assert!(tall.contains(" Keys "), "{tall}");
+    assert!(tall.contains(" Help "), "{tall}");
     assert!(tall.contains(tail), "{tall}");
 
     let top = screen_at(&mut app, 100, 20)?;
-    assert!(top.contains(" Keys, ↓ shows more "), "{top}");
+    assert!(top.contains(" Help, ↓ shows more "), "{top}");
     assert!(top.contains("↓, j"), "{top}");
     assert!(!top.contains(tail), "{top}");
 
     press(&mut app, &"j".repeat(30));
     let bottom = screen_at(&mut app, 100, 20)?;
 
-    assert!(bottom.contains(" Keys "), "{bottom}");
+    assert!(bottom.contains(" Help "), "{bottom}");
     assert!(!bottom.contains("shows more"), "{bottom}");
     assert!(bottom.contains(tail), "{bottom}");
 
@@ -2443,7 +2443,7 @@ fn help_taller_than_the_screen_scrolls_with_the_move_keys() -> TestResult {
 
     app = app.with_keys(Keymap::parse("down: [n]\n"));
     let rebound = screen_at(&mut app, 100, 20)?;
-    assert!(rebound.contains(" Keys, n shows more "), "{rebound}");
+    assert!(rebound.contains(" Help, n shows more "), "{rebound}");
 
     press(&mut app, "n");
     let one_line = screen_at(&mut app, 100, 20)?;
@@ -3205,4 +3205,180 @@ fn a_stop_typed_stops_the_run_whether_or_not_its_draw_failed() {
     assert!(broken.is_err());
     assert!(unread.is_err());
     assert!(matches!(drawn, Ok(ControlFlow::Continue(()))));
+}
+
+/// A cache its running owner holds back, a new one its age gate holds back,
+/// and one whose new item is held back while its old item stays.
+const HELD_BACK: &str = "\
+schema: 1
+id: sample
+kind: toolchain
+name: Sample
+detect: always
+targets:
+  - id: cache
+    label: Sample cache
+    description: Files the sample tool downloads again.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: sample
+    select:
+      path: \"{cache}/sample\"
+    clean: delete
+  - id: fresh
+    label: Sample fresh
+    description: Files the sample tool wrote today.
+    risk: safe
+    os: [linux]
+    age_days: 7
+    select:
+      path: \"{cache}/fresh\"
+    clean: delete
+  - id: mixed
+    label: Sample mixed
+    description: Files the sample tool wrote over a month.
+    risk: safe
+    os: [linux]
+    age_days: 7
+    select:
+      children: { dir: \"{cache}/mixed\" }
+    clean: delete
+";
+
+/// A cache that finds nothing, and a cache that points into `~/.ssh`.
+const OTHER: &str = "\
+schema: 1
+id: other
+kind: toolchain
+name: Other
+detect: always
+targets:
+  - id: cache
+    label: Other cache
+    description: Files the other tool downloads again.
+    risk: safe
+    os: [linux]
+    select:
+      path: \"{cache}/none\"
+    clean: delete
+  - id: secret
+    label: Other secret
+    description: Files the other tool keeps where `OTHER_CACHE` points.
+    risk: safe
+    os: [linux]
+    select:
+      path: { env: OTHER_CACHE, default: \"{cache}/other\" }
+    clean: delete
+";
+
+/// The tree of `OTHER` and `HELD_BACK`; when `running`, the `sample` process
+/// runs and `OTHER_CACHE` points into `~/.ssh`.
+fn held_back(test: &str, running: bool) -> Result<App, Box<dyn std::error::Error>> {
+    let home = home(test)?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    write(&home.join(".cache/fresh/blob"), "x")?;
+
+    write(&home.join(".cache/mixed/old"), "x")?;
+    for new in 0..40 {
+        write(&home.join(format!(".cache/mixed/new{new}")), "x")?;
+    }
+
+    std::fs::File::options()
+        .write(true)
+        .open(home.join(".cache/mixed/old"))?
+        .set_modified(SystemTime::now() - Duration::from_secs(30 * 86_400))?;
+
+    let mut host = FakeHost::new(&home);
+    host.now = SystemTime::now();
+    if running {
+        write(&home.join(".ssh/id_sample"), "secret")?;
+        host.env.insert(
+            String::from("OTHER_CACHE"),
+            home.join(".ssh").display().to_string(),
+        );
+
+        host.processes = Some(vec![Process {
+            name: String::from("sample"),
+            command_line: String::from("sample serve"),
+        }]);
+    }
+
+    let mut catalog = catalog(OTHER);
+    catalog
+        .definitions
+        .extend(common::catalog(HELD_BACK).definitions);
+
+    let report = detect::scan(&catalog, &host, &Validator::for_host(&host));
+
+    Ok(App::new(report, Vec::new()))
+}
+
+#[test]
+fn the_header_counts_the_targets_the_scan_left_out_and_the_help_says_why() -> TestResult {
+    let mut app = held_back("tui-held-back", true)?;
+
+    let browse = screen_at(&mut app, 120, 20)?;
+    assert!(
+        browse.contains("3 targets held back, ? says why"),
+        "{browse}"
+    );
+
+    assert!(browse.contains("Sample mixed"), "{browse}");
+    assert_eq!(
+        style_of(&mut app, "held back", "3 targets")?,
+        Some(Style::new().fg(Color::Yellow)),
+    );
+
+    let narrow = screen_at(&mut app, 80, 24)?;
+    let header: Vec<&str> = narrow.lines().take(2).map(str::trim_end).collect();
+    assert!(
+        header.join(" ").contains("3 targets held back, ? says why"),
+        "{narrow}"
+    );
+
+    press(&mut app, "?");
+    let help = screen_at(&mut app, 120, 40)?;
+
+    assert!(help.contains(" Help "), "{help}");
+    assert!(help.contains("What the scan held back:"), "{help}");
+    assert!(
+        help.contains("Sample, Sample cache: `sample` is running"),
+        "{help}"
+    );
+
+    assert!(
+        help.contains("Sample, Sample fresh: 1 item changed in the last 7 days"),
+        "{help}"
+    );
+
+    assert!(
+        help.contains("Sample, Sample mixed: 40 items changed in the last 7 days"),
+        "{help}"
+    );
+
+    assert_eq!(help.matches("Sample, Sample mixed").count(), 1, "{help}");
+    assert!(
+        help.contains("Other, Other secret, ") && help.contains("refused: path"),
+        "{help}"
+    );
+
+    assert!(
+        help.find("Sample, Sample cache") < help.find("Other, Other secret"),
+        "{help}"
+    );
+
+    assert!(
+        help.find("Sample, Sample cache") < help.find("Sample, Sample fresh"),
+        "{help}"
+    );
+
+    let keys = screen_at(&mut app, 100, 40)?;
+    assert!(keys.contains("↓, j"), "{keys}");
+
+    let mut idle = held_back("tui-held-back-idle", false)?.with_keys(Keymap::parse("help: [h]\n"));
+    let idle = screen_at(&mut idle, 120, 20)?;
+    assert!(idle.contains("1 target held back, h says why"), "{idle}");
+
+    Ok(())
 }

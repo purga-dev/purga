@@ -4,7 +4,7 @@ use std::path::Path;
 
 use purga_core::apply::{ItemOutcome, Outcome};
 use purga_core::definitions::{Layer, Origin};
-use purga_core::detect::ScanProgress;
+use purga_core::detect::{NotCleaned, Reason, ScanProgress, ScanReport};
 use purga_core::model::Risk;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
@@ -48,6 +48,9 @@ const DETAILS_LINES: usize = 4;
 /// The most lines the footer wraps to.
 const FOOTER_LINES: usize = 3;
 
+/// The most lines the header wraps to.
+const HEADER_LINES: usize = 2;
+
 /// The tree's columns by terminal width: `Items` goes below the first
 /// width and `Risk` below the second, so names keep room.
 const COLUMNS: [(u16, &[usize]); 2] = [(70, &[0, 1, 2, 3]), (50, &[0, 1, 2])];
@@ -80,15 +83,19 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     let footer_height = u16::try_from(footer_lines.len().clamp(1, footer_room)).unwrap_or(1);
 
+    let header_pane = Paragraph::new(header_line(app)).wrap(Wrap { trim: true });
+    let header_lines = header_pane.line_count(area.width).clamp(1, HEADER_LINES);
+    let header_height = u16::try_from(header_lines).unwrap_or(1);
+
     let [header, body, details, footer] = Layout::vertical([
-        Constraint::Length(1),
+        Constraint::Length(header_height),
         Constraint::Fill(1),
         Constraint::Length(details_height),
         Constraint::Length(footer_height),
     ])
     .areas(area);
 
-    frame.render_widget(Paragraph::new(header_line(app)), header);
+    frame.render_widget(header_pane, header);
     draw_table(frame, app, body);
     frame.render_widget(
         details_pane.block(Block::bordered().title(" Details ")),
@@ -134,7 +141,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             question: Some("y clean, esc goes back"),
         },
         Screen::Help => Dialog {
-            title: "Keys",
+            title: "Help",
             body: help_text(app),
             question: None,
         },
@@ -216,6 +223,18 @@ fn header_line(app: &App) -> Line<'static> {
         ));
     }
 
+    let held = left_out(&app.report);
+    if held > 0 {
+        spans.push(Span::styled(
+            format!(
+                "  {} held back, {} says why",
+                count(held, "target"),
+                first_label(&app.keys, Action::Help)
+            ),
+            Style::new().fg(Color::Yellow),
+        ));
+    }
+
     if app.keys_problem.is_some() {
         spans.push(Span::styled(
             "  keys.yaml not used, ? says why",
@@ -286,6 +305,88 @@ fn packed(entries: &[String], width: u16) -> Vec<String> {
     lines
 }
 
+/// "Sample, Sample cache" and then `tail`; every held target is in the
+/// report, with no items when the hold is about the whole target.
+fn held_back_line(report: &ScanReport, held: &NotCleaned, tail: &str) -> Option<String> {
+    let entity = report
+        .entities
+        .iter()
+        .find(|entity| entity.id == held.entity_id)?;
+
+    let target = entity
+        .targets
+        .iter()
+        .find(|target| target.id == held.target_id)?;
+
+    Some(format!("{}, {}{tail}", entity.name, target.label))
+}
+
+/// What the scan held back, whole targets first; the too-new items of one
+/// target share a line, since a used project holds dozens of them.
+fn held_back_lines(report: &ScanReport) -> Vec<String> {
+    let (too_young, mut others): (Vec<&NotCleaned>, Vec<&NotCleaned>) = report
+        .not_cleaned
+        .iter()
+        .partition(|held| matches!(held.reason, Reason::TooYoung { .. }));
+
+    others.sort_by_key(|held| held.item.is_some());
+
+    let mut lines: Vec<String> = others
+        .iter()
+        .filter_map(|held| {
+            let item = held
+                .item
+                .as_ref()
+                .map_or_else(String::new, |item| format!(", {item}"));
+
+            held_back_line(report, held, &format!("{item}: {}", held.reason))
+        })
+        .collect();
+
+    for (index, held) in too_young.iter().enumerate() {
+        let same_target = |other: &&NotCleaned| {
+            other.entity_id == held.entity_id && other.target_id == held.target_id
+        };
+
+        let Reason::TooYoung { age_days, .. } = held.reason else {
+            continue;
+        };
+
+        if too_young.iter().take(index).any(same_target) {
+            continue;
+        }
+
+        let changed = count(
+            too_young.iter().filter(|other| same_target(other)).count(),
+            "item",
+        );
+
+        lines.extend(held_back_line(
+            report,
+            held,
+            &format!(": {changed} changed in the last {age_days} days"),
+        ));
+    }
+
+    lines
+}
+
+/// How many held-back targets the tree leaves out, since they offer no item.
+fn left_out(report: &ScanReport) -> usize {
+    report
+        .entities
+        .iter()
+        .flat_map(|entity| entity.targets.iter().map(move |target| (entity, target)))
+        .filter(|(entity, target)| {
+            target.items.is_empty()
+                && report
+                    .not_cleaned
+                    .iter()
+                    .any(|held| held.entity_id == entity.id && held.target_id == target.id)
+        })
+        .count()
+}
+
 fn help_text(app: &App) -> String {
     let mut text = app
         .keys_problem
@@ -293,6 +394,15 @@ fn help_text(app: &App) -> String {
         .map_or_else(String::new, |problem| {
             format!("keys.yaml not used, the defaults hold: {problem}\n\n")
         });
+
+    let held = held_back_lines(&app.report);
+
+    if !held.is_empty() {
+        text.push_str(&format!(
+            "What the scan held back:\n{}\n\n",
+            held.join("\n")
+        ));
+    }
 
     let labels: Vec<String> = Action::ALL
         .into_iter()
