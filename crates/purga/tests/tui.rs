@@ -15,7 +15,7 @@ use purga::tui::app::{App, Check, CleanRun, Request, Row, Screen};
 use purga::tui::keys::Keymap;
 use purga::tui::view;
 use purga_core::apply::{self, ItemOutcome, Mode, Outcome, Refusal};
-use purga_core::definitions::Catalog;
+use purga_core::definitions::{Catalog, Layer};
 use purga_core::detect::{self, ScanProgress};
 use purga_core::host::{Host, ToolError};
 use purga_core::model::{Action, Risk, SelectedItem, Selection};
@@ -23,7 +23,7 @@ use purga_core::validator::Validator;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{
-    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -234,8 +234,8 @@ fn the_jump_keys_reach_the_ends_and_a_page_key_moves_what_the_screen_shows() -> 
 }
 
 #[test]
-fn open_all_shows_every_item_and_both_keep_the_cursor_on_its_row() -> TestResult {
-    let Scanned { app, .. } = scanned("tui-close-all")?;
+fn expand_all_shows_every_item_and_both_keep_the_cursor_on_its_row() -> TestResult {
+    let Scanned { app, .. } = scanned("tui-collapse-all")?;
     let mut report = app.report;
     report.entities.extend(report.entities.clone());
 
@@ -251,7 +251,7 @@ fn open_all_shows_every_item_and_both_keep_the_cursor_on_its_row() -> TestResult
         + entities;
 
     let screen = screen_at(&mut app, 140, 20)?;
-    assert!(screen.contains("z/Z close/open all"), "{screen}");
+    assert!(screen.contains("z/Z collapse/expand all"), "{screen}");
 
     press(&mut app, "z");
     assert_eq!(app.rows().len(), entities);
@@ -275,8 +275,8 @@ fn open_all_shows_every_item_and_both_keep_the_cursor_on_its_row() -> TestResult
 }
 
 #[test]
-fn closing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top() -> TestResult {
-    let Scanned { app, .. } = scanned("tui-close-all-scrolled")?;
+fn collapsing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top() -> TestResult {
+    let Scanned { app, .. } = scanned("tui-collapse-all-scrolled")?;
     let mut report = app.report;
     report.entities.extend(report.entities.clone());
 
@@ -361,7 +361,13 @@ fn a_protected_target_is_checked_only_after_y() -> TestResult {
     );
 
     let asked = screen_text(&mut app)?;
-    assert!(asked.contains("`Sample keep` is protected."), "{asked}");
+    assert!(
+        asked.contains("\"Sample keep\" is protected: it may hold data you want."),
+        "{asked}"
+    );
+
+    assert!(asked.contains("A clean deletes it for good."), "{asked}");
+    assert!(!asked.contains('`'), "{asked}");
     assert!(asked.contains("y check it, esc cancels"), "{asked}");
 
     press(&mut app, "n");
@@ -553,8 +559,25 @@ fn the_frame_shows_targets_with_risk_and_the_checked_total() -> TestResult {
         Some(Style::new().fg(Color::DarkGray))
     );
 
-    assert!(text.contains("user sample.yaml, tags: "), "{text}");
+    assert!(
+        text.contains("From: your own sample definition, tags: "),
+        "{text}"
+    );
+
     assert!(text.contains("↓/↑ move"), "{text}");
+
+    app.report
+        .entities
+        .get_mut(0)
+        .ok_or("no entity")?
+        .origin
+        .layer = Layer::BuiltIn;
+
+    let built_in = screen_text(&mut app)?;
+    assert!(
+        built_in.contains("From: built-in sample definition, tags: "),
+        "{built_in}"
+    );
 
     for (width, height) in [(30, 10), (60, 12)] {
         let short = screen_at(&mut app, width, height)?;
@@ -631,7 +654,7 @@ fn a_finished_clean_shows_each_item_and_ends_on_any_key() -> TestResult {
     app.screen = ended(1, report.outcomes, None);
     let done = screen_text(&mut app)?;
 
-    assert!(done.contains("Finished, 1 of 1 done, "), "{done}");
+    assert!(done.contains("Finished, 1 of 1 cleaned, "), "{done}");
     assert!(!done.contains(" 0 B freed"), "{done}");
     assert!(
         has_line(&done, &["sample/cache", "cleaned", "delete "]),
@@ -686,7 +709,7 @@ fn a_finished_clean_shows_each_item_and_ends_on_any_key() -> TestResult {
     let stopped = screen_text(&mut app)?;
 
     assert!(stopped.contains("the run stopped: disk full"), "{stopped}");
-    assert!(stopped.contains("Stopped, 0 of 1 done"), "{stopped}");
+    assert!(stopped.contains("Stopped, 0 of 1 cleaned"), "{stopped}");
     assert!(!stopped.contains("Finished"), "{stopped}");
 
     assert_eq!(
@@ -758,7 +781,7 @@ fn the_scan_screen_names_the_definition_and_fills_a_bar() -> TestResult {
 
     assert_eq!(
         rows.get(5).map(String::as_str),
-        Some("██████████       1 of 4                 "),
+        Some("██████████    1 of 4 done               "),
         "a quarter of the bar is filled"
     );
 
@@ -848,12 +871,12 @@ fn the_details_pane_fits_its_text_and_says_what_the_risk_means() -> TestResult {
     let item = screen_at(&mut app, 300, 20)?;
 
     assert!(
-        target.contains("risk safe: the tool rebuilds it by itself"),
+        target.contains("Risk: safe (the tool rebuilds it by itself)"),
         "{target}"
     );
 
     assert!(
-        item.contains("risk safe: the tool rebuilds it by itself"),
+        item.contains("Risk: safe (the tool rebuilds it by itself)"),
         "{item}"
     );
 
@@ -873,7 +896,7 @@ fn a_path_too_long_for_the_details_pane_keeps_the_risk_line() -> TestResult {
     press(&mut app, "jlj");
     let item = screen_at(&mut app, 30, 20)?;
 
-    assert!(item.contains("risk safe"), "{item}");
+    assert!(item.contains("Risk: safe"), "{item}");
 
     Ok(())
 }
@@ -892,7 +915,17 @@ fn a_folded_entity_shows_the_highest_risk_of_its_targets() -> TestResult {
         .ok_or("no entity row")?;
 
     assert!(entity.contains("protected"), "{folded}");
-    assert!(folded.contains("highest risk inside protected"), "{folded}");
+    assert!(
+        folded.contains("Highest risk inside: protected ("),
+        "{folded}"
+    );
+
+    let wide = screen_at(&mut app, 300, 20)?;
+
+    assert!(
+        wide.contains("it may hold data you want, so purga asks before checking it"),
+        "{wide}"
+    );
 
     Ok(())
 }
@@ -1005,6 +1038,7 @@ fn a_refused_or_failed_item_shows_its_reason_and_the_run_ends_in_red() -> TestRe
         "{screen}"
     );
 
+    assert!(screen.contains("Finished, 0 of 2 cleaned, "), "{screen}");
     assert!(screen.contains("2 items refused or failed"), "{screen}");
 
     for (line, text, modifier) in [
@@ -1118,7 +1152,7 @@ fn the_clean_table_reads_target_size_result_and_action_from_the_left() -> TestRe
     assert!(row.starts_with("│sample/store"), "{wide}");
     assert!(!row.contains("size unknown"), "{wide}");
     assert!(
-        wide.contains("Finished, 1 of 1 done, size unknown freed"),
+        wide.contains("Finished, 1 of 1 cleaned, size unknown freed"),
         "{wide}"
     );
 
@@ -1462,7 +1496,7 @@ fn skipped_definition_files_show_in_yellow() -> TestResult {
     assert!(screen_text(&mut app)?.contains("1 definition file"));
 
     assert_eq!(
-        style_of(&mut app, "skipped, see", "1 definition file")?,
+        style_of(&mut app, "skipped, purga lint", "1 definition file")?,
         Some(Style::new().fg(Color::Yellow))
     );
 
@@ -1636,7 +1670,7 @@ fn a_target_cleaned_under_sudo_says_so() -> TestResult {
 }
 
 #[test]
-fn a_clean_without_a_sudo_credential_changes_nothing() -> TestResult {
+fn a_cancelled_or_missing_sudo_cleans_nothing_and_says_so_plainly() -> TestResult {
     let home = home("tui-no-sudo")?;
     let mut host = FakeHost::new(&home);
     host.sudo = Err(ToolError::Status(String::from("exit status: 1")));
@@ -1653,10 +1687,25 @@ fn a_clean_without_a_sudo_credential_changes_nothing() -> TestResult {
     assert_eq!(run.finished, []);
     assert_eq!(
         run.stopped.as_deref(),
-        Some("`sudo` has no credential, nothing was changed: exited with exit status: 1")
+        Some("sudo did not give permission, so nothing was cleaned.")
     );
 
     assert_eq!(host.sudo_prompts.get(), 1);
+    assert_eq!(host.runs.borrow().len(), 0);
+
+    host.sudo = Err(ToolError::Start(String::from("No such file or directory")));
+    let run = tui::clean(
+        &elevated_selection(),
+        &host,
+        &mut || Ok(host.validate_sudo()),
+        &mut |_| Ok(ControlFlow::Continue(())),
+    )?;
+
+    assert_eq!(
+        run.stopped.as_deref(),
+        Some("sudo could not run, so nothing was cleaned: cannot start: No such file or directory")
+    );
+
     assert_eq!(host.runs.borrow().len(), 0);
 
     Ok(())
@@ -1676,7 +1725,7 @@ fn a_real_clean_shows_what_it_freed() -> TestResult {
 
     let text = screen_text(&mut app)?;
 
-    assert!(text.contains("Finished, 1 of 1 done, "), "{text}");
+    assert!(text.contains("Finished, 1 of 1 cleaned, "), "{text}");
     assert!(text.contains(" freed"), "{text}");
     assert!(!text.contains(" 0 B freed"), "{text}");
     assert!(!text.contains("size unknown"), "{text}");
@@ -1992,7 +2041,7 @@ fn a_running_clean_shows_its_progress_the_item_and_the_key_that_stops_it() -> Te
 
     for text in [
         "purga, Progress",
-        "Cleaning, 1 of 2 done, 10 B freed",
+        "Cleaning, 1 of 2 cleaned, 10 B freed",
         "sample/cache  delete /home/alice/.cache/sample/two",
         "q stops the run after this item",
     ] {
@@ -2005,8 +2054,8 @@ fn a_running_clean_shows_its_progress_the_item_and_the_key_that_stops_it() -> Te
         .find(|line| line.contains('█'))
         .ok_or("no bar")?;
 
-    assert!(bar.contains("1 of 2"), "{screen}");
-    assert_eq!(bar.matches('█').count(), 46, "{screen}");
+    assert!(bar.contains("1 of 2 done"), "{screen}");
+    assert_eq!(bar.matches('█').count(), 43, "{screen}");
 
     app.screen = Screen::Clean(CleanRun {
         finished: Vec::new(),
@@ -2094,7 +2143,7 @@ fn a_stopped_clean_lists_what_it_left_and_what_went_wrong() -> TestResult {
     let screen = screen_text(&mut app)?;
 
     for text in [
-        "Stopped, 1 of 2 done, 10 B freed",
+        "Stopped, 1 of 2 cleaned, 10 B freed",
         "you stopped the run: 1 item untouched",
         "untouched  delete /home/alice/.cache/sample/two",
     ] {
@@ -2208,7 +2257,10 @@ fn question_mark_lists_the_keys_until_a_key_other_than_up_or_down() -> TestResul
     assert_eq!(app.screen, Screen::Help);
 
     let help = screen_at(&mut app, 100, 40)?;
+
     assert!(help.contains("show the keys"));
+    assert!(help.contains("collapse every row"), "{help}");
+    assert!(help.contains("expand every row"), "{help}");
     assert!(help.contains("q, esc, ctrl-c  quit"), "{help}");
 
     press(&mut app, "x");
@@ -2316,9 +2368,11 @@ fn a_refused_keys_file_is_named_in_the_header_and_explained_in_the_help() -> Tes
     press(&mut app, "?");
     let help = screen_text(&mut app)?;
     assert!(
-        help.contains("keys.yaml not used, the defaults hold: `jump` is not an action"),
+        help.contains("keys.yaml not used, the defaults hold: \"jump\" is not an action"),
         "{help}"
     );
+
+    assert!(!help.contains('`'), "{help}");
 
     Ok(())
 }
@@ -2356,7 +2410,7 @@ fn a_long_key_list_keeps_a_gap_before_its_action() -> TestResult {
 #[test]
 fn help_taller_than_the_screen_scrolls_with_the_move_keys() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-help-scroll")?;
-    let tail = "Nothing is cleaned before the review screen gets `y`.";
+    let tail = "Nothing is cleaned until you press y on the review screen.";
 
     press(&mut app, "?k");
     let tall = screen_at(&mut app, 100, 40)?;
@@ -2476,6 +2530,21 @@ fn mouse_event(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
 }
 
 #[test]
+fn a_resize_draws_again_and_an_event_that_changes_nothing_does_not() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-events")?;
+    let now = Instant::now();
+    let mut release = KeyEvent::from(KeyCode::Char('j'));
+    release.kind = KeyEventKind::Release;
+
+    assert_eq!(app.event(Event::Resize(80, 24), now), Request::Nothing);
+    assert_eq!(app.event(Event::FocusGained, now), Request::Unchanged);
+    assert_eq!(app.event(Event::Key(release), now), Request::Unchanged);
+    assert_eq!(app.table.selected(), Some(0));
+
+    Ok(())
+}
+
+#[test]
 fn the_wheel_moves_and_a_click_on_the_row_or_its_box_checks_it() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-mouse")?;
     screen_text(&mut app)?;
@@ -2484,12 +2553,19 @@ fn the_wheel_moves_and_a_click_on_the_row_or_its_box_checks_it() -> TestResult {
     press(&mut app, "d");
     assert!(app.nothing_checked);
 
-    mouse(&mut app, MouseEventKind::Moved, 20, top + 1);
-    mouse(
-        &mut app,
-        MouseEventKind::Down(MouseButton::Right),
-        20,
-        top + 1,
+    assert_eq!(
+        mouse(&mut app, MouseEventKind::Moved, 20, top + 1),
+        Request::Unchanged
+    );
+
+    assert_eq!(
+        mouse(
+            &mut app,
+            MouseEventKind::Down(MouseButton::Right),
+            20,
+            top + 1,
+        ),
+        Request::Unchanged
     );
 
     assert!(app.nothing_checked);

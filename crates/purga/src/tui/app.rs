@@ -9,7 +9,7 @@ use purga_core::definitions::SCHEMA_VERSION;
 use purga_core::detect::{ScanReport, TargetReport};
 use purga_core::model::{CleanupItem, Risk, SelectedItem, Selection};
 use ratatui::crossterm::event::{
-    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::{Position, Rect};
 use ratatui::widgets::TableState;
@@ -62,6 +62,10 @@ pub struct CleanRun {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     Nothing,
+    /// The event changes nothing on screen, so the loop skips the draw;
+    /// mouse capture reports every move, and a draw for each backs the
+    /// queue up behind the keys.
+    Unchanged,
     Quit,
     Rescan,
     Apply(Selection),
@@ -331,6 +335,17 @@ impl App {
             || (!held_with_ctrl_or_alt(key) && self.keys.action(key.code) == Some(Action::Quit))
     }
 
+    /// What a terminal event asks for; a resize changes nothing in the
+    /// tree but still needs a draw at the new size.
+    pub fn event(&mut self, event: Event, now: Instant) -> Request {
+        match event {
+            Event::Key(key) if key.kind == KeyEventKind::Press => self.handle(key),
+            Event::Mouse(mouse) => self.mouse(mouse, now),
+            Event::Resize(..) => Request::Nothing,
+            _ => Request::Unchanged,
+        }
+    }
+
     /// Ctrl-C quits; any other key `held_with_ctrl_or_alt` matches does nothing,
     /// so Ctrl+y never confirms.
     pub fn handle(&mut self, key: KeyEvent) -> Request {
@@ -437,9 +452,9 @@ impl App {
             Some(Action::PageUp) => self.move_up(self.page()),
             Some(Action::Open) => self.expand(current),
             Some(Action::Close) => self.close(current, &rows),
-            Some(Action::CloseAll) => self.close_all(current),
-            Some(Action::OpenAll) => {
-                self.open_all();
+            Some(Action::CollapseAll) => self.collapse_all(current),
+            Some(Action::ExpandAll) => {
+                self.expand_all();
                 self.select_row(current);
             }
             Some(Action::Check) => self.toggle(current),
@@ -478,7 +493,7 @@ impl App {
                 | MouseEventKind::ScrollUp
                 | MouseEventKind::Down(MouseButton::Left)
         ) {
-            return Request::Nothing;
+            return Request::Unchanged;
         }
 
         let rows = self.rows();
@@ -612,8 +627,8 @@ impl App {
         self.open.insert(row);
     }
 
-    /// Close every row and keep the cursor on the entity it was in.
-    fn close_all(&mut self, current: Option<Row>) {
+    /// Collapse every row and keep the cursor on the entity it was in.
+    fn collapse_all(&mut self, current: Option<Row>) {
         self.open.clear();
 
         if let Some(Row::Entity(entity) | Row::Target(entity, _) | Row::Item(entity, _, _)) =
@@ -630,7 +645,7 @@ impl App {
         }
     }
 
-    fn open_all(&mut self) {
+    fn expand_all(&mut self) {
         for (entity, report) in self.report.entities.iter().enumerate() {
             self.open.insert(Row::Entity(entity));
             self.open

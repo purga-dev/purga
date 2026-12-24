@@ -115,18 +115,18 @@ pub fn rescan(
 impl Session<'_> {
     fn run(&mut self) -> io::Result<()> {
         let mut app = self.scanning(scan)?;
+        let mut draw = true;
 
         loop {
-            self.terminal.draw(|frame| view::draw(frame, &mut app))?;
+            if draw {
+                self.terminal.draw(|frame| view::draw(frame, &mut app))?;
+            }
 
-            let request = match event::read()? {
-                Event::Key(key) if key.kind == KeyEventKind::Press => app.handle(key),
-                Event::Mouse(mouse) => app.mouse(mouse, Instant::now()),
-                _ => continue,
-            };
+            let request = app.event(event::read()?, Instant::now());
+            draw = request != Request::Unchanged;
 
             match request {
-                Request::Nothing => {}
+                Request::Nothing | Request::Unchanged => {}
                 Request::Quit => return Ok(()),
                 Request::Rescan => app = self.scanning(|host, show| rescan(host, &app, show))?,
                 Request::Apply(selection) => self.clean(&mut app, &selection)?,
@@ -220,7 +220,7 @@ fn validate_sudo(
     terminal.show_cursor()?;
     writeln!(
         io::stdout(),
-        "purga: a checked item runs under `sudo`, which may ask for your password"
+        "purga: a checked item runs under sudo, which may ask for your password"
     )?;
 
     let validated = host.validate_sudo();
@@ -281,9 +281,12 @@ pub fn clean(
     if plan.needs_elevation()
         && let Err(error) = validate_sudo()?
     {
-        return unchanged(format!(
-            "`sudo` has no credential, nothing was changed: {error}"
-        ));
+        return unchanged(match error {
+            ToolError::Status(_) => {
+                String::from("sudo did not give permission, so nothing was cleaned.")
+            }
+            other => format!("sudo could not run, so nothing was cleaned: {other}"),
+        });
     }
 
     let mut drawing = true;

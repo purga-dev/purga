@@ -17,8 +17,8 @@ pub enum Action {
     PageDown,
     Open,
     Close,
-    CloseAll,
-    OpenAll,
+    CollapseAll,
+    ExpandAll,
     Check,
     CheckSafe,
     CheckAll,
@@ -41,8 +41,8 @@ impl Action {
         Self::PageDown,
         Self::Open,
         Self::Close,
-        Self::CloseAll,
-        Self::OpenAll,
+        Self::CollapseAll,
+        Self::ExpandAll,
         Self::Check,
         Self::CheckSafe,
         Self::CheckAll,
@@ -66,8 +66,8 @@ impl Action {
             Self::PageDown => "page_down",
             Self::Open => "open",
             Self::Close => "close",
-            Self::CloseAll => "close_all",
-            Self::OpenAll => "open_all",
+            Self::CollapseAll => "collapse_all",
+            Self::ExpandAll => "expand_all",
             Self::Check => "check",
             Self::CheckSafe => "check_safe",
             Self::CheckAll => "check_all",
@@ -91,8 +91,8 @@ impl Action {
             Self::PageDown => "one page down",
             Self::Open => "open the row",
             Self::Close => "close the row",
-            Self::CloseAll => "close every row",
-            Self::OpenAll => "open every row",
+            Self::CollapseAll => "collapse every row",
+            Self::ExpandAll => "expand every row",
             Self::Check => "check or uncheck the row",
             Self::CheckSafe => "check every safe target",
             Self::CheckAll => "check all but unconfirmed protected targets, asks first",
@@ -120,8 +120,8 @@ impl Action {
             Self::PageDown => &[KeyCode::PageDown],
             Self::Open => &[KeyCode::Right, KeyCode::Char('l')],
             Self::Close => &[KeyCode::Left, KeyCode::Char('h')],
-            Self::CloseAll => &[KeyCode::Char('z')],
-            Self::OpenAll => &[KeyCode::Char('Z')],
+            Self::CollapseAll => &[KeyCode::Char('z')],
+            Self::ExpandAll => &[KeyCode::Char('Z')],
             Self::Check => &[KeyCode::Char(' ')],
             Self::CheckSafe => &[KeyCode::Char('a')],
             Self::CheckAll => &[KeyCode::Char('A')],
@@ -158,13 +158,13 @@ const NAMED_KEYS: [(&str, KeyCode); 14] = [
 pub enum KeysError {
     #[error("{0}")]
     Read(String),
-    #[error("`{0}` is not an action")]
+    #[error("\"{0}\" is not an action")]
     UnknownAction(String),
-    #[error("`{0}` is not a key")]
+    #[error("\"{0}\" is not a key")]
     UnknownKey(String),
-    #[error("`{0}` has no key")]
+    #[error("\"{0}\" has no key")]
     NoKey(&'static str),
-    #[error("`{key}` is bound to both `{first}` and `{second}`")]
+    #[error("\"{key}\" is bound to both \"{first}\" and \"{second}\"")]
     Twice {
         key: String,
         first: &'static str,

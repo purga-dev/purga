@@ -1,6 +1,9 @@
 //! Drawing [`App`] into a frame.
 
+use std::path::Path;
+
 use purga_core::apply::{ItemOutcome, Outcome};
+use purga_core::definitions::{Layer, Origin};
 use purga_core::detect::ScanProgress;
 use purga_core::model::Risk;
 use ratatui::Frame;
@@ -22,7 +25,10 @@ const FOOTER: [(&[Action], &str); 13] = [
     (&[Action::CheckSafe], "all safe"),
     (&[Action::UncheckAll], "none"),
     (&[Action::Clean], "clean"),
-    (&[Action::CloseAll, Action::OpenAll], "close/open all"),
+    (
+        &[Action::CollapseAll, Action::ExpandAll],
+        "collapse/expand all",
+    ),
     (&[Action::Sort], "sort"),
     (&[Action::Reverse], "reverse"),
     (&[Action::CheckAll], "all"),
@@ -32,7 +38,7 @@ const FOOTER: [(&[Action], &str); 13] = [
 ];
 
 const HELP_TAIL: &str = "\
-Nothing is cleaned before the review screen gets `y`.";
+Nothing is cleaned until you press y on the review screen.";
 
 const RISKS: [Risk; 4] = [Risk::Safe, Risk::Risky, Risk::Unsafe, Risk::Protected];
 
@@ -111,7 +117,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
             Dialog {
                 title: "Protected",
-                body: format!("`{label}` is protected."),
+                body: format!(
+                    "\"{label}\" is protected: it may hold data you want.\nA clean deletes it for good."
+                ),
                 question: Some("y check it, esc cancels"),
             }
         }
@@ -201,7 +209,7 @@ fn header_line(app: &App) -> Line<'static> {
     if !app.problems.is_empty() {
         spans.push(Span::styled(
             format!(
-                "  {} skipped, see `purga lint`",
+                "  {} skipped, purga lint says why",
                 count(app.problems.len(), "definition file")
             ),
             Style::new().fg(Color::Yellow),
@@ -327,9 +335,9 @@ fn draw_table(frame: &mut Frame, app: &mut App, area: Rect) {
 
     app.table_area = area;
 
-    // `Table` keeps an offset past the rows left after `z` closes them, and draws
+    // `Table` keeps an offset past the rows left after `z` collapses them, and draws
     //  blank lines under the last rows instead of the ones above; the test
-    //  `closing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top` shows it.
+    //  `collapsing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top` shows it.
     let shown = usize::from(area.height.saturating_sub(1));
     let last_offset = rows.len().saturating_sub(shown);
     *app.table.offset_mut() = app.table.offset().min(last_offset);
@@ -393,13 +401,17 @@ fn details_text(app: &App) -> String {
             .map_or_else(String::new, |report| {
                 let risk = app.highest_risk(entity).map_or_else(String::new, |risk| {
                     format!(
-                        "highest risk inside {}: {}\n",
+                        "Highest risk inside: {} ({})\n",
                         risk.name(),
                         risk_meaning(risk)
                     )
                 });
 
-                format!("{risk}{}, tags: {}", report.origin, report.tags.join(", "))
+                format!(
+                    "{risk}From: {}, tags: {}",
+                    source(&report.origin),
+                    report.tags.join(", ")
+                )
             }),
         Row::Target(entity, target) => {
             app.target(entity, target)
@@ -407,7 +419,7 @@ fn details_text(app: &App) -> String {
                     let elevate = if report.elevate { ", needs sudo" } else { "" };
 
                     format!(
-                        "risk {}: {}{elevate}\n{}",
+                        "Risk: {} ({}){elevate}\n{}",
                         report.risk.name(),
                         risk_meaning(report.risk),
                         report.description
@@ -418,7 +430,7 @@ fn details_text(app: &App) -> String {
             app.item((entity, target, item))
                 .map_or_else(String::new, |report| {
                     format!(
-                        "risk {}: {}\n{} {}",
+                        "Risk: {} ({})\n{} {}",
                         report.risk.name(),
                         risk_meaning(report.risk),
                         report.action.verb(),
@@ -427,6 +439,22 @@ fn details_text(app: &App) -> String {
                 })
         }
     }
+}
+
+/// Where a definition comes from, as "built-in npm definition" or
+/// "your own npm definition".
+fn source(origin: &Origin) -> String {
+    let layer = match origin.layer {
+        Layer::BuiltIn => "built-in",
+        Layer::User => "your own",
+    };
+
+    let name = Path::new(&origin.file)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy();
+
+    format!("{layer} {name} definition")
 }
 
 /// Whether the tree is down to its name and size columns.
@@ -535,7 +563,7 @@ fn risk_meaning(risk: Risk) -> &'static str {
         Risk::Safe => "the tool rebuilds it by itself",
         Risk::Risky => "it comes back by downloading or building again",
         Risk::Unsafe => "it may hold data you want",
-        Risk::Protected => "it may hold data you want, so it asks before it is checked",
+        Risk::Protected => "it may hold data you want, so purga asks before checking it",
     }
 }
 
@@ -710,7 +738,7 @@ pub fn draw_clean(frame: &mut Frame, run: &CleanRun, keys: &Keymap) {
 fn progress_bar(done: usize, total: usize) -> Gauge<'static> {
     Gauge::default()
         .percent(percent(done, total))
-        .label(format!("{done} of {total}"))
+        .label(format!("{done} of {total} done"))
         .gauge_style(Style::new().fg(Color::LightBlue).bg(Color::DarkGray))
 }
 
@@ -742,14 +770,12 @@ fn clean_summary(run: &CleanRun) -> Vec<Line<'static>> {
         })
         .collect();
 
-    let done = run
-        .finished
-        .iter()
-        .filter(|item| item.outcome != Outcome::Untouched)
-        .count();
-
     let mut lines = vec![Line::from(vec![
-        Span::raw(format!("{state}, {done} of {} done, ", run.total)),
+        Span::raw(format!(
+            "{state}, {} of {} cleaned, ",
+            freed.len(),
+            run.total
+        )),
         Span::styled(
             format!("{} freed", total_size(&freed)),
             Style::new()
