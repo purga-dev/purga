@@ -524,6 +524,45 @@ fn a_duplicate_selection_entry_is_applied_once() -> TestResult {
 }
 
 #[test]
+fn each_item_is_announced_before_it_runs_with_what_finished() -> TestResult {
+    let home = home("announced")?;
+    write(&home.join(".cache/sample/one/blob"), "1")?;
+    write(&home.join(".cache/sample/two/blob"), "2")?;
+
+    let host = FakeHost::new(&home);
+    let yaml = Sample {
+        select: CHILDREN,
+        ..Sample::default()
+    }
+    .yaml();
+
+    let one = selected(delete(home.join(".cache/sample/one")));
+    let two = selected(delete(home.join(".cache/sample/two")));
+    let chosen = selection(vec![one.clone(), one.clone(), two.clone()]);
+
+    let mut announced = Vec::new();
+    let report = apply::plan(&chosen, &catalog(&yaml), &host)?.run_with(
+        Mode::Apply,
+        &mut |finished, next| {
+            let Action::Delete { path } = &next.action else {
+                return;
+            };
+
+            announced.push((finished.to_vec(), next.clone(), path.exists()));
+        },
+    )?;
+
+    let first = report.outcomes.first().cloned().ok_or("no outcome")?;
+
+    assert_eq!(
+        announced,
+        [(Vec::new(), one, true), (vec![first], two, true)]
+    );
+
+    Ok(())
+}
+
+#[test]
 fn refuses_an_unknown_selection_schema() -> TestResult {
     let home = home("schema")?;
 

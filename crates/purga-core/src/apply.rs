@@ -163,6 +163,16 @@ impl Plan<'_> {
     }
 
     pub fn run(&self, mode: Mode) -> Result<ApplyReport, ApplyError> {
+        self.run_with(mode, &mut |_, _| {})
+    }
+
+    /// [`Plan::run`], calling `before_each` with what finished so far and
+    /// the item about to run.
+    pub fn run_with(
+        &self,
+        mode: Mode,
+        before_each: &mut dyn FnMut(&[ItemOutcome], &SelectedItem),
+    ) -> Result<ApplyReport, ApplyError> {
         let log = match mode {
             Mode::Apply => Some(open_log(&self.log_path).map_err(|error| ApplyError::Log {
                 path: self.log_path.display().to_string(),
@@ -179,6 +189,8 @@ impl Plan<'_> {
             if outcomes.iter().any(|done| is_same(done, selected)) {
                 continue;
             }
+
+            before_each(&outcomes, selected);
 
             let outcome = ItemOutcome {
                 entity_id: selected.entity_id.clone(),
