@@ -101,20 +101,37 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         footer,
     );
 
-    match &app.screen {
-        Screen::Browse | Screen::Clean(_) => {}
+    let dialog = match &app.screen {
+        Screen::Browse | Screen::Clean(_) => return,
         Screen::ConfirmProtected { entity, target } => {
             let label = app
                 .target(*entity, *target)
                 .map_or("", |report| report.label.as_str());
 
-            let text = format!("`{label}` is protected.\n\ny check it, any other key cancels");
-            draw_modal(frame, "Protected", &text);
+            Dialog {
+                title: "Protected",
+                body: format!("`{label}` is protected."),
+                question: Some("y check it, esc cancels"),
+            }
         }
-        Screen::ConfirmCheckAll => draw_modal(frame, "Check all", &check_all_summary(app)),
-        Screen::ConfirmApply => draw_modal(frame, "Clean", &apply_summary(app)),
-        Screen::Help => draw_help(frame, app),
-    }
+        Screen::ConfirmCheckAll => Dialog {
+            title: "Check all",
+            body: check_all_summary(app),
+            question: Some("y checks them, esc goes back"),
+        },
+        Screen::ConfirmApply => Dialog {
+            title: "Clean",
+            body: apply_summary(app),
+            question: Some("y clean, esc goes back"),
+        },
+        Screen::Help => Dialog {
+            title: "Keys",
+            body: help_text(app),
+            question: None,
+        },
+    };
+
+    draw_box(frame, app, &dialog);
 }
 
 /// One line in the middle of the screen, shown while the tree blocks
@@ -555,7 +572,7 @@ fn apply_summary(app: &App) -> String {
     let targets = app.checked_targets();
 
     format!(
-        "Clean {}, {}?\n\n{}{}\n\ny clean, any other key goes back",
+        "Clean {}, {}?\n\n{}{}",
         count(items.len(), "item"),
         total_size(&sizes),
         actions.join("\n"),
@@ -573,7 +590,7 @@ fn check_all_summary(app: &App) -> String {
         .collect();
 
     format!(
-        "Check {}, {} in {}?{}\n\ny checks them, any other key goes back",
+        "Check {}, {} in {}?{}",
         count(targets.len(), "target"),
         total_size(&sizes),
         count(sizes.len(), "item"),
@@ -783,53 +800,67 @@ fn finished_row(cells: FinishedCells) -> TableRow<'static> {
     ])
 }
 
-fn draw_modal(frame: &mut Frame, title: &str, text: &str) {
-    let Modal {
-        area, paragraph, ..
-    } = modal(frame.area(), text);
-
-    frame.render_widget(Clear, area);
-    frame.render_widget(
-        paragraph.block(Block::bordered().title(format!(" {title} "))),
-        area,
-    );
+/// What a box over the tree shows.
+struct Dialog {
+    title: &'static str,
+    body: String,
+    /// The line that stays on the box's last lines while the body scrolls.
+    question: Option<&'static str>,
 }
 
-/// Help scrolls when it is taller than the screen, and its title names
-/// the key that shows the rest.
-fn draw_help(frame: &mut Frame, app: &mut App) {
-    let text = help_text(app);
-    let Modal {
-        area,
-        paragraph,
-        hidden,
-    } = modal(frame.area(), &text);
+/// A centered box whose body scrolls with the move keys while its question
+/// stays on its last lines, and whose title names the key that shows the rest.
+fn draw_box(frame: &mut Frame, app: &mut App, dialog: &Dialog) {
+    let text = match dialog.question {
+        Some(question) => format!("{}\n\n{question}", dialog.body),
+        None => dialog.body.clone(),
+    };
 
-    app.help_scroll = app.help_scroll.min(hidden);
+    let area = modal_area(frame.area(), &text);
+    let block = Block::bordered();
+    let inner = block.inner(area);
 
-    let title = match app.keys.labels(Action::Down).first() {
-        Some(down) if app.help_scroll < hidden => format!(" Keys, {down} shows more "),
-        _ => String::from(" Keys "),
+    let question = dialog
+        .question
+        .map(|question| Paragraph::new(question).wrap(Wrap { trim: false }));
+
+    let question_height = question.as_ref().map_or(0, |question| {
+        u16::try_from(question.line_count(inner.width)).unwrap_or(u16::MAX)
+    });
+
+    // The blank line above the question goes first when the box is short.
+    let gap = u16::from(question.is_some() && inner.height > question_height + 1);
+    let [body_area, _, question_area] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(gap),
+        Constraint::Length(question_height),
+    ])
+    .areas(inner);
+
+    let body = Paragraph::new(dialog.body.as_str()).wrap(Wrap { trim: false });
+    let hidden = u16::try_from(body.line_count(inner.width))
+        .unwrap_or(u16::MAX)
+        .saturating_sub(body_area.height);
+
+    app.box_scroll = app.box_scroll.min(hidden);
+
+    let title = match app.scroll_key() {
+        Some(down) if body_area.height > 0 && app.box_scroll < hidden => {
+            format!(" {}, {down} shows more ", dialog.title)
+        }
+        _ => format!(" {} ", dialog.title),
     };
 
     frame.render_widget(Clear, area);
-    frame.render_widget(
-        paragraph
-            .scroll((app.help_scroll, 0))
-            .block(Block::bordered().title(title)),
-        area,
-    );
+    frame.render_widget(block.title(title), area);
+    frame.render_widget(body.scroll((app.box_scroll, 0)), body_area);
+    if let Some(question) = question {
+        frame.render_widget(question, question_area);
+    }
 }
 
-/// A centered box and the paragraph it shows.
-struct Modal {
-    area: Rect,
-    paragraph: Paragraph<'static>,
-    /// How many lines of the paragraph the screen leaves out.
-    hidden: u16,
-}
-
-fn modal(outer: Rect, text: &str) -> Modal {
+/// The centered area that fits `text`, as far as the screen allows.
+fn modal_area(outer: Rect, text: &str) -> Rect {
     let widest = text
         .lines()
         .map(|line| line.chars().count())
@@ -852,9 +883,5 @@ fn modal(outer: Rect, text: &str) -> Modal {
         .flex(Flex::Center)
         .areas(row);
 
-    Modal {
-        area,
-        paragraph,
-        hidden: height.saturating_sub(area.height),
-    }
+    area
 }

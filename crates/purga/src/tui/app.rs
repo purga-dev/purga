@@ -146,8 +146,8 @@ pub struct App {
     /// click finds its row.
     pub table_area: Rect,
     last_click: Option<RowClick>,
-    /// How many lines of help are scrolled off its top.
-    pub help_scroll: u16,
+    /// How many lines of the open box are scrolled off its top.
+    pub box_scroll: u16,
     pub order: Order,
 }
 
@@ -169,7 +169,7 @@ impl App {
             keys_problem: None,
             table_area: Rect::default(),
             last_click: None,
-            help_scroll: 0,
+            box_scroll: 0,
             order: Order {
                 key: SortKey::Size,
                 reversed: false,
@@ -340,6 +340,13 @@ impl App {
             return Request::Nothing;
         }
 
+        if !matches!(self.screen, Screen::Browse | Screen::Clean(_))
+            && !self.answers(key.code)
+            && self.scroll_box(self.keys.action(key.code))
+        {
+            return Request::Nothing;
+        }
+
         match self.screen {
             Screen::Browse => self.browse(key.code),
             Screen::ConfirmProtected { entity, target } if keys::typed(key.code, 'y') => {
@@ -371,11 +378,7 @@ impl App {
                 Request::Nothing
             }
             Screen::Help => {
-                match self.keys.action(key.code) {
-                    Some(Action::Down) => self.help_scroll = self.help_scroll.saturating_add(1),
-                    Some(Action::Up) => self.help_scroll = self.help_scroll.saturating_sub(1),
-                    _ => self.screen = Screen::Browse,
-                }
+                self.screen = Screen::Browse;
 
                 Request::Nothing
             }
@@ -384,20 +387,44 @@ impl App {
         }
     }
 
+    /// Whether `code` answers the open box rather than scrolling it, even
+    /// when a move action is bound to it: Esc always, `y` in a box that asks.
+    fn answers(&self, code: KeyCode) -> bool {
+        code == KeyCode::Esc || (self.screen != Screen::Help && keys::typed(code, 'y'))
+    }
+
+    /// The label of the first key that scrolls the open box down.
+    pub fn scroll_key(&self) -> Option<String> {
+        self.keys
+            .keys(Action::Down)
+            .find(|key| !self.answers(*key))
+            .map(keys::label)
+    }
+
+    /// Scrolls the open box one line for a move action, and says whether
+    /// `action` was one.
+    fn scroll_box(&mut self, action: Option<Action>) -> bool {
+        match action {
+            Some(Action::Down) => self.box_scroll = self.box_scroll.saturating_add(1),
+            Some(Action::Up) => self.box_scroll = self.box_scroll.saturating_sub(1),
+            _ => return false,
+        }
+
+        true
+    }
+
     fn browse(&mut self, code: KeyCode) -> Request {
         let rows = self.rows();
         let cursor = self.table.selected().unwrap_or(0);
 
         let current = rows.get(cursor).copied();
         self.nothing_checked = false;
+        self.box_scroll = 0;
 
         match self.keys.action(code) {
             Some(Action::Quit) => return Request::Quit,
             Some(Action::Rescan) => return Request::Rescan,
-            Some(Action::Help) => {
-                self.help_scroll = 0;
-                self.screen = Screen::Help;
-            }
+            Some(Action::Help) => self.screen = Screen::Help,
             Some(Action::Down) => self.move_down(rows.len(), 1),
             Some(Action::Up) => self.move_up(1),
             Some(Action::First) => self.table.select(Some(0)),
@@ -459,6 +486,16 @@ impl App {
             self.checked = previous.checked;
             self.screen = Screen::Browse;
             self.fold(previous.row);
+
+            return Request::Nothing;
+        }
+
+        if !matches!(self.screen, Screen::Browse | Screen::Clean(_)) {
+            self.scroll_box(match event.kind {
+                MouseEventKind::ScrollDown => Some(Action::Down),
+                MouseEventKind::ScrollUp => Some(Action::Up),
+                _ => None,
+            });
 
             return Request::Nothing;
         }
@@ -639,6 +676,7 @@ impl App {
         let check = self.check(row) != Check::Checked;
 
         if check && let Some(Row::Target(entity, target)) = self.unconfirmed_protected(row) {
+            self.box_scroll = 0;
             self.screen = Screen::ConfirmProtected { entity, target };
             return;
         }

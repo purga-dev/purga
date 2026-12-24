@@ -360,6 +360,7 @@ fn a_protected_target_is_checked_only_after_y() -> TestResult {
 
     let asked = screen_text(&mut app)?;
     assert!(asked.contains("`Sample keep` is protected."), "{asked}");
+    assert!(asked.contains("y check it, esc cancels"), "{asked}");
 
     press(&mut app, "n");
     assert_eq!(app.screen, Screen::Browse);
@@ -2428,6 +2429,99 @@ fn capital_a_checks_every_target_but_an_unconfirmed_protected_one_after_a_warnin
 
     press(&mut app, "y");
     assert_eq!(app.check(Row::Target(1, 0)), Check::Checked);
+
+    Ok(())
+}
+
+#[test]
+fn a_confirmation_taller_than_the_screen_scrolls_and_keeps_its_question() -> TestResult {
+    let app = sortable("tui-tall-confirmation")?;
+    let mut report = app.report;
+    let sample = report.entities.first_mut().ok_or("no entity")?;
+    let notes = sample.targets.get(2).ok_or("no target")?.clone();
+    for number in 1..=20 {
+        let mut copy = notes.clone();
+        copy.label = format!("notes copy {number}");
+        sample.targets.push(copy);
+    }
+
+    let mut app = App::new(report, Vec::new());
+    let last = "Sample: notes copy 20";
+
+    for (keys, title, question) in [
+        ("A", "Check all", "y checks them, esc goes back"),
+        ("yd", "Clean", "y clean, esc goes back"),
+    ] {
+        press(&mut app, keys);
+        let top = screen_at(&mut app, 80, 16)?;
+
+        assert!(top.contains(&format!(" {title}, ↓ shows more ")), "{top}");
+        assert!(top.contains(question), "{top}");
+        assert!(!top.contains(last), "{top}");
+
+        let screen = app.screen.clone();
+        press(&mut app, &"j".repeat(40));
+        let bottom = screen_at(&mut app, 80, 16)?;
+
+        assert_eq!(app.screen, screen);
+        assert!(bottom.contains(&format!(" {title} ")), "{bottom}");
+        assert!(bottom.contains(question), "{bottom}");
+        assert!(bottom.contains(last), "{bottom}");
+
+        let scrolled = app.box_scroll;
+        press(&mut app, "k");
+        mouse(&mut app, MouseEventKind::ScrollUp, 0, 0);
+        let wheeled = screen_at(&mut app, 80, 16)?;
+
+        assert!(wheeled.contains("shows more"), "{wheeled}");
+        assert_eq!(app.box_scroll, scrolled - 2);
+
+        let short = screen_at(&mut app, 80, 3)?;
+        assert!(short.contains(question), "{short}");
+        assert!(!short.contains("shows more"), "{short}");
+
+        let four = screen_at(&mut app, 80, 4)?;
+        let lines: Vec<&str> = four.lines().collect();
+
+        let asked = lines.iter().position(|line| line.contains(question));
+        let above = asked.and_then(|index| lines.get(index.checked_sub(1)?));
+        assert!(above.is_some_and(|line| line.contains("Sample")), "{four}");
+
+        mouse(&mut app, MouseEventKind::ScrollDown, 0, 0);
+        assert_eq!(app.box_scroll, scrolled - 1);
+    }
+
+    let request = press(&mut app, "y");
+    assert_eq!(applied(request)?.items.len(), 23);
+
+    Ok(())
+}
+
+#[test]
+fn y_and_esc_bound_to_a_move_still_answer_a_confirmation() -> TestResult {
+    let mut app = sortable("tui-y-bound-to-down")?.with_keys(Keymap::parse("down: [y, esc, j]\n"));
+
+    press(&mut app, "?y");
+    screen_at(&mut app, 100, 20)?;
+    assert_eq!((&app.screen, app.box_scroll), (&Screen::Help, 1));
+
+    press(&mut app, "xA");
+    app.handle(KeyEvent::from(KeyCode::Esc));
+    assert_eq!(app.screen, Screen::Browse);
+
+    press(&mut app, "A");
+    let asked = screen_at(&mut app, 80, 7)?;
+    assert!(asked.contains("y checks them, esc goes back"), "{asked}");
+    assert!(asked.contains(" Check all, j shows more "), "{asked}");
+
+    app = app.with_keys(Keymap::parse("down: [y, esc]\n"));
+    let unscrollable = screen_at(&mut app, 80, 7)?;
+    assert!(unscrollable.contains(" Check all "), "{unscrollable}");
+    assert!(!unscrollable.contains("shows more"), "{unscrollable}");
+
+    press(&mut app, "y");
+    assert_eq!(app.screen, Screen::Browse);
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
 
     Ok(())
 }

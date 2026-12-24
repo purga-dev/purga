@@ -253,15 +253,18 @@ impl Keymap {
             .map(|(_, action)| *action)
     }
 
+    /// `action`'s keys, in the order they were bound.
+    pub fn keys(&self, action: Action) -> impl Iterator<Item = KeyCode> + '_ {
+        self.bindings
+            .iter()
+            .filter(move |(_, bound)| *bound == action)
+            .map(|(key, _)| *key)
+    }
+
     /// The labels of `action`'s keys, in the order they were bound;
     /// `Quit` also lists `ctrl-c`, which [`App::handle`](super::app::App::handle) checks before any binding.
     pub fn labels(&self, action: Action) -> Vec<String> {
-        let mut labels: Vec<String> = self
-            .bindings
-            .iter()
-            .filter(|(_, bound)| *bound == action)
-            .map(|(key, _)| label(*key))
-            .collect();
+        let mut labels: Vec<String> = self.keys(action).map(label).collect();
 
         if action == Action::Quit {
             labels.push("ctrl-c".to_owned());
@@ -329,7 +332,7 @@ fn parse_key(name: &str) -> Option<KeyCode> {
         .map(|(_, key)| *key)
 }
 
-fn label(key: KeyCode) -> String {
+pub fn label(key: KeyCode) -> String {
     match key {
         KeyCode::Up => String::from("↑"),
         KeyCode::Down => String::from("↓"),
