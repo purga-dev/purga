@@ -15,7 +15,7 @@ use purga::tui::app::{App, Check, CleanRun, Request, Row, Screen};
 use purga::tui::keys::Keymap;
 use purga::tui::view;
 use purga_core::apply::{self, ItemOutcome, Mode, Outcome, Refusal};
-use purga_core::definitions::Catalog;
+use purga_core::definitions::{Catalog, Layer};
 use purga_core::detect::{self, ScanProgress};
 use purga_core::host::{Host, ToolError};
 use purga_core::model::{Action, Risk, SelectedItem, Selection};
@@ -559,8 +559,25 @@ fn the_frame_shows_targets_with_risk_and_the_checked_total() -> TestResult {
         Some(Style::new().fg(Color::DarkGray))
     );
 
-    assert!(text.contains("user sample.yaml, tags: "), "{text}");
+    assert!(
+        text.contains("From: your own sample definition, tags: "),
+        "{text}"
+    );
+
     assert!(text.contains("↓/↑ move"), "{text}");
+
+    app.report
+        .entities
+        .get_mut(0)
+        .ok_or("no entity")?
+        .origin
+        .layer = Layer::BuiltIn;
+
+    let built_in = screen_text(&mut app)?;
+    assert!(
+        built_in.contains("From: built-in sample definition, tags: "),
+        "{built_in}"
+    );
 
     for (width, height) in [(30, 10), (60, 12)] {
         let short = screen_at(&mut app, width, height)?;
@@ -854,12 +871,12 @@ fn the_details_pane_fits_its_text_and_says_what_the_risk_means() -> TestResult {
     let item = screen_at(&mut app, 300, 20)?;
 
     assert!(
-        target.contains("risk safe: the tool rebuilds it by itself"),
+        target.contains("Risk: safe (the tool rebuilds it by itself)"),
         "{target}"
     );
 
     assert!(
-        item.contains("risk safe: the tool rebuilds it by itself"),
+        item.contains("Risk: safe (the tool rebuilds it by itself)"),
         "{item}"
     );
 
@@ -879,7 +896,7 @@ fn a_path_too_long_for_the_details_pane_keeps_the_risk_line() -> TestResult {
     press(&mut app, "jlj");
     let item = screen_at(&mut app, 30, 20)?;
 
-    assert!(item.contains("risk safe"), "{item}");
+    assert!(item.contains("Risk: safe"), "{item}");
 
     Ok(())
 }
@@ -898,7 +915,10 @@ fn a_folded_entity_shows_the_highest_risk_of_its_targets() -> TestResult {
         .ok_or("no entity row")?;
 
     assert!(entity.contains("protected"), "{folded}");
-    assert!(folded.contains("highest risk inside protected"), "{folded}");
+    assert!(
+        folded.contains("Highest risk inside: protected ("),
+        "{folded}"
+    );
 
     let wide = screen_at(&mut app, 300, 20)?;
 

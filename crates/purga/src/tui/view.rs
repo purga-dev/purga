@@ -1,6 +1,9 @@
 //! Drawing [`App`] into a frame.
 
+use std::path::Path;
+
 use purga_core::apply::{ItemOutcome, Outcome};
+use purga_core::definitions::{Layer, Origin};
 use purga_core::detect::ScanProgress;
 use purga_core::model::Risk;
 use ratatui::Frame;
@@ -395,13 +398,17 @@ fn details_text(app: &App) -> String {
             .map_or_else(String::new, |report| {
                 let risk = app.highest_risk(entity).map_or_else(String::new, |risk| {
                     format!(
-                        "highest risk inside {}: {}\n",
+                        "Highest risk inside: {} ({})\n",
                         risk.name(),
                         risk_meaning(risk)
                     )
                 });
 
-                format!("{risk}{}, tags: {}", report.origin, report.tags.join(", "))
+                format!(
+                    "{risk}From: {}, tags: {}",
+                    source(&report.origin),
+                    report.tags.join(", ")
+                )
             }),
         Row::Target(entity, target) => {
             app.target(entity, target)
@@ -409,7 +416,7 @@ fn details_text(app: &App) -> String {
                     let elevate = if report.elevate { ", needs sudo" } else { "" };
 
                     format!(
-                        "risk {}: {}{elevate}\n{}",
+                        "Risk: {} ({}){elevate}\n{}",
                         report.risk.name(),
                         risk_meaning(report.risk),
                         report.description
@@ -420,7 +427,7 @@ fn details_text(app: &App) -> String {
             app.item((entity, target, item))
                 .map_or_else(String::new, |report| {
                     format!(
-                        "risk {}: {}\n{} {}",
+                        "Risk: {} ({})\n{} {}",
                         report.risk.name(),
                         risk_meaning(report.risk),
                         report.action.verb(),
@@ -429,6 +436,22 @@ fn details_text(app: &App) -> String {
                 })
         }
     }
+}
+
+/// Where a definition comes from, as "built-in npm definition" or
+/// "your own npm definition".
+fn source(origin: &Origin) -> String {
+    let layer = match origin.layer {
+        Layer::BuiltIn => "built-in",
+        Layer::User => "your own",
+    };
+
+    let name = Path::new(&origin.file)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy();
+
+    format!("{layer} {name} definition")
 }
 
 /// Whether the tree is down to its name and size columns.
