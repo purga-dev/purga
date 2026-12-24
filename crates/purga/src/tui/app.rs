@@ -65,8 +65,7 @@ pub enum Request {
     Apply(Selection),
 }
 
-/// What the tree is sorted by; each starts in its natural direction:
-/// largest, riskiest, or A to Z first.
+/// What the tree is sorted by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortKey {
     Size,
@@ -74,15 +73,15 @@ pub enum SortKey {
     Name,
 }
 
+/// The sort key and its direction; changing the key keeps the direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Order {
     pub key: SortKey,
-    /// The natural direction turned around.
-    pub reversed: bool,
+    /// Smallest, safest or A first.
+    pub ascending: bool,
 }
 
 impl Order {
-    /// The next key, in its natural direction.
     fn next(self) -> Self {
         let key = match self.key {
             SortKey::Size => SortKey::Risk,
@@ -90,10 +89,7 @@ impl Order {
             SortKey::Name => SortKey::Size,
         };
 
-        Self {
-            key,
-            reversed: false,
-        }
+        Self { key, ..self }
     }
 }
 
@@ -172,7 +168,7 @@ impl App {
             box_scroll: 0,
             order: Order {
                 key: SortKey::Size,
-                reversed: false,
+                ascending: false,
             },
         }
     }
@@ -449,7 +445,7 @@ impl App {
                 self.select_row(current);
             }
             Some(Action::Reverse) => {
-                self.order.reversed = !self.order.reversed;
+                self.order.ascending = !self.order.ascending;
                 self.select_row(current);
             }
             Some(Action::Clean) if self.checked.is_empty() => self.nothing_checked = true,
@@ -698,19 +694,23 @@ impl App {
         (is_protected && !is_confirmed).then_some(Row::Target(entity, target))
     }
 
-    /// Indices in [`Self::order`], unknown sizes after known ones; a tie
-    /// keeps report order, and a reversed order turns the whole list around.
+    /// Indices in [`Self::order`]; an unknown size is smaller than any
+    /// known one, and a tie keeps report order in both directions.
     fn ordered(&self, ranked: impl Iterator<Item = Ranked>) -> Vec<usize> {
         let mut ranked: Vec<Ranked> = ranked.collect();
-        match self.order.key {
-            SortKey::Size => ranked.sort_by_key(|row| std::cmp::Reverse(row.size)),
-            SortKey::Risk => ranked.sort_by_key(|row| std::cmp::Reverse(row.risk)),
-            SortKey::Name => ranked.sort_by(|left, right| left.name.cmp(&right.name)),
-        }
+        ranked.sort_by(|left, right| {
+            let ascending = match self.order.key {
+                SortKey::Size => left.size.cmp(&right.size),
+                SortKey::Risk => left.risk.cmp(&right.risk),
+                SortKey::Name => left.name.cmp(&right.name),
+            };
 
-        if self.order.reversed {
-            ranked.reverse();
-        }
+            if self.order.ascending {
+                ascending
+            } else {
+                ascending.reverse()
+            }
+        });
 
         ranked.into_iter().map(|row| row.index).collect()
     }

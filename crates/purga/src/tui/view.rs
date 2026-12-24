@@ -320,7 +320,7 @@ fn draw_table(frame: &mut Frame, app: &mut App, area: Rect) {
             return Cell::from(name);
         }
 
-        let arrow = if app.order.reversed { "▲" } else { "▼" };
+        let arrow = if app.order.ascending { "▲" } else { "▼" };
 
         Cell::from(format!("{name} {arrow}"))
     };

@@ -1191,7 +1191,7 @@ type Step = (
 );
 
 #[test]
-fn s_sorts_by_size_risk_or_name_and_capital_s_turns_the_order_around() -> TestResult {
+fn s_changes_the_column_and_keeps_the_direction_capital_s_turns_it_around() -> TestResult {
     let mut app = sortable("tui-sort")?;
 
     // Keys and column title, then the order of the entities, of `Sample`'s
@@ -1199,10 +1199,10 @@ fn s_sorts_by_size_risk_or_name_and_capital_s_turns_the_order_around() -> TestRe
     let steps: [Step; 6] = [
         ("", "Size ▼", [1, 0], [0, 2, 1], [1, 0]),
         ("s", "Risk ▼", [1, 0], [2, 1, 0], [0, 1]),
-        ("S", "Risk ▲", [0, 1], [0, 1, 2], [1, 0]),
-        ("Ss", "Name ▼", [1, 0], [1, 0, 2], [1, 0]),
-        ("S", "Name ▲", [0, 1], [2, 0, 1], [0, 1]),
-        ("sS", "Size ▲", [0, 1], [1, 2, 0], [0, 1]),
+        ("S", "Risk ▲", [0, 1], [0, 1, 2], [0, 1]),
+        ("Ss", "Name ▼", [0, 1], [2, 0, 1], [0, 1]),
+        ("S", "Name ▲", [1, 0], [1, 0, 2], [1, 0]),
+        ("s", "Size ▲", [0, 1], [1, 2, 0], [0, 1]),
     ];
 
     for (keys, column, entities, targets, items) in steps {
@@ -1254,7 +1254,7 @@ fn s_sorts_by_size_risk_or_name_and_capital_s_turns_the_order_around() -> TestRe
 fn s_and_capital_s_keep_the_cursor_on_its_row() -> TestResult {
     let mut app = sortable("tui-sort-cursor")?;
 
-    for key in ["S", "s"] {
+    for key in ["S", "ss"] {
         let before = app.table.selected();
         press(&mut app, key);
 
