@@ -39,6 +39,8 @@ pub enum Screen {
         entity: usize,
         target: usize,
     },
+    /// `y` checks every target [`App::checkable_targets`] lists.
+    ConfirmCheckAll,
     /// `y` applies the checked items.
     ConfirmApply,
     Help,
@@ -63,10 +65,41 @@ pub enum Request {
     Apply(Selection),
 }
 
+/// What the tree is sorted by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortKey {
+    Size,
+    Risk,
+    Name,
+}
+
+/// The sort key and its direction; changing the key keeps the direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Order {
+    pub key: SortKey,
+    /// Smallest, safest or A first.
+    pub ascending: bool,
+}
+
+impl Order {
+    fn next(self) -> Self {
+        let key = match self.key {
+            SortKey::Size => SortKey::Risk,
+            SortKey::Risk => SortKey::Name,
+            SortKey::Name => SortKey::Size,
+        };
+
+        Self { key, ..self }
+    }
+}
+
 /// A row to order, by its index among its siblings.
 struct Ranked {
     index: usize,
     size: Option<u64>,
+    risk: Option<Risk>,
+    /// The text the row shows, lowercased.
+    name: String,
 }
 
 type ItemIndex = (usize, usize, usize);
@@ -109,6 +142,9 @@ pub struct App {
     /// click finds its row.
     pub table_area: Rect,
     last_click: Option<RowClick>,
+    /// How many lines of the open box are scrolled off its top.
+    pub box_scroll: u16,
+    pub order: Order,
 }
 
 impl App {
@@ -129,6 +165,11 @@ impl App {
             keys_problem: None,
             table_area: Rect::default(),
             last_click: None,
+            box_scroll: 0,
+            order: Order {
+                key: SortKey::Size,
+                ascending: false,
+            },
         }
     }
 
@@ -141,6 +182,18 @@ impl App {
         }
 
         self
+    }
+
+    /// The targets `check_all` checks: every offered one but an
+    /// unconfirmed protected one.
+    pub fn checkable_targets(&self) -> Vec<TargetIndex> {
+        (0..self.report.entities.len())
+            .flat_map(|entity| self.checkable(entity))
+            .filter_map(|row| match row {
+                Row::Target(entity, target) => Some((entity, target)),
+                Row::Entity(_) | Row::Item(..) => None,
+            })
+            .collect()
     }
 
     /// The checked targets, each once, in report order.
@@ -168,17 +221,19 @@ impl App {
             .max()
     }
 
-    /// The visible rows, largest first.
+    /// The visible rows, in [`Self::order`].
     pub fn rows(&self) -> Vec<Row> {
         let mut rows = Vec::new();
 
-        let entities = largest_first(self.report.entities.iter().enumerate().map(
+        let entities = self.ordered(self.report.entities.iter().enumerate().map(
             |(index, entity)| {
                 let sizes = entity.targets.iter().flat_map(|target| &target.items);
 
                 Ranked {
                     index,
                     size: known_size(sizes.map(|item| item.size_bytes)),
+                    risk: self.highest_risk(index),
+                    name: entity.name.to_lowercase(),
                 }
             },
         ));
@@ -216,9 +271,11 @@ impl App {
             return;
         };
 
-        let items = largest_first(report.items.iter().enumerate().map(|(index, item)| Ranked {
+        let items = self.ordered(report.items.iter().enumerate().map(|(index, item)| Ranked {
             index,
             size: item.size_bytes,
+            risk: Some(item.risk),
+            name: item.action.subject().to_lowercase(),
         }));
 
         rows.extend(
@@ -279,6 +336,13 @@ impl App {
             return Request::Nothing;
         }
 
+        if !matches!(self.screen, Screen::Browse | Screen::Clean(_))
+            && !self.answers(key.code)
+            && self.scroll_box(self.keys.action(key.code))
+        {
+            return Request::Nothing;
+        }
+
         match self.screen {
             Screen::Browse => self.browse(key.code),
             Screen::ConfirmProtected { entity, target } if keys::typed(key.code, 'y') => {
@@ -288,6 +352,17 @@ impl App {
                 Request::Nothing
             }
             Screen::ConfirmProtected { .. } => {
+                self.screen = Screen::Browse;
+
+                Request::Nothing
+            }
+            Screen::ConfirmCheckAll if keys::typed(key.code, 'y') => {
+                self.check_all();
+                self.screen = Screen::Browse;
+
+                Request::Nothing
+            }
+            Screen::ConfirmCheckAll => {
                 self.screen = Screen::Browse;
 
                 Request::Nothing
@@ -308,30 +383,82 @@ impl App {
         }
     }
 
+    /// Whether `code` answers the open box rather than scrolling it, even
+    /// when a move action is bound to it: Esc always, `y` in a box that asks.
+    fn answers(&self, code: KeyCode) -> bool {
+        code == KeyCode::Esc || (self.screen != Screen::Help && keys::typed(code, 'y'))
+    }
+
+    /// The label of the first key that scrolls the open box down.
+    pub fn scroll_key(&self) -> Option<String> {
+        self.keys
+            .keys(Action::Down)
+            .find(|key| !self.answers(*key))
+            .map(keys::label)
+    }
+
+    /// Scrolls the open box one line for a move action, and says whether
+    /// `action` was one.
+    fn scroll_box(&mut self, action: Option<Action>) -> bool {
+        match action {
+            Some(Action::Down) => self.box_scroll = self.box_scroll.saturating_add(1),
+            Some(Action::Up) => self.box_scroll = self.box_scroll.saturating_sub(1),
+            _ => return false,
+        }
+
+        true
+    }
+
     fn browse(&mut self, code: KeyCode) -> Request {
         let rows = self.rows();
         let cursor = self.table.selected().unwrap_or(0);
 
         let current = rows.get(cursor).copied();
         self.nothing_checked = false;
+        self.box_scroll = 0;
 
         match self.keys.action(code) {
             Some(Action::Quit) => return Request::Quit,
             Some(Action::Rescan) => return Request::Rescan,
             Some(Action::Help) => self.screen = Screen::Help,
-            Some(Action::Down) => self.move_down(rows.len()),
-            Some(Action::Up) => self.move_up(),
+            Some(Action::Down) => self.move_down(rows.len(), 1),
+            Some(Action::Up) => self.move_up(1),
+            Some(Action::First) => self.table.select(Some(0)),
+            Some(Action::Last) => self.table.select(Some(rows.len().saturating_sub(1))),
+            Some(Action::PageDown) => self.move_down(rows.len(), self.page()),
+            Some(Action::PageUp) => self.move_up(self.page()),
             Some(Action::Open) => self.expand(current),
             Some(Action::Close) => self.close(current, &rows),
+            Some(Action::CloseAll) => self.close_all(current),
+            Some(Action::OpenAll) => {
+                self.open_all();
+                self.select_row(current);
+            }
             Some(Action::Check) => self.toggle(current),
             Some(Action::CheckSafe) => self.check_safe(),
+            Some(Action::CheckAll) if !self.checkable_targets().is_empty() => {
+                self.screen = Screen::ConfirmCheckAll;
+            }
             Some(Action::UncheckAll) => self.checked.clear(),
+            Some(Action::Sort) => {
+                self.order = self.order.next();
+                self.select_row(current);
+            }
+            Some(Action::Reverse) => {
+                self.order.ascending = !self.order.ascending;
+                self.select_row(current);
+            }
             Some(Action::Clean) if self.checked.is_empty() => self.nothing_checked = true,
             Some(Action::Clean) => self.screen = Screen::ConfirmApply,
-            None => {}
+            Some(Action::CheckAll) | None => {}
         }
 
         Request::Nothing
+    }
+
+    /// The rows one page key moves: what the last frame showed of the tree.
+    fn page(&self) -> usize {
+        usize::from(self.table_area.height.saturating_sub(1))
     }
 
     /// The wheel moves the cursor a row; a left click selects and checks the
@@ -359,6 +486,16 @@ impl App {
             return Request::Nothing;
         }
 
+        if !matches!(self.screen, Screen::Browse | Screen::Clean(_)) {
+            self.scroll_box(match event.kind {
+                MouseEventKind::ScrollDown => Some(Action::Down),
+                MouseEventKind::ScrollUp => Some(Action::Up),
+                _ => None,
+            });
+
+            return Request::Nothing;
+        }
+
         if self.screen != Screen::Browse
             || !self
                 .table_area
@@ -374,23 +511,23 @@ impl App {
 
         self.nothing_checked = false;
         if event.kind == MouseEventKind::ScrollDown {
-            self.move_down(rows.len());
+            self.move_down(rows.len(), 1);
         } else {
-            self.move_up();
+            self.move_up(1);
         }
 
         Request::Nothing
     }
 
-    fn move_down(&mut self, rows: usize) {
+    fn move_down(&mut self, rows: usize, by: usize) {
         let cursor = self.table.selected().unwrap_or(0);
         self.table
-            .select(Some((cursor + 1).min(rows.saturating_sub(1))));
+            .select(Some((cursor + by).min(rows.saturating_sub(1))));
     }
 
-    fn move_up(&mut self) {
+    fn move_up(&mut self, by: usize) {
         let cursor = self.table.selected().unwrap_or(0);
-        self.table.select(Some(cursor.saturating_sub(1)));
+        self.table.select(Some(cursor.saturating_sub(by)));
     }
 
     /// The box checks, the arrow opens, and the rest of the row checks
@@ -467,6 +604,32 @@ impl App {
         self.open.insert(row);
     }
 
+    /// Close every row and keep the cursor on the entity it was in.
+    fn close_all(&mut self, current: Option<Row>) {
+        self.open.clear();
+
+        if let Some(Row::Entity(entity) | Row::Target(entity, _) | Row::Item(entity, _, _)) =
+            current
+        {
+            self.select_row(Some(Row::Entity(entity)));
+        }
+    }
+
+    /// The cursor stays on `row` when the rows around it move.
+    fn select_row(&mut self, row: Option<Row>) {
+        if let Some(index) = self.rows().iter().position(|shown| Some(*shown) == row) {
+            self.table.select(Some(index));
+        }
+    }
+
+    fn open_all(&mut self) {
+        for (entity, report) in self.report.entities.iter().enumerate() {
+            self.open.insert(Row::Entity(entity));
+            self.open
+                .extend((0..report.targets.len()).map(|target| Row::Target(entity, target)));
+        }
+    }
+
     /// An open row closes; anything else moves the cursor to its parent.
     fn close(&mut self, row: Option<Row>, rows: &[Row]) {
         let Some(row) = row else {
@@ -493,11 +656,7 @@ impl App {
         };
 
         if let Row::Entity(entity) = row {
-            let targets: Vec<Row> = self
-                .offered_targets(entity)
-                .into_iter()
-                .filter(|target| self.unconfirmed_protected(*target).is_none())
-                .collect();
+            let targets = self.checkable(entity);
 
             let check = targets
                 .iter()
@@ -513,6 +672,7 @@ impl App {
         let check = self.check(row) != Check::Checked;
 
         if check && let Some(Row::Target(entity, target)) = self.unconfirmed_protected(row) {
+            self.box_scroll = 0;
             self.screen = Screen::ConfirmProtected { entity, target };
             return;
         }
@@ -534,6 +694,34 @@ impl App {
         (is_protected && !is_confirmed).then_some(Row::Target(entity, target))
     }
 
+    /// Indices in [`Self::order`]; an unknown size is smaller than any
+    /// known one, and a tie keeps report order in both directions.
+    fn ordered(&self, ranked: impl Iterator<Item = Ranked>) -> Vec<usize> {
+        let mut ranked: Vec<Ranked> = ranked.collect();
+        ranked.sort_by(|left, right| {
+            let ascending = match self.order.key {
+                SortKey::Size => left.size.cmp(&right.size),
+                SortKey::Risk => left.risk.cmp(&right.risk),
+                SortKey::Name => left.name.cmp(&right.name),
+            };
+
+            if self.order.ascending {
+                ascending
+            } else {
+                ascending.reverse()
+            }
+        });
+
+        ranked.into_iter().map(|row| row.index).collect()
+    }
+
+    fn checkable(&self, entity: usize) -> Vec<Row> {
+        self.offered_targets(entity)
+            .into_iter()
+            .filter(|target| self.unconfirmed_protected(*target).is_none())
+            .collect()
+    }
+
     /// The target rows of `entity` that offer at least one item, in row
     /// order.
     fn offered_targets(&self, entity: usize) -> Vec<Row> {
@@ -549,12 +737,20 @@ impl App {
             .map(|(index, target)| Ranked {
                 index,
                 size: known_size(target.items.iter().map(|item| item.size_bytes)),
+                risk: Some(target.risk),
+                name: target.label.to_lowercase(),
             });
 
-        largest_first(sized)
+        self.ordered(sized)
             .into_iter()
             .map(|target| Row::Target(entity, target))
             .collect()
+    }
+
+    fn check_all(&mut self) {
+        for (entity, target) in self.checkable_targets() {
+            self.set(Row::Target(entity, target), true);
+        }
     }
 
     fn check_safe(&mut self) {
@@ -640,14 +836,6 @@ impl App {
             protected_overrides,
         }
     }
-}
-
-/// Indices, largest first and unknown sizes last; a tie keeps report order.
-fn largest_first(ranked: impl Iterator<Item = Ranked>) -> Vec<usize> {
-    let mut ranked: Vec<Ranked> = ranked.collect();
-    ranked.sort_by_key(|row| std::cmp::Reverse(row.size));
-
-    ranked.into_iter().map(|row| row.index).collect()
 }
 
 /// The sum of the known sizes; `None` when no size is known.

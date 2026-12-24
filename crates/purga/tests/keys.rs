@@ -19,11 +19,11 @@ fn the_defaults_bind_letters_and_arrows() {
 
 #[test]
 fn a_named_action_gets_exactly_its_keys() -> TestResult {
-    let keys = Keymap::parse("down: [n, PageDown]\n")?;
+    let keys = Keymap::parse("down: [n, Tab]\n")?;
 
     assert_eq!(keys.action(KeyCode::Char('n')), Some(Action::Down));
-    assert_eq!(keys.action(KeyCode::PageDown), Some(Action::Down));
-    assert_eq!(keys.labels(Action::Down), ["n", "pagedown"]);
+    assert_eq!(keys.action(KeyCode::Tab), Some(Action::Down));
+    assert_eq!(keys.labels(Action::Down), ["n", "tab"]);
 
     assert_eq!(keys.action(KeyCode::Char('j')), None);
     assert_eq!(keys.action(KeyCode::Char('k')), Some(Action::Up));
@@ -151,6 +151,9 @@ fn a_key_repeated_for_one_action_is_bound_once() -> TestResult {
     Ok(())
 }
 
+/// Other keys for the two actions whose only key a name test takes.
+const PAGE_KEYS: &str = "page_up: [x]\npage_down: [y]\n";
+
 #[test]
 fn each_key_name_binds_its_key() -> TestResult {
     let named = [
@@ -171,7 +174,7 @@ fn each_key_name_binds_its_key() -> TestResult {
     ];
 
     for (name, key) in named {
-        let keys = Keymap::parse(&format!("check: [{name}]\n"))?;
+        let keys = Keymap::parse(&format!("check: [{name}]\n{PAGE_KEYS}"))?;
         assert_eq!(keys.action(key), Some(Action::Check), "{name}");
     }
 
@@ -193,9 +196,39 @@ fn the_readme_names_every_action_and_its_example_parses() -> TestResult {
     let (example, _) = after.split_once("```").ok_or("unclosed yaml example")?;
     Keymap::parse(example)?;
 
+    let mut file = String::new();
     for action in Action::ALL {
-        let name = format!("`{}`", action.name());
-        assert!(section.contains(&name), "{name} is missing from README.md");
+        let start = format!("`{}` (", action.name());
+        let (_, after) = section
+            .split_once(&start)
+            .ok_or_else(|| format!("{start} is missing from README.md"))?;
+
+        let (keys, _) = after.split_once(')').ok_or("unclosed key list")?;
+        let quoted: Vec<String> = keys
+            .split(", ")
+            .map(|key| format!("'{}'", key.trim_matches('`')))
+            .collect();
+
+        file.push_str(&format!("{}: [{}]\n", action.name(), quoted.join(", ")));
+    }
+
+    let listed = Keymap::parse(&file)?;
+    let defaults = Keymap::default();
+    let named = [
+        KeyCode::Up,
+        KeyCode::Down,
+        KeyCode::Left,
+        KeyCode::Right,
+        KeyCode::Home,
+        KeyCode::End,
+        KeyCode::PageUp,
+        KeyCode::PageDown,
+        KeyCode::Enter,
+        KeyCode::Esc,
+    ];
+
+    for key in named.into_iter().chain((' '..='~').map(KeyCode::Char)) {
+        assert_eq!(listed.action(key), defaults.action(key), "{key:?}\n{file}");
     }
 
     let (_, after_names) = section
@@ -207,7 +240,7 @@ fn the_readme_names_every_action_and_its_example_parses() -> TestResult {
         .ok_or("unended list of key names")?;
 
     for name in names.split(", ") {
-        Keymap::parse(&format!("check: [{}]\n", name.trim_matches('`')))?;
+        Keymap::parse(&format!("check: [{}]\n{PAGE_KEYS}", name.trim_matches('`')))?;
     }
 
     Ok(())
@@ -223,7 +256,7 @@ fn a_cyrillic_letter_runs_the_action_of_the_latin_key_in_its_place() -> TestResu
 
     assert_eq!(keys.action(KeyCode::Char('λ')), None);
 
-    let rebound = Keymap::parse("help: [H]\nrescan: [s]\ncheck: [ы]\n")?;
+    let rebound = Keymap::parse("help: [H]\nrescan: [s]\nsort: [o]\ncheck: [ы]\n")?;
     assert_eq!(rebound.action(KeyCode::Char('Р')), Some(Action::Help));
     assert_eq!(rebound.action(KeyCode::Char('і')), Some(Action::Rescan));
     assert_eq!(rebound.action(KeyCode::Char('ы')), Some(Action::Check));

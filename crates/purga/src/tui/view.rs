@@ -8,19 +8,23 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row as TableRow, Table, Wrap};
 
-use super::app::{App, Check, CleanRun, Row, Screen};
+use super::app::{App, Check, CleanRun, Row, Screen, SortKey};
 use super::keys::{Action, Keymap};
 use crate::format::{count, format_size, is_problem, total_size};
 
 /// The footer's entries: the actions whose first keys it shows, and what
 /// it calls them.
-const FOOTER: [(&[Action], &str); 9] = [
+const FOOTER: [(&[Action], &str); 13] = [
     (&[Action::Down, Action::Up], "move"),
     (&[Action::Close, Action::Open], "close/open"),
     (&[Action::Check], "check"),
     (&[Action::CheckSafe], "all safe"),
     (&[Action::UncheckAll], "none"),
     (&[Action::Clean], "clean"),
+    (&[Action::CloseAll, Action::OpenAll], "close/open all"),
+    (&[Action::Sort], "sort"),
+    (&[Action::Reverse], "reverse"),
+    (&[Action::CheckAll], "all"),
     (&[Action::Rescan], "rescan"),
     (&[Action::Help], "help"),
     (&[Action::Quit], "quit"),
@@ -97,19 +101,37 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         footer,
     );
 
-    match &app.screen {
-        Screen::Browse | Screen::Clean(_) => {}
+    let dialog = match &app.screen {
+        Screen::Browse | Screen::Clean(_) => return,
         Screen::ConfirmProtected { entity, target } => {
             let label = app
                 .target(*entity, *target)
                 .map_or("", |report| report.label.as_str());
 
-            let text = format!("`{label}` is protected.\n\ny check it, any other key cancels");
-            draw_modal(frame, "Protected", &text);
+            Dialog {
+                title: "Protected",
+                body: format!("`{label}` is protected."),
+                question: Some("y check it, esc cancels"),
+            }
         }
-        Screen::ConfirmApply => draw_modal(frame, "Clean", &apply_summary(app)),
-        Screen::Help => draw_modal(frame, "Keys", &help_text(app)),
-    }
+        Screen::ConfirmCheckAll => Dialog {
+            title: "Check all",
+            body: check_all_summary(app),
+            question: Some("y checks them, esc goes back"),
+        },
+        Screen::ConfirmApply => Dialog {
+            title: "Clean",
+            body: apply_summary(app),
+            question: Some("y clean, esc goes back"),
+        },
+        Screen::Help => Dialog {
+            title: "Keys",
+            body: help_text(app),
+            question: None,
+        },
+    };
+
+    draw_box(frame, app, &dialog);
 }
 
 /// One line in the middle of the screen, shown while the tree blocks
@@ -285,7 +307,30 @@ fn draw_table(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 
     app.table_area = area;
-    let titles = ["Name", "Risk", "Size", "Items"];
+
+    // `Table` keeps an offset past the rows left after `z` closes them, and draws
+    //  blank lines under the last rows instead of the ones above; the test
+    //  `closing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top` shows it.
+    let shown = usize::from(area.height.saturating_sub(1));
+    let last_offset = rows.len().saturating_sub(shown);
+    *app.table.offset_mut() = app.table.offset().min(last_offset);
+
+    let title = |name: &'static str, key: SortKey| {
+        if key != app.order.key {
+            return Cell::from(name);
+        }
+
+        let arrow = if app.order.ascending { "▲" } else { "▼" };
+
+        Cell::from(format!("{name} {arrow}"))
+    };
+
+    let titles = [
+        title("Name", SortKey::Name),
+        title("Risk", SortKey::Risk),
+        title("Size", SortKey::Size),
+        Cell::from("Items"),
+    ];
 
     let columns = COLUMNS
         .iter()
@@ -527,10 +572,28 @@ fn apply_summary(app: &App) -> String {
     let targets = app.checked_targets();
 
     format!(
-        "Clean {}, {}?\n\n{}{}\n\ny clean, any other key goes back",
+        "Clean {}, {}?\n\n{}{}",
         count(items.len(), "item"),
         total_size(&sizes),
         actions.join("\n"),
+        data_warning(app, &targets)
+    )
+}
+
+fn check_all_summary(app: &App) -> String {
+    let targets = app.checkable_targets();
+    let sizes: Vec<Option<u64>> = targets
+        .iter()
+        .filter_map(|(entity, target)| app.target(*entity, *target))
+        .flat_map(|report| &report.items)
+        .map(|item| item.size_bytes)
+        .collect();
+
+    format!(
+        "Check {}, {} in {}?{}",
+        count(targets.len(), "target"),
+        total_size(&sizes),
+        count(sizes.len(), "item"),
         data_warning(app, &targets)
     )
 }
@@ -737,9 +800,67 @@ fn finished_row(cells: FinishedCells) -> TableRow<'static> {
     ])
 }
 
-/// A box over the tree: the protected question, the review or the keys.
-fn draw_modal(frame: &mut Frame, title: &str, text: &str) {
-    let outer = frame.area();
+/// What a box over the tree shows.
+struct Dialog {
+    title: &'static str,
+    body: String,
+    /// The line that stays on the box's last lines while the body scrolls.
+    question: Option<&'static str>,
+}
+
+/// A centered box whose body scrolls with the move keys while its question
+/// stays on its last lines, and whose title names the key that shows the rest.
+fn draw_box(frame: &mut Frame, app: &mut App, dialog: &Dialog) {
+    let text = match dialog.question {
+        Some(question) => format!("{}\n\n{question}", dialog.body),
+        None => dialog.body.clone(),
+    };
+
+    let area = modal_area(frame.area(), &text);
+    let block = Block::bordered();
+    let inner = block.inner(area);
+
+    let question = dialog
+        .question
+        .map(|question| Paragraph::new(question).wrap(Wrap { trim: false }));
+
+    let question_height = question.as_ref().map_or(0, |question| {
+        u16::try_from(question.line_count(inner.width)).unwrap_or(u16::MAX)
+    });
+
+    // The blank line above the question goes first when the box is short.
+    let gap = u16::from(question.is_some() && inner.height > question_height + 1);
+    let [body_area, _, question_area] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(gap),
+        Constraint::Length(question_height),
+    ])
+    .areas(inner);
+
+    let body = Paragraph::new(dialog.body.as_str()).wrap(Wrap { trim: false });
+    let hidden = u16::try_from(body.line_count(inner.width))
+        .unwrap_or(u16::MAX)
+        .saturating_sub(body_area.height);
+
+    app.box_scroll = app.box_scroll.min(hidden);
+
+    let title = match app.scroll_key() {
+        Some(down) if body_area.height > 0 && app.box_scroll < hidden => {
+            format!(" {}, {down} shows more ", dialog.title)
+        }
+        _ => format!(" {} ", dialog.title),
+    };
+
+    frame.render_widget(Clear, area);
+    frame.render_widget(block.title(title), area);
+    frame.render_widget(body.scroll((app.box_scroll, 0)), body_area);
+    if let Some(question) = question {
+        frame.render_widget(question, question_area);
+    }
+}
+
+/// The centered area that fits `text`, as far as the screen allows.
+fn modal_area(outer: Rect, text: &str) -> Rect {
     let widest = text
         .lines()
         .map(|line| line.chars().count())
@@ -762,9 +883,5 @@ fn draw_modal(frame: &mut Frame, title: &str, text: &str) {
         .flex(Flex::Center)
         .areas(row);
 
-    frame.render_widget(Clear, area);
-    frame.render_widget(
-        paragraph.block(Block::bordered().title(format!(" {title} "))),
-        area,
-    );
+    area
 }

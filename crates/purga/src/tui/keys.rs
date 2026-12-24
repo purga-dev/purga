@@ -11,11 +11,20 @@ use ratatui::crossterm::event::KeyCode;
 pub enum Action {
     Down,
     Up,
+    First,
+    Last,
+    PageUp,
+    PageDown,
     Open,
     Close,
+    CloseAll,
+    OpenAll,
     Check,
     CheckSafe,
+    CheckAll,
     UncheckAll,
+    Sort,
+    Reverse,
     Clean,
     Rescan,
     Help,
@@ -23,14 +32,23 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 20] = [
         Self::Down,
         Self::Up,
+        Self::First,
+        Self::Last,
+        Self::PageUp,
+        Self::PageDown,
         Self::Open,
         Self::Close,
+        Self::CloseAll,
+        Self::OpenAll,
         Self::Check,
         Self::CheckSafe,
+        Self::CheckAll,
         Self::UncheckAll,
+        Self::Sort,
+        Self::Reverse,
         Self::Clean,
         Self::Rescan,
         Self::Help,
@@ -42,11 +60,20 @@ impl Action {
         match self {
             Self::Down => "down",
             Self::Up => "up",
+            Self::First => "first",
+            Self::Last => "last",
+            Self::PageUp => "page_up",
+            Self::PageDown => "page_down",
             Self::Open => "open",
             Self::Close => "close",
+            Self::CloseAll => "close_all",
+            Self::OpenAll => "open_all",
             Self::Check => "check",
             Self::CheckSafe => "check_safe",
+            Self::CheckAll => "check_all",
             Self::UncheckAll => "uncheck_all",
+            Self::Sort => "sort",
+            Self::Reverse => "reverse",
             Self::Clean => "clean",
             Self::Rescan => "rescan",
             Self::Help => "help",
@@ -58,11 +85,20 @@ impl Action {
         match self {
             Self::Down => "move down",
             Self::Up => "move up",
+            Self::First => "first row",
+            Self::Last => "last row",
+            Self::PageUp => "one page up",
+            Self::PageDown => "one page down",
             Self::Open => "open the row",
             Self::Close => "close the row",
+            Self::CloseAll => "close every row",
+            Self::OpenAll => "open every row",
             Self::Check => "check or uncheck the row",
             Self::CheckSafe => "check every safe target",
+            Self::CheckAll => "check all but unconfirmed protected targets, asks first",
             Self::UncheckAll => "uncheck everything",
+            Self::Sort => "sort by size, by risk or by name",
+            Self::Reverse => "reverse the order",
             Self::Clean => "review the checked items and clean them",
             Self::Rescan => "scan again",
             Self::Help => "show the keys",
@@ -78,11 +114,20 @@ impl Action {
         match self {
             Self::Down => &[KeyCode::Down, KeyCode::Char('j')],
             Self::Up => &[KeyCode::Up, KeyCode::Char('k')],
+            Self::First => &[KeyCode::Home, KeyCode::Char('g')],
+            Self::Last => &[KeyCode::End, KeyCode::Char('G')],
+            Self::PageUp => &[KeyCode::PageUp],
+            Self::PageDown => &[KeyCode::PageDown],
             Self::Open => &[KeyCode::Right, KeyCode::Char('l')],
             Self::Close => &[KeyCode::Left, KeyCode::Char('h')],
+            Self::CloseAll => &[KeyCode::Char('z')],
+            Self::OpenAll => &[KeyCode::Char('Z')],
             Self::Check => &[KeyCode::Char(' ')],
             Self::CheckSafe => &[KeyCode::Char('a')],
+            Self::CheckAll => &[KeyCode::Char('A')],
             Self::UncheckAll => &[KeyCode::Char('u')],
+            Self::Sort => &[KeyCode::Char('s')],
+            Self::Reverse => &[KeyCode::Char('S')],
             Self::Clean => &[KeyCode::Enter, KeyCode::Char('d')],
             Self::Rescan => &[KeyCode::Char('r')],
             Self::Help => &[KeyCode::Char('?')],
@@ -208,15 +253,18 @@ impl Keymap {
             .map(|(_, action)| *action)
     }
 
+    /// `action`'s keys, in the order they were bound.
+    pub fn keys(&self, action: Action) -> impl Iterator<Item = KeyCode> + '_ {
+        self.bindings
+            .iter()
+            .filter(move |(_, bound)| *bound == action)
+            .map(|(key, _)| *key)
+    }
+
     /// The labels of `action`'s keys, in the order they were bound;
     /// `Quit` also lists `ctrl-c`, which [`App::handle`](super::app::App::handle) checks before any binding.
     pub fn labels(&self, action: Action) -> Vec<String> {
-        let mut labels: Vec<String> = self
-            .bindings
-            .iter()
-            .filter(|(_, bound)| *bound == action)
-            .map(|(key, _)| label(*key))
-            .collect();
+        let mut labels: Vec<String> = self.keys(action).map(label).collect();
 
         if action == Action::Quit {
             labels.push("ctrl-c".to_owned());
@@ -284,7 +332,7 @@ fn parse_key(name: &str) -> Option<KeyCode> {
         .map(|(_, key)| *key)
 }
 
-fn label(key: KeyCode) -> String {
+pub fn label(key: KeyCode) -> String {
     match key {
         KeyCode::Up => String::from("↑"),
         KeyCode::Down => String::from("↓"),

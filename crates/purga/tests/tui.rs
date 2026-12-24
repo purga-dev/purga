@@ -17,7 +17,7 @@ use purga_core::apply::{self, ItemOutcome, Mode, Outcome, Refusal};
 use purga_core::definitions::Catalog;
 use purga_core::detect;
 use purga_core::host::{Host, ToolError};
-use purga_core::model::{Action, SelectedItem, Selection};
+use purga_core::model::{Action, Risk, SelectedItem, Selection};
 use purga_core::validator::Validator;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -184,6 +184,136 @@ fn entities_start_open_and_targets_closed() -> TestResult {
 }
 
 #[test]
+fn the_jump_keys_reach_the_ends_and_a_page_key_moves_what_the_screen_shows() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-jump")?;
+    press(&mut app, "jlj");
+    press(&mut app, "jl");
+    assert_eq!(app.rows().len(), 5);
+
+    press(&mut app, "G");
+    assert_eq!(app.table.selected(), Some(4));
+
+    press(&mut app, "g");
+    assert_eq!(app.table.selected(), Some(0));
+
+    app.handle(KeyEvent::from(KeyCode::End));
+    assert_eq!(app.table.selected(), Some(4));
+
+    press(&mut app, "k");
+    assert_eq!(app.table.selected(), Some(3));
+
+    app.handle(KeyEvent::from(KeyCode::Home));
+    assert_eq!(app.table.selected(), Some(0));
+
+    let screen = screen_at(&mut app, 100, 9)?;
+    assert!(!screen.contains("▾ Sample keep"), "{screen}");
+    assert_eq!(screen.matches("[ ]").count(), 3, "{screen}");
+
+    app.handle(KeyEvent::from(KeyCode::PageDown));
+    assert_eq!(app.table.selected(), Some(3));
+
+    app.handle(KeyEvent::from(KeyCode::PageDown));
+    assert_eq!(app.table.selected(), Some(4));
+
+    app.handle(KeyEvent::from(KeyCode::PageUp));
+    assert_eq!(app.table.selected(), Some(1));
+
+    app.handle(KeyEvent::from(KeyCode::PageUp));
+    app.handle(KeyEvent::from(KeyCode::PageUp));
+    assert_eq!(app.table.selected(), Some(0));
+
+    let screen = screen_at(&mut app, 100, 7)?;
+    assert_eq!(screen.matches("[ ]").count(), 1, "{screen}");
+
+    app.handle(KeyEvent::from(KeyCode::PageDown));
+    assert_eq!(app.table.selected(), Some(1));
+
+    Ok(())
+}
+
+#[test]
+fn open_all_shows_every_item_and_both_keep_the_cursor_on_its_row() -> TestResult {
+    let Scanned { app, .. } = scanned("tui-close-all")?;
+    let mut report = app.report;
+    report.entities.extend(report.entities.clone());
+
+    let mut app = App::new(report, Vec::new());
+    let entities = app.report.entities.len();
+    let every_row: usize = app
+        .report
+        .entities
+        .iter()
+        .flat_map(|entity| &entity.targets)
+        .map(|target| 1 + target.items.len())
+        .sum::<usize>()
+        + entities;
+
+    let screen = screen_at(&mut app, 140, 20)?;
+    assert!(screen.contains("z/Z close/open all"), "{screen}");
+
+    press(&mut app, "z");
+    assert_eq!(app.rows().len(), entities);
+
+    press(&mut app, "Z");
+    assert_eq!(app.rows().len(), every_row);
+
+    press(&mut app, "Gz");
+    assert_eq!(app.rows().len(), entities);
+    assert_eq!(app.table.selected(), Some(entities - 1));
+
+    press(&mut app, "Z");
+    let selected = app
+        .table
+        .selected()
+        .and_then(|index| app.rows().get(index).copied());
+
+    assert_eq!(selected, Some(Row::Entity(entities - 1)));
+
+    Ok(())
+}
+
+#[test]
+fn closing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top() -> TestResult {
+    let Scanned { app, .. } = scanned("tui-close-all-scrolled")?;
+    let mut report = app.report;
+    report.entities.extend(report.entities.clone());
+
+    let mut app = App::new(report, Vec::new());
+    let entities = app.report.entities.len();
+
+    press(&mut app, "Zj");
+    screen_at(&mut app, 100, 12)?;
+    assert_eq!(app.table.offset(), 0);
+
+    press(&mut app, "G");
+    screen_at(&mut app, 100, 12)?;
+    let scrolled = app.table.offset();
+    assert!(scrolled > 0);
+
+    press(&mut app, "k");
+    screen_at(&mut app, 100, 12)?;
+    assert_eq!(app.table.offset(), scrolled);
+
+    press(&mut app, "z");
+    let closed = screen_at(&mut app, 100, 8)?;
+
+    assert_eq!(closed.matches("[ ]").count(), entities, "{closed}");
+    assert_eq!(app.rows().len(), entities);
+    assert_eq!(app.table.offset(), 0);
+
+    Ok(())
+}
+
+#[test]
+fn a_narrow_footer_still_shows_clean() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-narrow-footer")?;
+    let screen = screen_at(&mut app, 50, 16)?;
+    assert!(screen.contains("enter clean"), "{screen}");
+
+    Ok(())
+}
+
+#[test]
 fn opening_a_target_lists_its_items_and_closing_returns_to_it() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-open")?;
 
@@ -230,6 +360,7 @@ fn a_protected_target_is_checked_only_after_y() -> TestResult {
 
     let asked = screen_text(&mut app)?;
     assert!(asked.contains("`Sample keep` is protected."), "{asked}");
+    assert!(asked.contains("y check it, esc cancels"), "{asked}");
 
     press(&mut app, "n");
     assert_eq!(app.screen, Screen::Browse);
@@ -468,9 +599,10 @@ fn an_empty_scan_says_so() -> TestResult {
 
     mouse(&mut app, MouseEventKind::ScrollDown, 0, 1);
     mouse(&mut app, MouseEventKind::ScrollUp, 0, 1);
+    press(&mut app, "A");
     assert_eq!(screen_text(&mut app)?, empty);
 
-    app = app.with_keys(Keymap::parse("rescan: [s]\nquit: [x]\n"));
+    app = app.with_keys(Keymap::parse("rescan: [s]\nsort: [o]\nquit: [x]\n"));
     let rebound = screen_text(&mut app)?;
     assert!(rebound.contains("s scans again, x quits."), "{rebound}");
 
@@ -1005,6 +1137,152 @@ fn a_checks_only_the_safe_targets() -> TestResult {
     Ok(())
 }
 
+/// Size and name each put every level in an order unlike the scan's, and the names mix
+/// upper and lower case, so a sort that minded case would give yet another order.
+fn sortable(test: &str) -> Result<App, Box<dyn std::error::Error>> {
+    let home = home(test)?;
+    for name in ["safe", "risky", "unsafe"] {
+        write(&home.join(format!(".cache/{name}/blob")), "0123456789")?;
+    }
+
+    let host = FakeHost::new(&home);
+    let mut report = detect::scan(&catalog(THREE_RISKS), &host, &Validator::for_host(&host));
+    let sample = report.entities.first_mut().ok_or("no entity")?;
+    for (target, size) in sample.targets.iter_mut().zip([30, 10, 20]) {
+        let item = target.items.first_mut().ok_or("no item")?;
+        item.size_bytes = Some(size);
+    }
+
+    let builds = sample.targets.get_mut(1).ok_or("no target")?;
+    builds.label = String::from("sample builds");
+
+    let mut another = sample.clone();
+    another.name = String::from("another");
+    another.targets.truncate(1);
+
+    let target = another.targets.first_mut().ok_or("no target")?;
+    target.risk = Risk::Protected;
+
+    let mut second = target.items.first().ok_or("no item")?.clone();
+    second.action = Action::Delete {
+        path: home.join(".cache").join("Zzz"),
+    };
+
+    second.size_bytes = Some(5);
+    target.items.insert(0, second);
+
+    let first = target.items.last_mut().ok_or("no item")?;
+    first.size_bytes = Some(70);
+
+    report.entities.push(another);
+
+    let mut app = App::new(report, Vec::new());
+    press(&mut app, "jl");
+
+    Ok(app)
+}
+
+type Step = (
+    &'static str,
+    &'static str,
+    [usize; 2],
+    [usize; 3],
+    [usize; 2],
+);
+
+#[test]
+fn s_changes_the_column_and_keeps_the_direction_capital_s_turns_it_around() -> TestResult {
+    let mut app = sortable("tui-sort")?;
+
+    // Keys and column title, then the order of the entities, of `Sample`'s
+    //  targets and of `another`'s items.
+    let steps: [Step; 6] = [
+        ("", "Size ▼", [1, 0], [0, 2, 1], [1, 0]),
+        ("s", "Risk ▼", [1, 0], [2, 1, 0], [0, 1]),
+        ("S", "Risk ▲", [0, 1], [0, 1, 2], [0, 1]),
+        ("Ss", "Name ▼", [0, 1], [2, 0, 1], [0, 1]),
+        ("S", "Name ▲", [1, 0], [1, 0, 2], [1, 0]),
+        ("s", "Size ▲", [0, 1], [1, 2, 0], [0, 1]),
+    ];
+
+    for (keys, column, entities, targets, items) in steps {
+        press(&mut app, keys);
+
+        let rows = app.rows();
+        let screen = screen_at(&mut app, 140, 20)?;
+
+        assert!(screen.contains("s sort"), "{keys}\n{screen}");
+        assert!(screen.contains(column), "{keys}\n{screen}");
+        assert_eq!(screen.matches(['▼', '▲']).count(), 1, "{keys}\n{screen}");
+        assert!(screen.contains("S reverse"), "{keys}\n{screen}");
+
+        let order =
+            |pick: fn(&Row) -> Option<usize>| rows.iter().filter_map(pick).collect::<Vec<_>>();
+
+        assert_eq!(
+            order(|row| match row {
+                Row::Entity(entity) => Some(*entity),
+                _ => None,
+            }),
+            entities,
+            "{keys}"
+        );
+
+        assert_eq!(
+            order(|row| match row {
+                Row::Target(0, target) => Some(*target),
+                _ => None,
+            }),
+            targets,
+            "{keys}"
+        );
+
+        assert_eq!(
+            order(|row| match row {
+                Row::Item(1, 0, item) => Some(*item),
+                _ => None,
+            }),
+            items,
+            "{keys}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn s_and_capital_s_keep_the_cursor_on_its_row() -> TestResult {
+    let mut app = sortable("tui-sort-cursor")?;
+
+    for key in ["S", "ss"] {
+        let before = app.table.selected();
+        press(&mut app, key);
+
+        let selected = app
+            .table
+            .selected()
+            .and_then(|index| app.rows().get(index).copied());
+
+        assert_ne!(app.table.selected(), before, "{key}");
+        assert_eq!(selected, Some(Row::Target(1, 0)), "{key}");
+    }
+
+    Ok(())
+}
+
+#[test]
+fn a_rescan_keeps_the_order() -> TestResult {
+    let Scanned { mut app, host, .. } = scanned("tui-sort-rescan")?;
+    press(&mut app, "sS");
+
+    let mut app = tui::rescan(&host, &app);
+
+    let screen = screen_at(&mut app, 140, 20)?;
+    assert!(screen.contains("Risk ▲"), "{screen}");
+
+    Ok(())
+}
+
 #[test]
 fn space_on_a_partly_checked_entity_checks_the_rest() -> TestResult {
     let home = home("tui-partly")?;
@@ -1432,13 +1710,13 @@ fn the_review_warns_about_an_unsafe_target_and_not_a_risky_one() -> TestResult {
 }
 
 #[test]
-fn question_mark_lists_the_keys_until_the_next_key() -> TestResult {
+fn question_mark_lists_the_keys_until_a_key_other_than_up_or_down() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-help")?;
 
     press(&mut app, "?");
     assert_eq!(app.screen, Screen::Help);
 
-    let help = screen_text(&mut app)?;
+    let help = screen_at(&mut app, 100, 40)?;
     assert!(help.contains("show the keys"));
     assert!(help.contains("q, esc, ctrl-c  quit"), "{help}");
 
@@ -1500,7 +1778,7 @@ fn a_rebound_key_runs_its_action_and_is_listed() -> TestResult {
     assert!(browse.contains("n/↑ move"), "{browse}");
 
     press(&mut app, "?");
-    let help = screen_text(&mut app)?;
+    let help = screen_at(&mut app, 100, 40)?;
     assert!(help.contains("n               move down"), "{help}");
     assert!(help.contains("x, ctrl-c       quit"), "{help}");
 
@@ -1569,7 +1847,7 @@ fn a_long_key_list_keeps_a_gap_before_its_action() -> TestResult {
     app = app.with_keys(Keymap::parse("clean: [enter, d, backspace, ж]\n"));
 
     press(&mut app, "?");
-    let help = screen_text(&mut app)?;
+    let help = screen_at(&mut app, 100, 40)?;
     assert!(
         help.contains("enter, d, backspace, ж  review the checked items"),
         "{help}"
@@ -1577,6 +1855,52 @@ fn a_long_key_list_keeps_a_gap_before_its_action() -> TestResult {
 
     let safe = format!("{:<24}the tool rebuilds it by itself", "safe");
     assert!(help.contains(&safe), "{help}");
+
+    Ok(())
+}
+
+#[test]
+fn help_taller_than_the_screen_scrolls_with_the_move_keys() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-help-scroll")?;
+    let tail = "Nothing is cleaned before the review screen gets `y`.";
+
+    press(&mut app, "?k");
+    let tall = screen_at(&mut app, 100, 40)?;
+    assert!(tall.contains(" Keys "), "{tall}");
+    assert!(tall.contains(tail), "{tall}");
+
+    let top = screen_at(&mut app, 100, 20)?;
+    assert!(top.contains(" Keys, ↓ shows more "), "{top}");
+    assert!(top.contains("↓, j"), "{top}");
+    assert!(!top.contains(tail), "{top}");
+
+    press(&mut app, &"j".repeat(30));
+    let bottom = screen_at(&mut app, 100, 20)?;
+
+    assert!(bottom.contains(" Keys "), "{bottom}");
+    assert!(!bottom.contains("shows more"), "{bottom}");
+    assert!(bottom.contains(tail), "{bottom}");
+
+    press(&mut app, "k");
+    let scrolled_up = screen_at(&mut app, 100, 20)?;
+    assert!(scrolled_up.contains("shows more"), "{scrolled_up}");
+    assert_eq!(app.screen, Screen::Help);
+
+    press(&mut app, "x");
+    assert_eq!(app.screen, Screen::Browse);
+
+    press(&mut app, "?");
+    let again = screen_at(&mut app, 100, 20)?;
+    assert!(again.contains("↓, j"), "{again}");
+
+    app = app.with_keys(Keymap::parse("down: [n]\n"));
+    let rebound = screen_at(&mut app, 100, 20)?;
+    assert!(rebound.contains(" Keys, n shows more "), "{rebound}");
+
+    press(&mut app, "n");
+    let one_line = screen_at(&mut app, 100, 20)?;
+    assert!(!one_line.contains("move down"), "{one_line}");
+    assert!(one_line.contains("move up"), "{one_line}");
 
     Ok(())
 }
@@ -2047,6 +2371,156 @@ fn a_click_finds_its_row_in_a_scrolled_tree_and_not_below_it() -> TestResult {
 
     mouse(&mut app, LEFT, 20, top + 1);
     assert_eq!(app.table.selected(), Some(1));
+    assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
+
+    Ok(())
+}
+
+#[test]
+fn capital_a_checks_every_target_but_an_unconfirmed_protected_one_after_a_warning() -> TestResult {
+    let mut app = sortable("tui-check-all")?;
+
+    press(&mut app, "?");
+    let help = screen_at(&mut app, 80, 24)?;
+    assert!(
+        help.contains("check all but unconfirmed protected targets, asks first"),
+        "{help}"
+    );
+
+    press(&mut app, "?A");
+    let asked = screen_at(&mut app, 140, 20)?;
+    assert_eq!(app.screen, Screen::ConfirmCheckAll);
+    assert!(app.checked_targets().is_empty());
+
+    for line in [
+        "Check 3 targets, 60 B in 3 items?",
+        "Warning, these may hold data you want:",
+        "Sample: Sample notes",
+        "A all",
+    ] {
+        assert!(asked.contains(line), "{asked}");
+    }
+
+    press(&mut app, "x");
+    assert_eq!(app.screen, Screen::Browse);
+    assert!(app.checked_targets().is_empty());
+
+    press(&mut app, "Aн");
+    for target in 0..3 {
+        assert_eq!(app.check(Row::Target(0, target)), Check::Checked);
+    }
+
+    assert_eq!(app.check(Row::Target(1, 0)), Check::Unchecked);
+    assert_eq!(app.screen, Screen::Browse);
+
+    press(&mut app, "u");
+    let protected = app.rows().iter().position(|row| *row == Row::Target(1, 0));
+    app.table.select(protected);
+
+    press(&mut app, " y u");
+    assert_eq!(app.check(Row::Entity(1)), Check::Unchecked);
+
+    press(&mut app, "A");
+    let confirmed = screen_at(&mut app, 140, 20)?;
+    assert!(
+        confirmed.contains("Check 4 targets, 135 B in 5 items?"),
+        "{confirmed}"
+    );
+
+    press(&mut app, "y");
+    assert_eq!(app.check(Row::Target(1, 0)), Check::Checked);
+
+    Ok(())
+}
+
+#[test]
+fn a_confirmation_taller_than_the_screen_scrolls_and_keeps_its_question() -> TestResult {
+    let app = sortable("tui-tall-confirmation")?;
+    let mut report = app.report;
+    let sample = report.entities.first_mut().ok_or("no entity")?;
+    let notes = sample.targets.get(2).ok_or("no target")?.clone();
+    for number in 1..=20 {
+        let mut copy = notes.clone();
+        copy.label = format!("notes copy {number}");
+        sample.targets.push(copy);
+    }
+
+    let mut app = App::new(report, Vec::new());
+    let last = "Sample: notes copy 20";
+
+    for (keys, title, question) in [
+        ("A", "Check all", "y checks them, esc goes back"),
+        ("yd", "Clean", "y clean, esc goes back"),
+    ] {
+        press(&mut app, keys);
+        let top = screen_at(&mut app, 80, 16)?;
+
+        assert!(top.contains(&format!(" {title}, ↓ shows more ")), "{top}");
+        assert!(top.contains(question), "{top}");
+        assert!(!top.contains(last), "{top}");
+
+        let screen = app.screen.clone();
+        press(&mut app, &"j".repeat(40));
+        let bottom = screen_at(&mut app, 80, 16)?;
+
+        assert_eq!(app.screen, screen);
+        assert!(bottom.contains(&format!(" {title} ")), "{bottom}");
+        assert!(bottom.contains(question), "{bottom}");
+        assert!(bottom.contains(last), "{bottom}");
+
+        let scrolled = app.box_scroll;
+        press(&mut app, "k");
+        mouse(&mut app, MouseEventKind::ScrollUp, 0, 0);
+        let wheeled = screen_at(&mut app, 80, 16)?;
+
+        assert!(wheeled.contains("shows more"), "{wheeled}");
+        assert_eq!(app.box_scroll, scrolled - 2);
+
+        let short = screen_at(&mut app, 80, 3)?;
+        assert!(short.contains(question), "{short}");
+        assert!(!short.contains("shows more"), "{short}");
+
+        let four = screen_at(&mut app, 80, 4)?;
+        let lines: Vec<&str> = four.lines().collect();
+
+        let asked = lines.iter().position(|line| line.contains(question));
+        let above = asked.and_then(|index| lines.get(index.checked_sub(1)?));
+        assert!(above.is_some_and(|line| line.contains("Sample")), "{four}");
+
+        mouse(&mut app, MouseEventKind::ScrollDown, 0, 0);
+        assert_eq!(app.box_scroll, scrolled - 1);
+    }
+
+    let request = press(&mut app, "y");
+    assert_eq!(applied(request)?.items.len(), 23);
+
+    Ok(())
+}
+
+#[test]
+fn y_and_esc_bound_to_a_move_still_answer_a_confirmation() -> TestResult {
+    let mut app = sortable("tui-y-bound-to-down")?.with_keys(Keymap::parse("down: [y, esc, j]\n"));
+
+    press(&mut app, "?y");
+    screen_at(&mut app, 100, 20)?;
+    assert_eq!((&app.screen, app.box_scroll), (&Screen::Help, 1));
+
+    press(&mut app, "xA");
+    app.handle(KeyEvent::from(KeyCode::Esc));
+    assert_eq!(app.screen, Screen::Browse);
+
+    press(&mut app, "A");
+    let asked = screen_at(&mut app, 80, 7)?;
+    assert!(asked.contains("y checks them, esc goes back"), "{asked}");
+    assert!(asked.contains(" Check all, j shows more "), "{asked}");
+
+    app = app.with_keys(Keymap::parse("down: [y, esc]\n"));
+    let unscrollable = screen_at(&mut app, 80, 7)?;
+    assert!(unscrollable.contains(" Check all "), "{unscrollable}");
+    assert!(!unscrollable.contains("shows more"), "{unscrollable}");
+
+    press(&mut app, "y");
+    assert_eq!(app.screen, Screen::Browse);
     assert_eq!(app.check(Row::Target(0, 0)), Check::Checked);
 
     Ok(())

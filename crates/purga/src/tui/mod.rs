@@ -82,9 +82,17 @@ pub fn scan(host: &dyn Host) -> App {
     App::new(report, problems).with_keys(keys)
 }
 
+/// A fresh [`scan`] shown in the order `previous` was sorted by.
+pub fn rescan(host: &dyn Host, previous: &App) -> App {
+    let mut app = scan(host);
+    app.order = previous.order;
+
+    app
+}
+
 impl Session<'_> {
     fn run(&mut self) -> io::Result<()> {
-        let mut app = self.scan()?;
+        let mut app = self.scanning(scan)?;
 
         loop {
             self.terminal.draw(|frame| view::draw(frame, &mut app))?;
@@ -98,13 +106,14 @@ impl Session<'_> {
             match request {
                 Request::Nothing => {}
                 Request::Quit => return Ok(()),
-                Request::Rescan => app = self.scan()?,
+                Request::Rescan => app = self.scanning(|host| rescan(host, &app))?,
                 Request::Apply(selection) => self.clean(&mut app, &selection)?,
             }
         }
     }
 
-    fn scan(&mut self) -> io::Result<App> {
+    /// Run `scan` behind a message.
+    fn scanning(&mut self, scan: impl FnOnce(&dyn Host) -> App) -> io::Result<App> {
         self.terminal
             .draw(|frame| view::draw_message(frame, "Scanning…"))?;
 

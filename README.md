@@ -71,7 +71,28 @@ check_safe: [x]
 quit: [q, Q]
 ```
 
-A key is one character or a name: `space`, `enter`, `esc`, `tab`, `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`. Put a punctuation key in quotes, such as `['#']`, since YAML reads some of them as syntax. The actions are `down`, `up`, `open`, `close`, `check`, `check_safe`, `uncheck_all`, `clean`, `rescan`, `help`, `quit`.
+A key is one character or a name: `space`, `enter`, `esc`, `tab`, `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`. Put a punctuation key in quotes, such as `['#']`, since YAML reads some of them as syntax. These are the actions, each with its default keys:
+
+- `down` (`down`, `j`)
+- `up` (`up`, `k`)
+- `first` (`home`, `g`)
+- `last` (`end`, `G`)
+- `page_up` (`pageup`)
+- `page_down` (`pagedown`)
+- `open` (`right`, `l`)
+- `close` (`left`, `h`)
+- `close_all` (`z`)
+- `open_all` (`Z`)
+- `check` (`space`)
+- `check_safe` (`a`)
+- `check_all` (`A`)
+- `uncheck_all` (`u`)
+- `sort` (`s`)
+- `reverse` (`S`)
+- `clean` (`enter`, `d`)
+- `rescan` (`r`)
+- `help` (`?`)
+- `quit` (`q`, `esc`)
 
 Some files aren't used: one with an unknown action or key, an empty list, one key for two actions, or an action left with no key. Then the header says so, and `?` shows why.
 
