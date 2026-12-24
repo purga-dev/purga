@@ -17,7 +17,7 @@ use crate::definitions::{
     Kind, Origin, Os, Owner, PathSpec, Probe, Projects, ROOT_BASE, STATE_BASE, Selector, Target,
     ToolSizes, Unlisted, Versions,
 };
-use crate::host::{Host, Process, SCAN_TIMEOUT};
+use crate::host::{Host, PROGRAM_SEARCH_PATH, Process, SCAN_TIMEOUT};
 use crate::model::{Action, CleanupItem, Risk};
 use crate::places;
 use crate::validator::{CommandRole, Validator};
@@ -121,6 +121,9 @@ pub enum Reason {
         folder: PathBuf,
         markers: Vec<String>,
     },
+    /// The program the clean step runs is not on `PATH`.
+    #[error("`{tool}` is not installed")]
+    ToolMissing { tool: String },
 }
 
 /// The definition a scan is about to read, and how far it is.
@@ -299,16 +302,35 @@ impl Scanner<'_> {
             }
         };
 
+        let mut admitted = Vec::new();
         for candidate in candidates {
             match self.admit(target, &candidate) {
-                Ok(size_bytes) => report
-                    .items
-                    .push(offered(definition, target, candidate, size_bytes)),
+                Ok(size_bytes) => admitted.push(offered(definition, target, candidate, size_bytes)),
                 Err(reason) => self
                     .not_cleaned
                     .push(held_back(Some(candidate.label), reason)),
             }
         }
+
+        // `sudo` may look an elevated program up on its `secure_path`, which
+        //  replaces the user's `PATH`, so a program missing here can still run.
+        //  https://github.com/sudo-project/sudo/blob/3d19f16a6b4e3dbc6c04c1756bd333f45a77b113/docs/sudoers.mdoc.in#L5361-L5365
+        //  Without `PATH` the C library searches its own default directories,
+        //  so the launch decides.
+        //  https://man7.org/linux/man-pages/man3/exec.3.html#DESCRIPTION
+        if let Clean::RunTool(argv) = &target.clean
+            && !admitted.is_empty()
+            && !target.elevate
+            && self.host.is_set(PROGRAM_SEARCH_PATH)
+            && let Some(tool) = argv.first()
+            && self.host.find_program(tool).is_none()
+        {
+            let reason = Reason::ToolMissing { tool: tool.clone() };
+            self.not_cleaned.push(held_back(None, reason));
+            return report;
+        }
+
+        report.items = admitted;
 
         report
     }

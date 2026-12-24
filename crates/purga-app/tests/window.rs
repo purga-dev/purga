@@ -43,10 +43,17 @@ const DOCKER_USAGE: [&str; 5] = ["docker", "system", "df", "--format", "json"];
 /// The command of `quiet`, a row of unknown size named like its target.
 const QUIET_CLEAN: [&str; 3] = ["go", "clean", "-cache"];
 
+/// The host has `apt-get` and `docker` only while `sudo.yaml` is there, which
+/// goes with the other files that run them, so the built-in rows they bring go
+/// too.
 fn host(home: &Path) -> FakeHost {
-    let mut host = FakeHost::new(home)
-        .with_tool(&DOCKER_USAGE, Ok(r#"{"Reclaimable":"1.31072MB"}"#))
-        .with_tool(&QUIET_CLEAN, Ok(""));
+    let mut host = FakeHost::new(home).with_tool(&QUIET_CLEAN, Ok(""));
+
+    if home.join(".config/purga/definitions/sudo.yaml").exists() {
+        host = host
+            .with_program("apt-get")
+            .with_tool(&DOCKER_USAGE, Ok(r#"{"Reclaimable":"1.31072MB"}"#));
+    }
 
     host.processes = Some(vec![Process {
         name: String::from("holder"),
@@ -276,6 +283,11 @@ fn clean_through_the_window(cx: &mut TestAppContext) -> TestResult {
         assert!(!closed.contains(folded), "{folded} shows folded:\n{closed}");
     }
 
+    // The built-in rows the fake tools bring push the last fold below a window
+    //  of the default height, so the folds open in a taller one.
+    let full = context.update(|window, _| window.viewport_size());
+    context.simulate_resize(size(full.width, full.height * 2.));
+
     assert_scanned(&open_folds(
         &mut context,
         &view,
@@ -287,7 +299,6 @@ fn clean_through_the_window(cx: &mut TestAppContext) -> TestResult {
     )?);
 
     // In a window too low for every row, the last row is reached by scrolling.
-    let full = context.update(|window, _| window.viewport_size());
     context.simulate_resize(size(full.width, px(300.)));
 
     toggle(&mut context, &view, "tool/cache")?;

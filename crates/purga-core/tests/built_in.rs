@@ -878,7 +878,7 @@ fn a_folder_a_variable_names_is_offered_only_with_what_the_tool_writes_there() -
         let folder = home.join(folder);
         write(&folder.join(loose), "x")?;
 
-        let mut host = FakeHost::new(&home);
+        let mut host = FakeHost::new(&home).with_program(entity);
         host.operating_system = Os::Linux;
         host.env
             .insert(String::from(variable), folder.display().to_string());

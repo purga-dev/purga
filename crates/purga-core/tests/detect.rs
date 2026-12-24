@@ -1167,7 +1167,7 @@ fn failing_list_tool_is_reported() -> TestResult {
 #[test]
 fn no_items_target_is_one_tool_call() -> TestResult {
     let home = home("no-items")?;
-    let host = FakeHost::new(&home);
+    let host = FakeHost::new(&home).with_program("docker");
 
     let report = scan(
         &host,
@@ -1193,21 +1193,22 @@ fn no_items_target_is_one_tool_call() -> TestResult {
     Ok(())
 }
 
+fn uv_cache() -> String {
+    Sample {
+        select: r#"{ path: "{cache}/uv" }"#,
+        clean: "{ run_tool: [uv, cache, clean] }",
+        ..Sample::default()
+    }
+    .yaml()
+}
+
 #[test]
 fn path_cleaned_by_a_tool_is_measured() -> TestResult {
     let home = home("tool-path")?;
     write(&home.join(".cache/uv/archive/blob"), "x")?;
-    let host = FakeHost::new(&home);
+    let host = FakeHost::new(&home).with_program("uv");
 
-    let report = scan(
-        &host,
-        &Sample {
-            select: r#"{ path: "{cache}/uv" }"#,
-            clean: "{ run_tool: [uv, cache, clean] }",
-            ..Sample::default()
-        }
-        .yaml(),
-    );
+    let report = scan(&host, &uv_cache());
 
     let expected = detect::measure(&home.join(".cache/uv"))?.bytes;
     let found: Vec<(Option<u64>, Action)> = report
@@ -1231,6 +1232,126 @@ fn path_cleaned_by_a_tool_is_measured() -> TestResult {
             }
         )]
     );
+
+    Ok(())
+}
+
+#[test]
+fn a_tool_that_is_not_installed_holds_the_target_back() -> TestResult {
+    let home = home("tool-missing")?;
+    write(&home.join(".cache/uv/archive/blob"), "x")?;
+
+    let report = scan(&FakeHost::new(&home), &uv_cache());
+
+    let missing = Reason::ToolMissing {
+        tool: String::from("uv"),
+    };
+
+    assert_eq!(missing.to_string(), "`uv` is not installed");
+    assert_eq!(items(&report), []);
+    assert_eq!(report.not_cleaned, [held_back(missing)]);
+
+    Ok(())
+}
+
+#[test]
+fn a_missing_tool_holds_nothing_back_when_there_is_nothing_to_clean() -> TestResult {
+    let home = home("tool-missing-empty")?;
+
+    let report = scan(&FakeHost::new(&home), &uv_cache());
+
+    assert_eq!(items(&report), []);
+    assert_eq!(report.not_cleaned, []);
+
+    Ok(())
+}
+
+#[test]
+fn a_missing_tool_holds_nothing_back_when_every_item_is_too_young() -> TestResult {
+    let home = home("tool-missing-young")?;
+    write(&home.join(".cache/uv/archive/blob"), "x")?;
+    let yaml = Sample {
+        select: r#"{ path: "{cache}/uv" }"#,
+        clean: "{ run_tool: [uv, cache, clean] }",
+        extra: "    age_days: 7\n",
+        ..Sample::default()
+    }
+    .yaml();
+
+    let mut host = FakeHost::new(&home);
+    host.now = SystemTime::now() + 2 * DAY;
+
+    let report = scan(&host, &yaml);
+
+    assert_eq!(items(&report), []);
+    assert_eq!(
+        report.not_cleaned,
+        [NotCleaned {
+            item: Some(home.join(".cache").join("uv").display().to_string()),
+            ..held_back(Reason::TooYoung {
+                age_days: 7,
+                changed_days_ago: 2
+            })
+        }]
+    );
+
+    Ok(())
+}
+
+#[test]
+fn an_empty_path_holds_back_a_target_whose_tool_is_missing() -> TestResult {
+    let home = home("tool-empty-path")?;
+    write(&home.join(".cache/uv/archive/blob"), "x")?;
+
+    let mut host = FakeHost::new(&home);
+    host.env.insert(String::from("PATH"), String::new());
+
+    let report = scan(&host, &uv_cache());
+
+    assert_eq!(items(&report), []);
+    assert_eq!(
+        report.not_cleaned,
+        [held_back(Reason::ToolMissing {
+            tool: String::from("uv"),
+        })]
+    );
+
+    Ok(())
+}
+
+/// Without `PATH` the launcher searches its own default directories, which
+/// the scan cannot see, so the launch decides.
+#[test]
+fn a_tool_stays_offered_when_path_is_not_set() -> TestResult {
+    let home = home("tool-no-path")?;
+    write(&home.join(".cache/uv/archive/blob"), "x")?;
+
+    let mut host = FakeHost::new(&home);
+    host.env.remove("PATH");
+
+    let report = scan(&host, &uv_cache());
+
+    assert_eq!(items(&report).len(), 1);
+    assert_eq!(report.not_cleaned, []);
+
+    Ok(())
+}
+
+#[test]
+fn an_elevated_tool_off_the_users_path_stays_offered() -> TestResult {
+    let home = home("tool-elevated")?;
+    let elevated = Sample {
+        select: "none",
+        clean: "{ run_tool: [apt-get, clean] }",
+        elevate: true,
+        ..Sample::default()
+    }
+    .yaml();
+
+    let report = scan(&FakeHost::new(&home), &elevated);
+
+    assert_eq!(items(&report).len(), 1);
+    assert_eq!(report.not_cleaned, []);
 
     Ok(())
 }
@@ -1314,12 +1435,12 @@ fn usage_estimate_counts_the_readable_files_less_what_is_kept() -> TestResult {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
 
     let sizes = estimated_sizes(
-        &FakeHost::new(&home),
+        &FakeHost::new(&home).with_program("docker"),
         "      usage:\n        path: \"{cache}/journal\"\n        keep_bytes: 4096\n",
     );
 
     let missing = estimated_sizes(
-        &FakeHost::new(&home),
+        &FakeHost::new(&home).with_program("docker"),
         "      usage:\n        path: \"{cache}/gone\"\n",
     );
 
@@ -1354,7 +1475,9 @@ fn listed_paths_estimate_counts_every_absolute_path_once() -> TestResult {
         store.join("ddd-gone").display(),
     );
 
-    let host = FakeHost::new(&home).with_tool(&DEAD_PATHS, Ok(&listing));
+    let host = FakeHost::new(&home)
+        .with_program("docker")
+        .with_tool(&DEAD_PATHS, Ok(&listing));
 
     let sizes = estimated_sizes(
         &host,

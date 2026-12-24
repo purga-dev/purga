@@ -12,7 +12,7 @@ use clap::{Parser, Subcommand};
 
 use purga_core::apply::{self, ApplyError, ApplyReport, Mode, Outcome, Plan};
 use purga_core::definitions::{self, Catalog, Layer, LoadProblem, Origin, Source};
-use purga_core::detect::{self, ScanReport, TargetReport};
+use purga_core::detect::{self, Reason, ScanReport, TargetReport};
 
 use purga_core::host::Host;
 use purga_core::model::{Risk, SelectedItem, Selection};
@@ -220,15 +220,20 @@ impl Context<'_> {
         }
 
         let report = detect::scan(&catalog, self.host, &self.validator());
-        let selection = headless_selection(&report, names, console.stderr)?;
+        let Headless {
+            selection,
+            is_tool_missing,
+        } = headless_selection(&report, names, console.stderr)?;
+
+        let skipped = if is_tool_missing { FAILURE } else { SUCCESS };
         if selection.items.is_empty() {
             writeln!(console.stdout, "nothing to clean")?;
-            return Ok(SUCCESS);
+            return Ok(skipped);
         }
 
         let plan = apply::plan(&selection, &catalog, self.host).map_err(CliError::Apply)?;
         if yes {
-            return self.run_plan(&plan, Mode::Apply, console);
+            return Ok(self.run_plan(&plan, Mode::Apply, console)?.max(skipped));
         }
 
         let report = plan.run(Mode::DryRun).map_err(CliError::Apply)?;
@@ -325,15 +330,23 @@ fn is_known(catalog: &Catalog, name: &str) -> bool {
     })
 }
 
+/// What headless `clean` runs, and whether a named target waits on a
+/// missing tool, which no later run fixes by itself.
+struct Headless {
+    selection: Selection,
+    is_tool_missing: bool,
+}
+
 /// Every item of the named entities' targets, except unsafe and protected
 /// ones, which are checked in the `purga` tree or a selection file for `apply`.
 fn headless_selection(
     report: &ScanReport,
     names: &[String],
     stderr: &mut dyn Write,
-) -> io::Result<Selection> {
+) -> io::Result<Headless> {
     let names: BTreeSet<&str> = names.iter().map(String::as_str).collect();
     let mut items = Vec::new();
+    let mut is_tool_missing = false;
 
     let entities = report.entities.iter().filter(|entity| {
         names.contains(entity.id.as_str())
@@ -342,7 +355,25 @@ fn headless_selection(
 
     for entity in entities {
         for target in &entity.targets {
-            if matches!(target.risk, Risk::Unsafe | Risk::Protected) {
+            let is_checked_by_hand = matches!(target.risk, Risk::Unsafe | Risk::Protected);
+            let held_back = report.not_cleaned.iter().find(|held| {
+                held.item.is_none() && held.entity_id == entity.id && held.target_id == target.id
+            });
+
+            if let Some(held) = held_back {
+                writeln!(
+                    stderr,
+                    "skipped {}/{}: {}",
+                    entity.id, target.id, held.reason
+                )?;
+
+                is_tool_missing |=
+                    !is_checked_by_hand && matches!(held.reason, Reason::ToolMissing { .. });
+
+                continue;
+            }
+
+            if is_checked_by_hand {
                 writeln!(
                     stderr,
                     "skipped {}/{}: {}, check it in `purga`, or use a selection file for `purga apply`",
@@ -362,10 +393,13 @@ fn headless_selection(
         }
     }
 
-    Ok(Selection {
-        schema: definitions::SCHEMA_VERSION,
-        items,
-        protected_overrides: Vec::new(),
+    Ok(Headless {
+        selection: Selection {
+            schema: definitions::SCHEMA_VERSION,
+            items,
+            protected_overrides: Vec::new(),
+        },
+        is_tool_missing,
     })
 }
 

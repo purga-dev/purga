@@ -106,7 +106,9 @@ Each file has one line with the command. Change `cache` in it to the ids or tags
 
 A scheduler starts the run with a shorter `PATH` than your shell has. A tool that only your shell finds, such as `go` in `/usr/local/go/bin` or `uv` in `~/.local/bin`, is skipped by a scheduled run, even though `purga clean cache` in your shell lists it.
 
-To keep it, add its folder to `PATH` in the file:
+When the run still finds the tool's files, as with `uv`'s cache, it cleans the rest and ends with exit status 1, so the scheduler shows it failed. A tool that is running at that moment is skipped as running instead, and that skip doesn't fail the run. A program found only through `PATH`, such as `go`, is skipped with no message and no failure.
+
+To keep such a tool, add its folder to `PATH` in the file:
 
 - Linux: an `Environment=PATH=...` line under `[Service]`.
 - macOS: an `EnvironmentVariables` entry.

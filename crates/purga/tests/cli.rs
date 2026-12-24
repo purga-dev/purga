@@ -11,7 +11,7 @@ use std::process::Command;
 
 use common::{FakeHost, Sample, TestResult, home, strings, write};
 use purga::cli::{self, Console, FAILURE, Run, SUCCESS, USAGE};
-use purga_core::host::ToolError;
+use purga_core::host::{Process, ToolError};
 use purga_core::model::{Action, Selection};
 
 fn tool() -> String {
@@ -245,6 +245,7 @@ fn apply_runs_nothing_when_sudo_is_refused() -> TestResult {
     let selection = selection_file(&home, TOOL_ITEM)?;
 
     let mut host = FakeHost::new(&home).with_tool(&SUDO_TOOL, Ok(""));
+
     host.sudo = Err(ToolError::Status(String::from("exit status: 1")));
 
     let ran = run(&host, &["apply", &selection])?;
@@ -405,6 +406,174 @@ fn clean_yes_asks_for_sudo_once_before_an_elevated_tool() -> TestResult {
     assert_eq!(ran.code, SUCCESS, "{}", ran.stderr);
     assert_eq!(host.sudo_prompts.get(), 1);
     assert_eq!(*host.runs.borrow(), [strings(&SUDO_TOOL)]);
+
+    Ok(())
+}
+
+/// The named entity holds an unsafe target whose tool is missing and an
+/// unsafe target with one refused item; another entity is held back too.
+#[test]
+fn clean_yes_names_each_held_back_target_of_the_named_entity_once() -> TestResult {
+    let home = home("clean-no-tool")?;
+    let missing = Sample {
+        risk: "unsafe",
+        select: "none",
+        clean: "{ run_tool: [apt-get, clean] }",
+        ..Sample::default()
+    };
+
+    let volumes = Sample {
+        target_id: "volumes",
+        risk: "unsafe",
+        select: "{ tool_list: [docker, volume, ls, --filter, dangling=true, --quiet] }",
+        clean: r#"{ run_tool: [docker, volume, rm, "{item}"] }"#,
+        ..Sample::default()
+    };
+
+    with_definition(&home, &format!("{}{}", missing.yaml(), volumes.target()))?;
+
+    let other = Sample {
+        id: "other",
+        clean: "{ run_tool: [uv, cache, clean] }",
+        ..missing
+    };
+
+    write(&definitions(&home).join("other.yaml"), &other.yaml())?;
+    let host = FakeHost::new(&home).with_tool(
+        &[
+            "docker",
+            "volume",
+            "ls",
+            "--filter",
+            "dangling=true",
+            "--quiet",
+        ],
+        Ok("good\nbad;rm -rf ~\n"),
+    );
+
+    let ran = run(&host, &["clean", "--yes", "sample"])?;
+
+    assert_eq!(
+        ran.stderr
+            .lines()
+            .filter(|line| line.starts_with("skipped"))
+            .collect::<Vec<_>>(),
+        [
+            "skipped sample/cache: `apt-get` is not installed",
+            "skipped sample/volumes: unsafe, check it in `purga`, or use a selection file for `purga apply`"
+        ],
+        "{}{}",
+        ran.stdout,
+        ran.stderr
+    );
+
+    assert_eq!(ran.code, SUCCESS);
+
+    Ok(())
+}
+
+#[test]
+fn clean_yes_cleans_the_rest_and_fails_when_a_tool_is_missing() -> TestResult {
+    let Fixture { home, item } = sample_cache("clean-rest-no-tool")?;
+    let missing = Sample {
+        target_id: "tool",
+        select: "none",
+        clean: "{ run_tool: [apt-get, clean] }",
+        ..Sample::default()
+    };
+
+    with_definition(
+        &home,
+        &format!("{}{}", Sample::default().yaml(), missing.target()),
+    )?;
+
+    let ran = run(&FakeHost::new(&home), &["clean", "--yes", "sample"])?;
+
+    assert!(!item.exists(), "{}{}", ran.stdout, ran.stderr);
+    assert_eq!(
+        ran.stderr,
+        "skipped sample/tool: `apt-get` is not installed\n"
+    );
+
+    assert_eq!(ran.code, FAILURE);
+
+    Ok(())
+}
+
+#[test]
+fn clean_yes_succeeds_when_the_missing_tool_cleans_an_unsafe_target() -> TestResult {
+    let Fixture { home, item } = sample_cache("clean-unsafe-no-tool")?;
+    let missing = Sample {
+        target_id: "tool",
+        risk: "unsafe",
+        select: "none",
+        clean: "{ run_tool: [apt-get, clean] }",
+        ..Sample::default()
+    };
+
+    with_definition(
+        &home,
+        &format!("{}{}", Sample::default().yaml(), missing.target()),
+    )?;
+
+    let ran = run(&FakeHost::new(&home), &["clean", "--yes", "sample"])?;
+
+    assert!(!item.exists(), "{}{}", ran.stdout, ran.stderr);
+    assert_eq!(
+        ran.stderr,
+        "skipped sample/tool: `apt-get` is not installed\n"
+    );
+
+    assert_eq!(ran.code, SUCCESS);
+
+    Ok(())
+}
+
+#[test]
+fn clean_yes_fails_when_its_only_target_waits_on_a_missing_tool() -> TestResult {
+    let Fixture { home, item } = sample_cache("clean-only-no-tool")?;
+    let missing = Sample {
+        clean: "{ run_tool: [uv, cache, clean] }",
+        ..Sample::default()
+    };
+
+    with_definition(&home, &missing.yaml())?;
+
+    let ran = run(&FakeHost::new(&home), &["clean", "--yes", "sample"])?;
+
+    assert!(item.exists());
+    assert_eq!(ran.stdout, "nothing to clean\n");
+    assert_eq!(ran.stderr, "skipped sample/cache: `uv` is not installed\n");
+
+    assert_eq!(ran.code, FAILURE);
+
+    Ok(())
+}
+
+/// A running owner holds a target back only until a later run, so it is no
+/// failure, unlike a missing tool.
+#[test]
+fn clean_yes_succeeds_when_a_running_owner_holds_the_target_back() -> TestResult {
+    let home = home("clean-owner-running")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+
+    let owned = Sample {
+        extra: "    owners:\n      - process: sample\n",
+        ..Sample::default()
+    };
+
+    with_definition(&home, &owned.yaml())?;
+
+    let mut host = FakeHost::new(&home);
+    host.processes = Some(vec![Process {
+        name: String::from("sample"),
+        command_line: String::from("sample serve"),
+    }]);
+
+    let ran = run(&host, &["clean", "--yes", "sample"])?;
+
+    assert_eq!(ran.stderr, "skipped sample/cache: `sample` is running\n");
+    assert_eq!(ran.code, SUCCESS);
 
     Ok(())
 }
@@ -645,6 +814,107 @@ fn the_binary_finds_nothing_in_an_empty_home() -> TestResult {
 
     assert_eq!(output.status.code(), Some(i32::from(SUCCESS)));
     assert_eq!(String::from_utf8(output.stdout)?, "nothing to clean\n");
+
+    Ok(())
+}
+
+/// The real host tells an empty `PATH` from an unset one, so an empty one
+/// still holds back a target whose tool is missing.
+#[test]
+fn the_binary_holds_back_a_missing_tool_when_path_is_empty() -> TestResult {
+    let Fixture { home, item } = sample_cache("binary-empty-path")?;
+    let missing = Sample {
+        os: "[linux, macos, windows]",
+        select: r#"{ path: "{home}/.cache/sample" }"#,
+        clean: "{ run_tool: [uv, cache, clean] }",
+        ..Sample::default()
+    };
+
+    with_definition(&home, &missing.yaml())?;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_purga"))
+        .args(["clean", "sample"])
+        .current_dir(&home)
+        .env_clear()
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("PURGA_CONFIG_DIR", home.join(".config/purga"))
+        .env("PURGA_STATE_DIR", home.join(".local/state/purga"))
+        .env("PATH", "")
+        .output()?;
+
+    assert!(item.exists());
+    assert_eq!(
+        String::from_utf8(output.stderr)?,
+        "skipped sample/cache: `uv` is not installed\n"
+    );
+
+    assert_eq!(output.status.code(), Some(i32::from(FAILURE)));
+
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn the_binary_finds_a_tool_beside_itself_on_windows() -> TestResult {
+    let Fixture { home, item } = sample_cache("binary-tool-beside")?;
+    let beside = Sample {
+        os: "[linux, macos, windows]",
+        select: r#"{ path: "{home}/.cache/sample" }"#,
+        clean: "{ run_tool: [uv, cache, clean] }",
+        ..Sample::default()
+    };
+
+    with_definition(&home, &beside.yaml())?;
+
+    let folder = home.join("app");
+    let empty = home.join("empty");
+    let path = std::env::join_paths([Path::new(""), &empty])?;
+
+    fs::create_dir_all(&folder)?;
+    fs::create_dir_all(&empty)?;
+
+    fs::copy(env!("CARGO_BIN_EXE_purga"), folder.join("purga.exe"))?;
+
+    let run = |tool: &Path| -> Result<std::process::Output, std::io::Error> {
+        fs::write(tool, "")?;
+
+        let output = Command::new(folder.join("purga.exe"))
+            .args(["clean", "sample"])
+            .current_dir(&home)
+            .env_clear()
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
+            .env("PURGA_CONFIG_DIR", home.join(".config/purga"))
+            .env("PURGA_STATE_DIR", home.join(".local/state/purga"))
+            .env("PATH", &path)
+            .output();
+
+        fs::remove_file(tool)?;
+
+        output
+    };
+
+    let found = run(&folder.join("uv.exe"))?;
+    assert_eq!(
+        String::from_utf8(found.stdout)?,
+        "would  sample/cache  run_tool uv cache clean\n"
+    );
+
+    assert_eq!(
+        String::from_utf8(found.stderr)?,
+        "purga: nothing changed; pass `--yes` to clean\n"
+    );
+
+    let missing = run(&home.join("uv.exe"))?;
+    assert!(item.exists());
+    assert_eq!(
+        String::from_utf8(missing.stderr)?,
+        "skipped sample/cache: `uv` is not installed\n"
+    );
+
+    assert_eq!(missing.status.code(), Some(i32::from(FAILURE)));
 
     Ok(())
 }
