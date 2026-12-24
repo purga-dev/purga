@@ -1415,6 +1415,103 @@ fn a_rescan_keeps_the_order() -> TestResult {
 }
 
 #[test]
+fn the_details_draw_a_code_span_in_cyan_without_its_backticks() -> TestResult {
+    let home = home("tui-code-spans")?;
+    for name in ["safe", "risky", "unsafe"] {
+        write(&home.join(format!(".cache/{name}/blob")), "0123456789")?;
+    }
+
+    let host = FakeHost::new(&home);
+    let described = |description: &str| {
+        let yaml = THREE_RISKS.replace(
+            "description: Files the sample tool downloads again.",
+            &format!("description: \"{description}\""),
+        );
+
+        let mut app = App::new(
+            detect::scan(&catalog(&yaml), &host, &Validator::for_host(&host)),
+            Vec::new(),
+        );
+
+        press(&mut app, "j");
+
+        app
+    };
+
+    let mut app = described("Kept under `~/.var/app`. Run `flatpak uninstall` first.");
+    let shown = screen_text(&mut app)?;
+    assert!(
+        shown.contains("Kept under ~/.var/app. Run flatpak uninstall first."),
+        "{shown}"
+    );
+
+    assert_eq!(
+        style_of(&mut app, "Kept under", "~/.var/app")?,
+        Some(Style::new().fg(Color::Cyan))
+    );
+
+    assert_ne!(
+        style_of(&mut app, "Kept under", "Kept under")?,
+        Some(Style::new().fg(Color::Cyan))
+    );
+
+    assert_ne!(
+        style_of(&mut app, "Kept under", ". Run")?,
+        Some(Style::new().fg(Color::Cyan))
+    );
+
+    assert_ne!(
+        style_of(&mut app, "Kept under", " first.")?,
+        Some(Style::new().fg(Color::Cyan))
+    );
+
+    let mut app = described("A lone ` stays.");
+    let shown = screen_text(&mut app)?;
+    assert!(shown.contains("A lone ` stays."), "{shown}");
+
+    let mut app = described("Use `cache`, a lone ` stays.");
+    let shown = screen_text(&mut app)?;
+    assert!(shown.contains("Use cache, a lone ` stays."), "{shown}");
+
+    assert_eq!(
+        style_of(&mut app, "Use cache", "cache")?,
+        Some(Style::new().fg(Color::Cyan))
+    );
+
+    let mut app = described("Run `flatpak\\nuninstall` first.");
+    let shown = screen_text(&mut app)?;
+    assert!(shown.contains("│Run flatpak "), "{shown}");
+    assert!(shown.contains("│uninstall first."), "{shown}");
+
+    assert_eq!(
+        style_of(&mut app, "uninstall first.", "uninstall")?,
+        Some(Style::new().fg(Color::Cyan))
+    );
+
+    let mut app = described("Keep `a``b` here.");
+    let shown = screen_text(&mut app)?;
+    assert!(shown.contains("Keep a``b here."), "{shown}");
+
+    let mut app = described("Keep ``x` here.");
+    let shown = screen_text(&mut app)?;
+    assert!(shown.contains("Keep ``x` here."), "{shown}");
+
+    let mut app = described("Keep ``a`b`` here.");
+    let shown = screen_text(&mut app)?;
+    assert!(shown.contains("Keep a`b here."), "{shown}");
+
+    assert_eq!(
+        style_of(&mut app, "Keep a`b", "a`b")?,
+        Some(Style::new().fg(Color::Cyan))
+    );
+
+    let ended = screen_at(&mut described("Files.\\n"), 100, 20)?;
+    assert_eq!(ended, screen_at(&mut described("Files."), 100, 20)?);
+
+    Ok(())
+}
+
+#[test]
 fn space_on_a_partly_checked_entity_checks_the_rest() -> TestResult {
     let home = home("tui-partly")?;
     for name in ["safe", "risky", "unsafe"] {
