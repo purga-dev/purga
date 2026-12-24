@@ -31,7 +31,7 @@ const WINDOWS_LOCAL: &str = "AppData/Local";
 /// `purga`'s own directories, and other programs' configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Places {
-    /// The user definitions.
+    /// The user definitions and `keys.yaml`.
     pub config: PathBuf,
     /// The operations log.
     pub state: PathBuf,

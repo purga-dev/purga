@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use common::{FakeHost, Sample, TestResult, catalog, home, write};
 use purga::tui;
 use purga::tui::app::{App, Check, CleanRun, Request, Row, Screen};
+use purga::tui::keys::Keymap;
 use purga::tui::view;
 use purga_core::apply::{self, ItemOutcome, Mode, Outcome, Refusal};
 use purga_core::definitions::Catalog;
@@ -73,6 +74,10 @@ fn scanned(test: &str) -> Result<Scanned, Box<dyn std::error::Error>> {
         catalog,
         host,
     })
+}
+
+fn keys_file(host: &FakeHost) -> PathBuf {
+    host.home().join(".config/purga/keys.yaml")
 }
 
 /// The result screen of a run of `total` items.
@@ -450,7 +455,15 @@ fn an_empty_scan_says_so() -> TestResult {
         Vec::new(),
     );
 
-    assert!(screen_text(&mut app)?.contains("Nothing to clean was found. r scans again, q quits."));
+    let empty = screen_text(&mut app)?;
+    assert!(
+        empty.contains("Nothing to clean was found. r scans again, q quits."),
+        "{empty}"
+    );
+
+    app = app.with_keys(Keymap::parse("rescan: [s]\nquit: [x]\n"));
+    let rebound = screen_text(&mut app)?;
+    assert!(rebound.contains("s scans again, x quits."), "{rebound}");
 
     Ok(())
 }
@@ -1422,6 +1435,139 @@ fn question_mark_lists_the_keys_until_the_next_key() -> TestResult {
 
     press(&mut app, "x");
     assert_eq!(app.screen, Screen::Browse);
+
+    Ok(())
+}
+
+#[test]
+fn a_symbol_typed_with_altgr_runs_its_rebound_key() -> TestResult {
+    let Scanned { host, .. } = scanned("tui-altgr")?;
+    write(&keys_file(&host), "help: ['#']\n")?;
+
+    let mut app = tui::scan(&host);
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+
+    press(&mut app, "a");
+    press(&mut app, "d");
+    for letter in ['y', 'н'] {
+        let request = app.handle(KeyEvent::new(KeyCode::Char(letter), ctrl_alt));
+        assert_eq!(
+            (request, &app.screen),
+            (Request::Nothing, &Screen::ConfirmApply)
+        );
+    }
+
+    press(&mut app, "n");
+    app.handle(KeyEvent::new(KeyCode::Char('#'), ctrl_alt));
+    assert_eq!(app.screen, Screen::Help);
+
+    Ok(())
+}
+
+#[test]
+fn a_rebound_key_runs_its_action_and_is_listed() -> TestResult {
+    let Scanned { host, .. } = scanned("tui-rebound")?;
+    write(
+        &keys_file(&host),
+        "down: [n]\ncheck: [c]\ncheck_safe: [v]\nquit: [x]\n",
+    )?;
+
+    let mut app = tui::scan(&host);
+
+    press(&mut app, "d");
+    let notice = screen_text(&mut app)?;
+    assert!(
+        notice.contains("Nothing is checked: c checks the row, v every safe target"),
+        "{notice}"
+    );
+
+    press(&mut app, "j");
+    assert_eq!(app.table.selected(), Some(0));
+
+    press(&mut app, "n");
+    assert_eq!(app.table.selected(), Some(1));
+
+    let browse = screen_text(&mut app)?;
+    assert!(browse.contains("n/↑ move"), "{browse}");
+
+    press(&mut app, "?");
+    let help = screen_text(&mut app)?;
+    assert!(help.contains("n               move down"), "{help}");
+    assert!(help.contains("x, ctrl-c       quit"), "{help}");
+
+    app.screen = ended(1, Vec::new(), None);
+    let done = screen_text(&mut app)?;
+    assert!(done.contains("any key scans again, x quits"), "{done}");
+    assert_eq!(press(&mut app, "q"), Request::Rescan);
+
+    app.screen = ended(1, Vec::new(), None);
+    assert_eq!(press(&mut app, "x"), Request::Quit);
+
+    Ok(())
+}
+
+#[test]
+fn a_rescan_reads_keys_yaml_again() -> TestResult {
+    let Scanned { host, .. } = scanned("tui-keys-file")?;
+    assert_eq!(press(&mut tui::scan(&host), "q"), Request::Quit);
+
+    write(&keys_file(&host), "quit: [x]\n")?;
+    let mut app = tui::scan(&host);
+
+    assert!(matches!(press(&mut app, "q"), Request::Nothing));
+    assert!(matches!(press(&mut app, "x"), Request::Quit));
+
+    Ok(())
+}
+
+#[test]
+fn a_refused_keys_file_is_named_in_the_header_and_explained_in_the_help() -> TestResult {
+    let Scanned { host, .. } = scanned("tui-keys-refused")?;
+    write(&keys_file(&host), "jump: [x]\n")?;
+    let mut app = tui::scan(&host);
+
+    let browse = screen_text(&mut app)?;
+    assert!(
+        browse.contains("keys.yaml not used, ? says why"),
+        "{browse}"
+    );
+
+    press(&mut app, "?");
+    let help = screen_text(&mut app)?;
+    assert!(
+        help.contains("keys.yaml not used, the defaults hold: `jump` is not an action"),
+        "{help}"
+    );
+
+    Ok(())
+}
+
+#[test]
+fn a_cyrillic_y_answers_both_questions() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-cyrillic-y")?;
+
+    press(&mut app, "jj н");
+    assert_eq!(app.check(Row::Target(0, 1)), Check::Checked);
+
+    assert!(matches!(press(&mut app, "dн"), Request::Apply(_)));
+
+    Ok(())
+}
+
+#[test]
+fn a_long_key_list_keeps_a_gap_before_its_action() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-long-label")?;
+    app = app.with_keys(Keymap::parse("clean: [enter, d, backspace, ж]\n"));
+
+    press(&mut app, "?");
+    let help = screen_text(&mut app)?;
+    assert!(
+        help.contains("enter, d, backspace, ж  review the checked items"),
+        "{help}"
+    );
+
+    let safe = format!("{:<24}the tool rebuilds it by itself", "safe");
+    assert!(help.contains(&safe), "{help}");
 
     Ok(())
 }

@@ -10,7 +10,7 @@ use purga_core::model::{CleanupItem, Risk, SelectedItem, Selection};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::widgets::TableState;
 
-use super::keys::Action;
+use super::keys::{self, Action, Keymap, KeysError};
 
 /// A visible row, by its indices into the scan report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -79,6 +79,9 @@ pub struct App {
     confirmed: BTreeSet<(usize, usize)>,
     /// The last key asked to clean while nothing was checked.
     pub nothing_checked: bool,
+    pub keys: Keymap,
+    /// Why `keys.yaml` was not used, when it was not.
+    pub keys_problem: Option<String>,
 }
 
 impl App {
@@ -95,7 +98,20 @@ impl App {
             checked: BTreeSet::new(),
             confirmed: BTreeSet::new(),
             nothing_checked: false,
+            keys: Keymap::default(),
+            keys_problem: None,
         }
+    }
+
+    /// The keymap `keys.yaml` gave, or the defaults and why the file was
+    /// not used.
+    pub fn with_keys(mut self, loaded: Result<Keymap, KeysError>) -> Self {
+        match loaded {
+            Ok(keys) => self.keys = keys,
+            Err(error) => self.keys_problem = Some(error.to_string()),
+        }
+
+        self
     }
 
     /// The checked targets, each once, in report order.
@@ -221,23 +237,20 @@ impl App {
             .collect()
     }
 
-    /// Ctrl-C quits; any other key held with Ctrl or Alt does nothing, so
-    /// Ctrl+y never confirms.
+    /// Ctrl-C quits; any other key `held_with_ctrl_or_alt` matches does nothing,
+    /// so Ctrl+y never confirms.
     pub fn handle(&mut self, key: KeyEvent) -> Request {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             return Request::Quit;
         }
 
-        if key
-            .modifiers
-            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        {
+        if held_with_ctrl_or_alt(key) {
             return Request::Nothing;
         }
 
         match self.screen {
             Screen::Browse => self.browse(key.code),
-            Screen::ConfirmProtected { entity, target } if key.code == KeyCode::Char('y') => {
+            Screen::ConfirmProtected { entity, target } if keys::typed(key.code, 'y') => {
                 self.confirm(entity, target);
                 self.screen = Screen::Browse;
 
@@ -248,9 +261,7 @@ impl App {
 
                 Request::Nothing
             }
-            Screen::ConfirmApply if key.code == KeyCode::Char('y') => {
-                Request::Apply(self.selection())
-            }
+            Screen::ConfirmApply if keys::typed(key.code, 'y') => Request::Apply(self.selection()),
             Screen::ConfirmApply => {
                 self.screen = Screen::Browse;
 
@@ -261,7 +272,7 @@ impl App {
 
                 Request::Nothing
             }
-            Screen::Clean(_) if Action::for_key(key.code) == Some(Action::Quit) => Request::Quit,
+            Screen::Clean(_) if self.keys.action(key.code) == Some(Action::Quit) => Request::Quit,
             Screen::Clean(_) => Request::Rescan,
         }
     }
@@ -273,7 +284,7 @@ impl App {
         let current = rows.get(cursor).copied();
         self.nothing_checked = false;
 
-        match Action::for_key(code) {
+        match self.keys.action(code) {
             Some(Action::Quit) => return Request::Quit,
             Some(Action::Rescan) => return Request::Rescan,
             Some(Action::Help) => self.screen = Screen::Help,
@@ -496,4 +507,19 @@ fn known_size(sizes: impl Iterator<Item = Option<u64>>) -> Option<u64> {
         (None, None) => None,
         (total, size) => Some(total.unwrap_or(0) + size.unwrap_or(0)),
     })
+}
+
+/// Windows reports AltGr as Ctrl and Alt held together, so a symbol typed
+/// that way, such as `#` on a French keyboard, still reaches a key bound in
+/// `keys.yaml`; a letter or a digit does not, so Ctrl+Alt+y never confirms.
+/// https://github.com/crossterm-rs/crossterm/blob/36d95b26a26e64b0f8c12edfe11f410a6d56a812/src/event/sys/windows/parse.rs#L79-L98
+fn held_with_ctrl_or_alt(key: KeyEvent) -> bool {
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    if key.modifiers.contains(ctrl_alt)
+        && let KeyCode::Char(typed) = key.code
+    {
+        return typed.is_alphanumeric();
+    }
+
+    key.modifiers.intersects(ctrl_alt)
 }

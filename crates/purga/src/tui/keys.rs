@@ -1,4 +1,9 @@
-//! Which key runs which action in the tree.
+//! Which key runs which action in the tree, and the `keys.yaml` that
+//! rebinds them.
+
+use std::collections::BTreeMap;
+use std::io::ErrorKind;
+use std::path::Path;
 
 use ratatui::crossterm::event::KeyCode;
 
@@ -32,6 +37,23 @@ impl Action {
         Self::Quit,
     ];
 
+    /// The name `keys.yaml` gives the action.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Down => "down",
+            Self::Up => "up",
+            Self::Open => "open",
+            Self::Close => "close",
+            Self::Check => "check",
+            Self::CheckSafe => "check_safe",
+            Self::UncheckAll => "uncheck_all",
+            Self::Clean => "clean",
+            Self::Rescan => "rescan",
+            Self::Help => "help",
+            Self::Quit => "quit",
+        }
+    }
+
     pub fn describe(self) -> &'static str {
         match self {
             Self::Down => "move down",
@@ -48,20 +70,8 @@ impl Action {
         }
     }
 
-    pub fn for_key(key: KeyCode) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|action| action.defaults().contains(&key))
-    }
-
-    /// `Quit` also lists `ctrl-c`, which [`App::handle`](super::app::App::handle) checks before any binding.
-    pub fn labels(self) -> Vec<String> {
-        let mut labels: Vec<String> = self.defaults().iter().map(|key| label(*key)).collect();
-        if self == Self::Quit {
-            labels.push("ctrl-c".to_owned());
-        }
-
-        labels
+    fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|action| action.name() == name)
     }
 
     fn defaults(self) -> &'static [KeyCode] {
@@ -81,18 +91,218 @@ impl Action {
     }
 }
 
-fn label(key: KeyCode) -> String {
-    let name = match key {
-        KeyCode::Up => "↑",
-        KeyCode::Down => "↓",
-        KeyCode::Left => "←",
-        KeyCode::Right => "→",
-        KeyCode::Char(' ') => "space",
-        KeyCode::Char(character) => return character.to_string(),
-        KeyCode::Enter => "enter",
-        KeyCode::Esc => "esc",
-        other => return other.to_string(),
-    };
+/// The key names `keys.yaml` accepts besides a single character.
+const NAMED_KEYS: [(&str, KeyCode); 14] = [
+    ("space", KeyCode::Char(' ')),
+    ("enter", KeyCode::Enter),
+    ("esc", KeyCode::Esc),
+    ("tab", KeyCode::Tab),
+    ("backspace", KeyCode::Backspace),
+    ("delete", KeyCode::Delete),
+    ("up", KeyCode::Up),
+    ("down", KeyCode::Down),
+    ("left", KeyCode::Left),
+    ("right", KeyCode::Right),
+    ("home", KeyCode::Home),
+    ("end", KeyCode::End),
+    ("pageup", KeyCode::PageUp),
+    ("pagedown", KeyCode::PageDown),
+];
 
-    name.to_owned()
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum KeysError {
+    #[error("{0}")]
+    Read(String),
+    #[error("`{0}` is not an action")]
+    UnknownAction(String),
+    #[error("`{0}` is not a key")]
+    UnknownKey(String),
+    #[error("`{0}` has no key")]
+    NoKey(&'static str),
+    #[error("`{key}` is bound to both `{first}` and `{second}`")]
+    Twice {
+        key: String,
+        first: &'static str,
+        second: &'static str,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Keymap {
+    bindings: Vec<(KeyCode, Action)>,
+}
+
+impl Default for Keymap {
+    fn default() -> Self {
+        let bindings = Action::ALL
+            .into_iter()
+            .flat_map(|action| action.defaults().iter().map(move |key| (*key, action)))
+            .collect();
+
+        Self { bindings }
+    }
+}
+
+impl Keymap {
+    /// The defaults when `path` does not exist.
+    pub fn load(path: &Path) -> Result<Self, KeysError> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(KeysError::Read(error.to_string())),
+        }
+    }
+
+    /// An action the text names gets exactly its keys; every other action
+    /// keeps the defaults the text did not take.
+    pub fn parse(text: &str) -> Result<Self, KeysError> {
+        let file: Option<BTreeMap<String, Vec<String>>> =
+            serde_saphyr::from_str(text).map_err(|error| KeysError::Read(error.to_string()))?;
+
+        let mut bindings: Vec<(KeyCode, Action)> = Vec::new();
+        let mut rebound: Vec<Action> = Vec::new();
+        for (name, keys) in file.unwrap_or_default() {
+            let action =
+                Action::named(&name).ok_or_else(|| KeysError::UnknownAction(name.clone()))?;
+
+            rebound.push(action);
+
+            for key in keys {
+                bind(&mut bindings, action, &key)?;
+            }
+        }
+
+        let kept: Vec<(KeyCode, Action)> = Self::default()
+            .bindings
+            .into_iter()
+            .filter(|(key, action)| {
+                !rebound.contains(action) && bindings.iter().all(|(taken, _)| taken != key)
+            })
+            .collect();
+
+        bindings.extend(kept);
+
+        if let Some(bare) = Action::ALL
+            .into_iter()
+            .find(|action| bindings.iter().all(|(_, bound)| bound != action))
+        {
+            return Err(KeysError::NoKey(bare.name()));
+        }
+
+        Ok(Self { bindings })
+    }
+
+    /// A character no binding takes is tried again as the Latin key at its
+    /// place on the keyboard, so the keys work with a Cyrillic layout on.
+    pub fn action(&self, key: KeyCode) -> Option<Action> {
+        self.bound(key).or_else(|| match key {
+            KeyCode::Char(typed) => self.bound(KeyCode::Char(latin(typed)?)),
+            _ => None,
+        })
+    }
+
+    fn bound(&self, key: KeyCode) -> Option<Action> {
+        self.bindings
+            .iter()
+            .find(|(bound, _)| *bound == key)
+            .map(|(_, action)| *action)
+    }
+
+    /// The labels of `action`'s keys, in the order they were bound;
+    /// `Quit` also lists `ctrl-c`, which [`App::handle`](super::app::App::handle) checks before any binding.
+    pub fn labels(&self, action: Action) -> Vec<String> {
+        let mut labels: Vec<String> = self
+            .bindings
+            .iter()
+            .filter(|(_, bound)| *bound == action)
+            .map(|(key, _)| label(*key))
+            .collect();
+
+        if action == Action::Quit {
+            labels.push("ctrl-c".to_owned());
+        }
+
+        labels
+    }
+}
+
+fn bind(
+    bindings: &mut Vec<(KeyCode, Action)>,
+    action: Action,
+    name: &str,
+) -> Result<(), KeysError> {
+    let key = parse_key(name).ok_or_else(|| KeysError::UnknownKey(name.to_owned()))?;
+
+    match bindings.iter().find(|(bound, _)| *bound == key) {
+        None => bindings.push((key, action)),
+        Some((_, other)) if *other == action => {}
+        Some((_, other)) => {
+            return Err(KeysError::Twice {
+                key: name.to_owned(),
+                first: other.name(),
+                second: action.name(),
+            });
+        }
+    }
+
+    Ok(())
+}
+
+/// The Cyrillic letters of the Russian, Ukrainian and Belarusian layouts beside the QWERTY keys
+/// they share a place with; `і` is on `s` as in Ukrainian, Belarusian has it on `b`.
+/// https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/2ec770a0085bf776de749e185ca40e50213fb21f/symbols/ru
+/// https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/2ec770a0085bf776de749e185ca40e50213fb21f/symbols/ua
+/// https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/2ec770a0085bf776de749e185ca40e50213fb21f/symbols/by
+const CYRILLIC: [(&str, &str); 2] = [
+    (
+        "йцукенгшщзхъфывапролджэячсмитьбюёіїєўґ",
+        "qwertyuiop[]asdfghjkl;'zxcvbnm,.`s]'o\\",
+    ),
+    (
+        "ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁІЇЄЎҐ",
+        "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~S}\"O|",
+    ),
+];
+
+fn latin(typed: char) -> Option<char> {
+    CYRILLIC.iter().find_map(|(cyrillic, qwerty)| {
+        let place = cyrillic.chars().position(|letter| letter == typed)?;
+
+        qwerty.chars().nth(place)
+    })
+}
+
+fn parse_key(name: &str) -> Option<KeyCode> {
+    let mut characters = name.chars();
+    if let (Some(single), None) = (characters.next(), characters.next()) {
+        return Some(KeyCode::Char(single));
+    }
+
+    NAMED_KEYS
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(name))
+        .map(|(_, key)| *key)
+}
+
+fn label(key: KeyCode) -> String {
+    match key {
+        KeyCode::Up => String::from("↑"),
+        KeyCode::Down => String::from("↓"),
+        KeyCode::Left => String::from("←"),
+        KeyCode::Right => String::from("→"),
+        KeyCode::Char(character) if character != ' ' => character.to_string(),
+        other => NAMED_KEYS
+            .iter()
+            .find(|(_, known)| *known == other)
+            .map_or_else(|| other.to_string(), |(name, _)| (*name).to_owned()),
+    }
+}
+
+/// Whether `key` is `wanted`, or the Cyrillic letter at its place, for the
+/// answers no `keys.yaml` rebinds.
+pub fn typed(key: KeyCode, wanted: char) -> bool {
+    match key {
+        KeyCode::Char(character) => character == wanted || latin(character) == Some(wanted),
+        _ => false,
+    }
 }
