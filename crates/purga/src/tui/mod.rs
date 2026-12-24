@@ -220,7 +220,7 @@ fn validate_sudo(
     terminal.show_cursor()?;
     writeln!(
         io::stdout(),
-        "purga: a checked item runs under `sudo`, which may ask for your password"
+        "purga: a checked item runs under sudo, which may ask for your password"
     )?;
 
     let validated = host.validate_sudo();
@@ -281,9 +281,12 @@ pub fn clean(
     if plan.needs_elevation()
         && let Err(error) = validate_sudo()?
     {
-        return unchanged(format!(
-            "`sudo` has no credential, nothing was changed: {error}"
-        ));
+        return unchanged(match error {
+            ToolError::Status(_) => {
+                String::from("sudo did not give permission, so nothing was cleaned.")
+            }
+            other => format!("sudo could not run, so nothing was cleaned: {other}"),
+        });
     }
 
     let mut drawing = true;

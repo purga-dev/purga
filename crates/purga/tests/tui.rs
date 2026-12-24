@@ -361,7 +361,13 @@ fn a_protected_target_is_checked_only_after_y() -> TestResult {
     );
 
     let asked = screen_text(&mut app)?;
-    assert!(asked.contains("`Sample keep` is protected."), "{asked}");
+    assert!(
+        asked.contains("\"Sample keep\" is protected: it may hold data you want."),
+        "{asked}"
+    );
+
+    assert!(asked.contains("A clean deletes it for good."), "{asked}");
+    assert!(!asked.contains('`'), "{asked}");
     assert!(asked.contains("y check it, esc cancels"), "{asked}");
 
     press(&mut app, "n");
@@ -893,6 +899,13 @@ fn a_folded_entity_shows_the_highest_risk_of_its_targets() -> TestResult {
 
     assert!(entity.contains("protected"), "{folded}");
     assert!(folded.contains("highest risk inside protected"), "{folded}");
+
+    let wide = screen_at(&mut app, 300, 20)?;
+
+    assert!(
+        wide.contains("it may hold data you want, so purga asks before checking it"),
+        "{wide}"
+    );
 
     Ok(())
 }
@@ -1462,7 +1475,7 @@ fn skipped_definition_files_show_in_yellow() -> TestResult {
     assert!(screen_text(&mut app)?.contains("1 definition file"));
 
     assert_eq!(
-        style_of(&mut app, "skipped, see", "1 definition file")?,
+        style_of(&mut app, "skipped, purga lint", "1 definition file")?,
         Some(Style::new().fg(Color::Yellow))
     );
 
@@ -1636,7 +1649,7 @@ fn a_target_cleaned_under_sudo_says_so() -> TestResult {
 }
 
 #[test]
-fn a_clean_without_a_sudo_credential_changes_nothing() -> TestResult {
+fn a_cancelled_or_missing_sudo_cleans_nothing_and_says_so_plainly() -> TestResult {
     let home = home("tui-no-sudo")?;
     let mut host = FakeHost::new(&home);
     host.sudo = Err(ToolError::Status(String::from("exit status: 1")));
@@ -1653,10 +1666,25 @@ fn a_clean_without_a_sudo_credential_changes_nothing() -> TestResult {
     assert_eq!(run.finished, []);
     assert_eq!(
         run.stopped.as_deref(),
-        Some("`sudo` has no credential, nothing was changed: exited with exit status: 1")
+        Some("sudo did not give permission, so nothing was cleaned.")
     );
 
     assert_eq!(host.sudo_prompts.get(), 1);
+    assert_eq!(host.runs.borrow().len(), 0);
+
+    host.sudo = Err(ToolError::Start(String::from("No such file or directory")));
+    let run = tui::clean(
+        &elevated_selection(),
+        &host,
+        &mut || Ok(host.validate_sudo()),
+        &mut |_| Ok(ControlFlow::Continue(())),
+    )?;
+
+    assert_eq!(
+        run.stopped.as_deref(),
+        Some("sudo could not run, so nothing was cleaned: cannot start: No such file or directory")
+    );
+
     assert_eq!(host.runs.borrow().len(), 0);
 
     Ok(())
@@ -2316,9 +2344,11 @@ fn a_refused_keys_file_is_named_in_the_header_and_explained_in_the_help() -> Tes
     press(&mut app, "?");
     let help = screen_text(&mut app)?;
     assert!(
-        help.contains("keys.yaml not used, the defaults hold: `jump` is not an action"),
+        help.contains("keys.yaml not used, the defaults hold: \"jump\" is not an action"),
         "{help}"
     );
+
+    assert!(!help.contains('`'), "{help}");
 
     Ok(())
 }
@@ -2356,7 +2386,7 @@ fn a_long_key_list_keeps_a_gap_before_its_action() -> TestResult {
 #[test]
 fn help_taller_than_the_screen_scrolls_with_the_move_keys() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-help-scroll")?;
-    let tail = "Nothing is cleaned before the review screen gets `y`.";
+    let tail = "Nothing is cleaned until you press y on the review screen.";
 
     press(&mut app, "?k");
     let tall = screen_at(&mut app, 100, 40)?;

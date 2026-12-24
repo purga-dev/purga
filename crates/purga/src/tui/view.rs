@@ -32,7 +32,7 @@ const FOOTER: [(&[Action], &str); 13] = [
 ];
 
 const HELP_TAIL: &str = "\
-Nothing is cleaned before the review screen gets `y`.";
+Nothing is cleaned until you press y on the review screen.";
 
 const RISKS: [Risk; 4] = [Risk::Safe, Risk::Risky, Risk::Unsafe, Risk::Protected];
 
@@ -111,7 +111,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
             Dialog {
                 title: "Protected",
-                body: format!("`{label}` is protected."),
+                body: format!(
+                    "\"{label}\" is protected: it may hold data you want.\nA clean deletes it for good."
+                ),
                 question: Some("y check it, esc cancels"),
             }
         }
@@ -201,7 +203,7 @@ fn header_line(app: &App) -> Line<'static> {
     if !app.problems.is_empty() {
         spans.push(Span::styled(
             format!(
-                "  {} skipped, see `purga lint`",
+                "  {} skipped, purga lint says why",
                 count(app.problems.len(), "definition file")
             ),
             Style::new().fg(Color::Yellow),
@@ -535,7 +537,7 @@ fn risk_meaning(risk: Risk) -> &'static str {
         Risk::Safe => "the tool rebuilds it by itself",
         Risk::Risky => "it comes back by downloading or building again",
         Risk::Unsafe => "it may hold data you want",
-        Risk::Protected => "it may hold data you want, so it asks before it is checked",
+        Risk::Protected => "it may hold data you want, so purga asks before checking it",
     }
 }
 

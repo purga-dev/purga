@@ -111,12 +111,12 @@ fn a_wrong_file_is_refused_with_its_reason() {
 #[test]
 fn a_refusal_reads_as_its_reason() {
     let reasons = [
-        ("jump: [x]\n", "`jump` is not an action"),
-        ("down: [ctrl-x]\n", "`ctrl-x` is not a key"),
-        ("open: [space]\n", "`check` has no key"),
+        ("jump: [x]\n", "\"jump\" is not an action"),
+        ("down: [ctrl-x]\n", "\"ctrl-x\" is not a key"),
+        ("open: [space]\n", "\"check\" has no key"),
         (
             "down: [x]\nup: [x]\n",
-            "`x` is bound to both `down` and `up`",
+            "\"x\" is bound to both \"down\" and \"up\"",
         ),
     ];
 

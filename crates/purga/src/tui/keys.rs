@@ -158,13 +158,13 @@ const NAMED_KEYS: [(&str, KeyCode); 14] = [
 pub enum KeysError {
     #[error("{0}")]
     Read(String),
-    #[error("`{0}` is not an action")]
+    #[error("\"{0}\" is not an action")]
     UnknownAction(String),
-    #[error("`{0}` is not a key")]
+    #[error("\"{0}\" is not a key")]
     UnknownKey(String),
-    #[error("`{0}` has no key")]
+    #[error("\"{0}\" has no key")]
     NoKey(&'static str),
-    #[error("`{key}` is bound to both `{first}` and `{second}`")]
+    #[error("\"{key}\" is bound to both \"{first}\" and \"{second}\"")]
     Twice {
         key: String,
         first: &'static str,
