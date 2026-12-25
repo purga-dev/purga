@@ -1,0 +1,35 @@
+# Dependency policy checked by `cargo deny check`: https://embarkstudios.github.io/cargo-deny/
+
+[advisories]
+yanked = "deny"
+# `gpui-shell` 1.1.0 pulls `rsa` 0.10.0-rc.19 through `quickjs-jit-stdlib`, and
+#  `rsa` 0.10.0 drops the `sha2` feature it asks for, so `cargo update -p rsa
+#  --precise 0.10.0` fails with "`rsa` does not have that feature". The attack
+#  needs a private key in use, and `purga-app` holds none.
+ignore = [{ id = "RUSTSEC-2023-0071", reason = "no private key in purga-app, and no fixed rsa fits quickjs-jit-stdlib" }]
+
+[licenses]
+# Every license here is permissive, or MPL-2.0, and lets AGPL code link to it.
+allow = [
+    "0BSD",
+    "AGPL-3.0-or-later",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+[bans]
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

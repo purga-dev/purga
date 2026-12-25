@@ -1,0 +1,37 @@
+name: Bug report
+description: purga did something wrong or crashed
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what `purga` did instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How to reproduce
+      description: The command, and the definition or selection file if one is involved. Replace your user name and home path with placeholders.
+      render: shell
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: purga version
+      description: The output of `purga --version`.
+    validations:
+      required: true
+
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      description: "Its name and version. On Linux run `grep PRETTY_NAME /etc/os-release`, on macOS `sw_vers`, on Windows `ver` in a Command Prompt."
+      placeholder: Ubuntu 24.04
+    validations:
+      required: true

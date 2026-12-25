@@ -29,6 +29,11 @@ install-app:
     sudo apt-get update
     sudo apt-get install --yes --no-install-recommends pkg-config libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev
 
+[group("setup")]
+[doc("Install `cargo-deny`, which `just deny` runs")]
+install-deny:
+    cargo install cargo-deny --version 0.22.3 --locked
+
 [group("check")]
 [doc("Check formatting, lints and doc links, writing nothing")]
 lint: clippy rustdoc
@@ -51,6 +56,16 @@ lint-workflows:
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 --offline .github
 
 [group("check")]
+[doc("Check dependency advisories, licenses, bans and sources")]
+deny:
+    cargo deny --locked check
+
+[group("check")]
+[doc("Check every link in the Markdown files with `lychee`, from its image")]
+links:
+    docker run --rm --env GITHUB_TOKEN --volume "$PWD:/input:ro" --workdir /input lycheeverse/lychee:0.24.2@sha256:e2d19e57cf6ab037026f20b8e449a1f30d9d7f81eef4194763aab2eab20bd28d --no-progress .
+
+[group("check")]
 [doc("Apply clippy fixes, then reformat")]
 format:
     cargo clippy --workspace --exclude purga-app --all-targets --fix --allow-dirty --allow-staged
@@ -58,7 +73,7 @@ format:
 
 [group("check")]
 [doc("Run every check")]
-ci: lint lint-workflows test test-msrv app
+ci: lint lint-workflows deny links test test-msrv app
 
 [group("test")]
 [doc("Run the test suite")]
