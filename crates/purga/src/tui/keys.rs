@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use ratatui::crossterm::event::KeyCode;
+use crokey::{KeyCombination, KeyCombinationFormat, OneToThree, key};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -110,49 +111,31 @@ impl Action {
         Self::ALL.into_iter().find(|action| action.name() == name)
     }
 
-    fn defaults(self) -> &'static [KeyCode] {
+    fn defaults(self) -> Vec<KeyCombination> {
         match self {
-            Self::Down => &[KeyCode::Down, KeyCode::Char('j')],
-            Self::Up => &[KeyCode::Up, KeyCode::Char('k')],
-            Self::First => &[KeyCode::Home, KeyCode::Char('g')],
-            Self::Last => &[KeyCode::End, KeyCode::Char('G')],
-            Self::PageUp => &[KeyCode::PageUp],
-            Self::PageDown => &[KeyCode::PageDown],
-            Self::Open => &[KeyCode::Right, KeyCode::Char('l')],
-            Self::Close => &[KeyCode::Left, KeyCode::Char('h')],
-            Self::CollapseAll => &[KeyCode::Char('z')],
-            Self::ExpandAll => &[KeyCode::Char('Z')],
-            Self::Check => &[KeyCode::Char(' ')],
-            Self::CheckSafe => &[KeyCode::Char('a')],
-            Self::CheckAll => &[KeyCode::Char('A')],
-            Self::UncheckAll => &[KeyCode::Char('u')],
-            Self::Sort => &[KeyCode::Char('s')],
-            Self::Reverse => &[KeyCode::Char('S')],
-            Self::Clean => &[KeyCode::Enter, KeyCode::Char('d')],
-            Self::Rescan => &[KeyCode::Char('r')],
-            Self::Help => &[KeyCode::Char('?')],
-            Self::Quit => &[KeyCode::Char('q'), KeyCode::Esc],
+            Self::Down => vec![key!(down), key!(j)],
+            Self::Up => vec![key!(up), key!(k)],
+            Self::First => vec![key!(home), key!(g)],
+            Self::Last => vec![key!(end), key!(shift - g)],
+            Self::PageUp => vec![key!(pageup)],
+            Self::PageDown => vec![key!(pagedown)],
+            Self::Open => vec![key!(right), key!(l)],
+            Self::Close => vec![key!(left), key!(h)],
+            Self::CollapseAll => vec![key!(z)],
+            Self::ExpandAll => vec![key!(shift - z)],
+            Self::Check => vec![key!(space)],
+            Self::CheckSafe => vec![key!(a)],
+            Self::CheckAll => vec![key!(shift - a)],
+            Self::UncheckAll => vec![key!(u)],
+            Self::Sort => vec![key!(s)],
+            Self::Reverse => vec![key!(shift - s)],
+            Self::Clean => vec![key!(enter), key!(d)],
+            Self::Rescan => vec![key!(r)],
+            Self::Help => vec![key!('?')],
+            Self::Quit => vec![key!(q), key!(esc), key!(ctrl - c)],
         }
     }
 }
-
-/// The key names `keys.yaml` accepts besides a single character.
-const NAMED_KEYS: [(&str, KeyCode); 14] = [
-    ("space", KeyCode::Char(' ')),
-    ("enter", KeyCode::Enter),
-    ("esc", KeyCode::Esc),
-    ("tab", KeyCode::Tab),
-    ("backspace", KeyCode::Backspace),
-    ("delete", KeyCode::Delete),
-    ("up", KeyCode::Up),
-    ("down", KeyCode::Down),
-    ("left", KeyCode::Left),
-    ("right", KeyCode::Right),
-    ("home", KeyCode::Home),
-    ("end", KeyCode::End),
-    ("pageup", KeyCode::PageUp),
-    ("pagedown", KeyCode::PageDown),
-];
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum KeysError {
@@ -162,6 +145,8 @@ pub enum KeysError {
     UnknownAction(String),
     #[error("\"{0}\" is not a key")]
     UnknownKey(String),
+    #[error("\"{key}\" holds a capital letter, write it {spelling}")]
+    Capital { key: String, spelling: String },
     #[error("\"{0}\" has no key")]
     NoKey(&'static str),
     #[error("\"{key}\" is bound to both \"{first}\" and \"{second}\"")]
@@ -174,14 +159,14 @@ pub enum KeysError {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Keymap {
-    bindings: Vec<(KeyCode, Action)>,
+    bindings: Vec<(KeyCombination, Action)>,
 }
 
 impl Default for Keymap {
     fn default() -> Self {
         let bindings = Action::ALL
             .into_iter()
-            .flat_map(|action| action.defaults().iter().map(move |key| (*key, action)))
+            .flat_map(|action| action.defaults().into_iter().map(move |key| (key, action)))
             .collect();
 
         Self { bindings }
@@ -204,7 +189,7 @@ impl Keymap {
         let file: Option<BTreeMap<String, Vec<String>>> =
             serde_saphyr::from_str(text).map_err(|error| KeysError::Read(error.to_string()))?;
 
-        let mut bindings: Vec<(KeyCode, Action)> = Vec::new();
+        let mut bindings: Vec<(KeyCombination, Action)> = Vec::new();
         let mut rebound: Vec<Action> = Vec::new();
         for (name, keys) in file.unwrap_or_default() {
             let action =
@@ -217,7 +202,7 @@ impl Keymap {
             }
         }
 
-        let kept: Vec<(KeyCode, Action)> = Self::default()
+        let kept: Vec<(KeyCombination, Action)> = Self::default()
             .bindings
             .into_iter()
             .filter(|(key, action)| {
@@ -239,14 +224,16 @@ impl Keymap {
 
     /// A character no binding takes is tried again as the Latin key at its
     /// place on the keyboard, so the keys work with a Cyrillic layout on.
-    pub fn action(&self, key: KeyCode) -> Option<Action> {
-        self.bound(key).or_else(|| match key {
-            KeyCode::Char(typed) => self.bound(KeyCode::Char(latin(typed)?)),
+    pub fn action(&self, key: KeyCombination) -> Option<Action> {
+        self.bound(key).or_else(|| match key.codes {
+            OneToThree::One(KeyCode::Char(typed)) => self.bound(
+                KeyCombination::one_key(KeyCode::Char(latin(typed)?), key.modifiers).normalized(),
+            ),
             _ => None,
         })
     }
 
-    fn bound(&self, key: KeyCode) -> Option<Action> {
+    fn bound(&self, key: KeyCombination) -> Option<Action> {
         self.bindings
             .iter()
             .find(|(bound, _)| *bound == key)
@@ -254,32 +241,37 @@ impl Keymap {
     }
 
     /// `action`'s keys, in the order they were bound.
-    pub fn keys(&self, action: Action) -> impl Iterator<Item = KeyCode> + '_ {
+    pub fn keys(&self, action: Action) -> impl Iterator<Item = KeyCombination> + '_ {
         self.bindings
             .iter()
             .filter(move |(_, bound)| *bound == action)
             .map(|(key, _)| *key)
     }
 
-    /// The labels of `action`'s keys, in the order they were bound;
-    /// `Quit` also lists `ctrl-c`, which [`App::handle`](super::app::App::handle) checks before any binding.
+    /// The labels of `action`'s keys, in the order they were bound.
     pub fn labels(&self, action: Action) -> Vec<String> {
-        let mut labels: Vec<String> = self.keys(action).map(label).collect();
-
-        if action == Action::Quit {
-            labels.push("ctrl-c".to_owned());
-        }
-
-        labels
+        self.keys(action).map(label).collect()
     }
 }
 
 fn bind(
-    bindings: &mut Vec<(KeyCode, Action)>,
+    bindings: &mut Vec<(KeyCombination, Action)>,
     action: Action,
     name: &str,
 ) -> Result<(), KeysError> {
-    let key = parse_key(name).ok_or_else(|| KeysError::UnknownKey(name.to_owned()))?;
+    let key = crokey::parse(name)
+        .or_else(|error| single_char(name).ok_or(error))
+        .ok()
+        .map(KeyCombination::normalized)
+        .filter(|key| pressable(*key))
+        .ok_or_else(|| KeysError::UnknownKey(name.to_owned()))?;
+
+    if let Some(spelling) = shift_spelling(name, key) {
+        return Err(KeysError::Capital {
+            key: name.to_owned(),
+            spelling,
+        });
+    }
 
     match bindings.iter().find(|(bound, _)| *bound == key) {
         None => bindings.push((key, action)),
@@ -320,37 +312,105 @@ fn latin(typed: char) -> Option<char> {
     })
 }
 
-fn parse_key(name: &str) -> Option<KeyCode> {
-    let mut characters = name.chars();
-    if let (Some(single), None) = (characters.next(), characters.next()) {
-        return Some(KeyCode::Char(single));
-    }
+/// A key named by one letter outside ASCII, such as `ж`, which `crokey`
+/// refuses since it checks the name's length in bytes.
+/// https://github.com/Canop/crokey/blob/8b5b5752f5bb965fa6c650fdd328ee7fb4e6c3e8/src/parse.rs#L84
+fn single_char(name: &str) -> Option<KeyCombination> {
+    let mut chars = name.chars();
+    let (Some(letter), None) = (chars.next(), chars.next()) else {
+        return None;
+    };
 
-    NAMED_KEYS
-        .iter()
-        .find(|(known, _)| known.eq_ignore_ascii_case(name))
-        .map(|(_, key)| *key)
+    Some(KeyCombination::one_key(
+        KeyCode::Char(letter),
+        KeyModifiers::NONE,
+    ))
 }
 
-pub fn label(key: KeyCode) -> String {
-    match key {
-        KeyCode::Up => String::from("↑"),
-        KeyCode::Down => String::from("↓"),
-        KeyCode::Left => String::from("←"),
-        KeyCode::Right => String::from("→"),
-        KeyCode::Char(character) if character != ' ' => character.to_string(),
-        other => NAMED_KEYS
-            .iter()
-            .find(|(_, known)| *known == other)
-            .map_or_else(|| other.to_string(), |(name, _)| (*name).to_owned()),
-    }
+/// `alt-G` spelled with `shift-`, since `crokey` lowercases the whole name
+/// and would bind it to `alt-g`. A name holding Shift already says it, and
+/// one holding Ctrl reads the same either way, since a terminal sends Ctrl
+/// and Ctrl+Shift with a letter as one byte.
+/// https://github.com/Canop/crokey/blob/8b5b5752f5bb965fa6c650fdd328ee7fb4e6c3e8/src/parse.rs#L106
+fn shift_spelling(name: &str, key: KeyCombination) -> Option<String> {
+    let held = name.strip_suffix(|letter: char| letter.is_ascii_uppercase())?;
+    let letter = name[held.len()..].to_ascii_lowercase();
+    let folded = !key
+        .modifiers
+        .intersects(KeyModifiers::SHIFT | KeyModifiers::CONTROL);
+
+    (folded && (held.is_empty() || held.ends_with('-'))).then(|| format!("{held}shift-{letter}"))
 }
 
-/// Whether `key` is `wanted`, or the Cyrillic letter at its place, for the
-/// answers no `keys.yaml` rebinds.
-pub fn typed(key: KeyCode, wanted: char) -> bool {
-    match key {
-        KeyCode::Char(character) => character == wanted || latin(character) == Some(wanted),
-        _ => false,
+/// Whether the tree takes `key`: `combination` keeps one key and only Ctrl
+/// and Alt, so `shift-down` or `a-b` would never run. A character held with
+/// Ctrl is taken only as a lowercase Latin letter, since a Unix terminal
+/// sends Ctrl+Shift with a letter as Ctrl with it, and Ctrl+I and Ctrl+M as
+/// Tab and Enter. It also sends Enter, Tab, Backspace and Esc held with Ctrl,
+/// and Esc held with Alt, as if nothing were held.
+/// https://github.com/crossterm-rs/crossterm/blob/36d95b26a26e64b0f8c12edfe11f410a6d56a812/src/event/sys/unix/parse.rs#L77-L109
+fn pressable(key: KeyCombination) -> bool {
+    let OneToThree::One(code) = key.codes else {
+        return false;
+    };
+
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && let KeyCode::Char(letter) = code
+        && !(letter.is_ascii_lowercase() && letter != 'i' && letter != 'm')
+    {
+        return false;
     }
+
+    let folded = match code {
+        KeyCode::Enter | KeyCode::Tab | KeyCode::Backspace => KeyModifiers::CONTROL,
+        KeyCode::Esc => KeyModifiers::CONTROL | KeyModifiers::ALT,
+        _ => KeyModifiers::NONE,
+    };
+
+    if key.modifiers.intersects(folded) {
+        return false;
+    }
+
+    combination(KeyEvent::new(code, key.modifiers)) == key
+}
+
+/// How a key reads in the tree: `G` for Shift and g, `ctrl-c`, `Space`.
+pub fn label(key: KeyCombination) -> String {
+    KeyCombinationFormat::default()
+        .with_lowercase_modifiers()
+        .with_implicit_shift()
+        .to_string(key)
+}
+
+/// The combination a pressed key looks up. Shift comes back only from a
+/// letter's case, since Windows also reports it for a symbol such as `?`.
+/// Windows reports AltGr as Ctrl and Alt held together, so a symbol typed
+/// that way, such as `#` on a French keyboard, holds neither and still
+/// reaches its key; a letter or a digit keeps both, so Ctrl+Alt+y never confirms.
+/// A letter held with Ctrl is read lowercase, since Windows applies Caps Lock
+/// to it and a Unix terminal sends it lowercase.
+/// https://github.com/crossterm-rs/crossterm/blob/36d95b26a26e64b0f8c12edfe11f410a6d56a812/src/event/sys/windows/parse.rs#L79-L98
+/// https://github.com/crossterm-rs/crossterm/blob/36d95b26a26e64b0f8c12edfe11f410a6d56a812/src/event/sys/windows/parse.rs#L193-L200
+pub fn combination(key: KeyEvent) -> KeyCombination {
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    let mut held = key.modifiers & ctrl_alt;
+    let mut code = key.code;
+    if let KeyCode::Char(typed) = code {
+        if held == ctrl_alt && !typed.is_alphanumeric() {
+            held = KeyModifiers::NONE;
+        }
+
+        if held.contains(KeyModifiers::CONTROL) {
+            code = KeyCode::Char(typed.to_lowercase().next().unwrap_or(typed));
+        }
+    }
+
+    KeyCombination::one_key(code, held).normalized()
+}
+
+/// Whether `key` is `wanted` with nothing held, or the Cyrillic letter at
+/// its place, for the answers no `keys.yaml` rebinds.
+pub fn typed(key: KeyCombination, wanted: char) -> bool {
+    key.as_letter()
+        .is_some_and(|letter| letter == wanted || latin(letter) == Some(wanted))
 }

@@ -4,29 +4,42 @@
 mod common;
 
 use common::{TestResult, home};
+use crokey::KeyCombination;
 use purga::tui::keys::{self, Action, Keymap, KeysError};
-use ratatui::crossterm::event::KeyCode;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+/// The combination the tree looks up when `code` is pressed with nothing held.
+fn pressed(code: KeyCode) -> KeyCombination {
+    keys::combination(KeyEvent::from(code))
+}
+
+/// The action `keys` runs when `typed` is pressed with nothing held.
+fn letter(keys: &Keymap, typed: char) -> Option<Action> {
+    keys.action(pressed(KeyCode::Char(typed)))
+}
 
 #[test]
 fn the_defaults_bind_letters_and_arrows() {
     let keys = Keymap::default();
 
-    assert_eq!(keys.action(KeyCode::Char('j')), Some(Action::Down));
-    assert_eq!(keys.action(KeyCode::Down), Some(Action::Down));
-    assert_eq!(keys.action(KeyCode::Esc), Some(Action::Quit));
-    assert_eq!(keys.labels(Action::Clean), ["enter", "d"]);
+    assert_eq!(keys.action(pressed(KeyCode::Char('j'))), Some(Action::Down));
+    assert_eq!(keys.action(pressed(KeyCode::Down)), Some(Action::Down));
+    assert_eq!(keys.action(pressed(KeyCode::Esc)), Some(Action::Quit));
+
+    assert_eq!(keys.labels(Action::Clean), ["Enter", "d"]);
+    assert_eq!(keys.labels(Action::Last), ["End", "G"]);
 }
 
 #[test]
 fn a_named_action_gets_exactly_its_keys() -> TestResult {
     let keys = Keymap::parse("down: [n, Tab]\n")?;
 
-    assert_eq!(keys.action(KeyCode::Char('n')), Some(Action::Down));
-    assert_eq!(keys.action(KeyCode::Tab), Some(Action::Down));
-    assert_eq!(keys.labels(Action::Down), ["n", "tab"]);
+    assert_eq!(keys.action(pressed(KeyCode::Char('n'))), Some(Action::Down));
+    assert_eq!(keys.action(pressed(KeyCode::Tab)), Some(Action::Down));
+    assert_eq!(keys.labels(Action::Down), ["n", "Tab"]);
 
-    assert_eq!(keys.action(KeyCode::Char('j')), None);
-    assert_eq!(keys.action(KeyCode::Char('k')), Some(Action::Up));
+    assert_eq!(keys.action(pressed(KeyCode::Char('j'))), None);
+    assert_eq!(keys.action(pressed(KeyCode::Char('k'))), Some(Action::Up));
 
     Ok(())
 }
@@ -35,19 +48,38 @@ fn a_named_action_gets_exactly_its_keys() -> TestResult {
 fn a_key_taken_from_another_action_leaves_it_the_rest() -> TestResult {
     let keys = Keymap::parse("quit: [j]\n")?;
 
-    assert_eq!(keys.action(KeyCode::Char('j')), Some(Action::Quit));
-    assert_eq!(keys.action(KeyCode::Char('q')), None);
-    assert_eq!(keys.labels(Action::Down), ["↓"]);
+    assert_eq!(keys.action(pressed(KeyCode::Char('j'))), Some(Action::Quit));
+    assert_eq!(keys.action(pressed(KeyCode::Char('q'))), None);
+    assert_eq!(keys.labels(Action::Down), ["Down"]);
 
     Ok(())
 }
 
 #[test]
-fn ctrl_c_stays_listed_for_quit_whatever_the_file_says() -> TestResult {
-    let keys = Keymap::parse("quit: [x]\n")?;
+fn ctrl_with_caps_lock_runs_the_lowercase_key() {
+    for typed in ['C', 'С'] {
+        let caps_lock = KeyEvent::new(KeyCode::Char(typed), KeyModifiers::CONTROL);
 
-    assert_eq!(keys.labels(Action::Quit), ["x", "ctrl-c"]);
-    assert_eq!(keys.labels(Action::Help), ["?"]);
+        assert_eq!(
+            Keymap::default().action(keys::combination(caps_lock)),
+            Some(Action::Quit),
+            "{typed}"
+        );
+    }
+}
+
+#[test]
+fn ctrl_c_is_a_quit_key_the_file_can_rebind() -> TestResult {
+    let ctrl_c = keys::combination(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert_eq!(Keymap::default().action(ctrl_c), Some(Action::Quit));
+    assert_eq!(
+        Keymap::default().labels(Action::Quit),
+        ["q", "Esc", "ctrl-c"]
+    );
+
+    let keys = Keymap::parse("quit: [x]\nhelp: [ctrl-c]\n")?;
+    assert_eq!(keys.action(ctrl_c), Some(Action::Help));
+    assert_eq!(keys.labels(Action::Quit), ["x"]);
 
     Ok(())
 }
@@ -78,8 +110,8 @@ fn a_wrong_file_is_refused_with_its_reason() {
     );
 
     assert_eq!(
-        Keymap::parse("down: [ctrl-x]\n"),
-        Err(KeysError::UnknownKey(String::from("ctrl-x")))
+        Keymap::parse("down: [hyper-x]\n"),
+        Err(KeysError::UnknownKey(String::from("hyper-x")))
     );
 
     assert_eq!(Keymap::parse("down: []\n"), Err(KeysError::NoKey("down")));
@@ -109,10 +141,55 @@ fn a_wrong_file_is_refused_with_its_reason() {
 }
 
 #[test]
+fn a_key_the_tree_does_not_take_is_refused() {
+    for name in [
+        "shift-down",
+        "shift-enter",
+        "shift-f5",
+        "backtab",
+        "cmd-j",
+        "a-b",
+        "ctrl-shift-g",
+        "ctrl-i",
+        "ctrl-m",
+        "ctrl-1",
+        "ctrl-space",
+        "ctrl-ж",
+        "ctrl-enter",
+        "ctrl-tab",
+        "ctrl-backspace",
+        "ctrl-esc",
+        "alt-esc",
+    ] {
+        assert_eq!(
+            Keymap::parse(&format!("down: [{name}]\n")),
+            Err(KeysError::UnknownKey(name.to_owned())),
+        );
+    }
+}
+
+#[test]
+fn a_capital_letter_is_refused_with_its_shift_spelling() -> TestResult {
+    for (name, spelling) in [("Q", "shift-q"), ("alt-Q", "alt-shift-q")] {
+        let refused = Keymap::parse(&format!("quit: [q, {name}]\n"));
+        let reason = format!("\"{name}\" holds a capital letter, write it {spelling}");
+
+        assert_eq!(refused.map_err(|error| error.to_string()), Err(reason));
+    }
+
+    let keys = Keymap::parse("quit: [shift-Q, Shift-R, alt-Shift-S, alt-shift-t, ctrl-C]\n")?;
+    let ctrl_c = keys::combination(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert_eq!(keys.action(ctrl_c), Some(Action::Quit));
+    assert_eq!(keys.labels(Action::Quit).len(), 5);
+
+    Ok(())
+}
+
+#[test]
 fn a_refusal_reads_as_its_reason() {
     let reasons = [
         ("jump: [x]\n", "\"jump\" is not an action"),
-        ("down: [ctrl-x]\n", "\"ctrl-x\" is not a key"),
+        ("down: [hyper-x]\n", "\"hyper-x\" is not a key"),
         ("open: [space]\n", "\"check\" has no key"),
         (
             "down: [x]\nup: [x]\n",
@@ -175,7 +252,7 @@ fn each_key_name_binds_its_key() -> TestResult {
 
     for (name, key) in named {
         let keys = Keymap::parse(&format!("check: [{name}]\n{PAGE_KEYS}"))?;
-        assert_eq!(keys.action(key), Some(Action::Check), "{name}");
+        assert_eq!(keys.action(pressed(key)), Some(Action::Check), "{name}");
     }
 
     Ok(())
@@ -214,21 +291,13 @@ fn the_readme_names_every_action_and_its_example_parses() -> TestResult {
 
     let listed = Keymap::parse(&file)?;
     let defaults = Keymap::default();
-    let named = [
-        KeyCode::Up,
-        KeyCode::Down,
-        KeyCode::Left,
-        KeyCode::Right,
-        KeyCode::Home,
-        KeyCode::End,
-        KeyCode::PageUp,
-        KeyCode::PageDown,
-        KeyCode::Enter,
-        KeyCode::Esc,
-    ];
+    for action in Action::ALL {
+        let mut readme_keys: Vec<_> = listed.keys(action).collect();
+        let mut default_keys: Vec<_> = defaults.keys(action).collect();
+        readme_keys.sort_by_key(|key| key.to_string());
+        default_keys.sort_by_key(|key| key.to_string());
 
-    for key in named.into_iter().chain((' '..='~').map(KeyCode::Char)) {
-        assert_eq!(listed.action(key), defaults.action(key), "{key:?}\n{file}");
+        assert_eq!(readme_keys, default_keys, "{action:?}\n{file}");
     }
 
     let (_, after_names) = section
@@ -250,34 +319,49 @@ fn the_readme_names_every_action_and_its_example_parses() -> TestResult {
 fn a_cyrillic_letter_runs_the_action_of_the_latin_key_in_its_place() -> TestResult {
     let keys = Keymap::default();
 
-    assert_eq!(keys.action(KeyCode::Char('о')), Some(Action::Down));
-    assert_eq!(keys.action(KeyCode::Char('ф')), Some(Action::CheckSafe));
-    assert_eq!(keys.action(KeyCode::Char('й')), Some(Action::Quit));
+    assert_eq!(letter(&keys, 'о'), Some(Action::Down));
+    assert_eq!(letter(&keys, 'ф'), Some(Action::CheckSafe));
+    assert_eq!(letter(&keys, 'й'), Some(Action::Quit));
 
-    assert_eq!(keys.action(KeyCode::Char('λ')), None);
+    assert_eq!(letter(&keys, 'λ'), None);
 
-    let rebound = Keymap::parse("help: [H]\nrescan: [s]\nsort: [o]\ncheck: [ы]\n")?;
-    assert_eq!(rebound.action(KeyCode::Char('Р')), Some(Action::Help));
-    assert_eq!(rebound.action(KeyCode::Char('і')), Some(Action::Rescan));
-    assert_eq!(rebound.action(KeyCode::Char('ы')), Some(Action::Check));
+    let held = |keys: &Keymap, typed: char, modifiers: KeyModifiers| {
+        keys.action(keys::combination(KeyEvent::new(
+            KeyCode::Char(typed),
+            modifiers,
+        )))
+    };
+
+    assert_eq!(held(&keys, 'в', KeyModifiers::ALT), None);
+    assert_eq!(held(&keys, 'й', KeyModifiers::ALT), None);
+    assert_eq!(held(&keys, 'в', KeyModifiers::CONTROL), None);
+    assert_eq!(held(&keys, 'с', KeyModifiers::CONTROL), Some(Action::Quit));
+
+    let alt = Keymap::parse("clean: [alt-x]\n")?;
+    assert_eq!(held(&alt, 'ч', KeyModifiers::ALT), Some(Action::Clean));
+
+    let rebound = Keymap::parse("help: [shift-h]\nrescan: [s]\nsort: [o]\ncheck: [ы]\n")?;
+    assert_eq!(letter(&rebound, 'Р'), Some(Action::Help));
+    assert_eq!(letter(&rebound, 'і'), Some(Action::Rescan));
+    assert_eq!(letter(&rebound, 'ы'), Some(Action::Check));
 
     let file = "open: [o]\nclose: [']']\nhelp: [\"'\"]\ncheck: ['\\']\nrescan: ['|']\n";
     let punctuation = Keymap::parse(file)?;
 
-    assert_eq!(punctuation.action(KeyCode::Char('ў')), Some(Action::Open));
+    assert_eq!(letter(&punctuation, 'ў'), Some(Action::Open));
 
-    assert_eq!(punctuation.action(KeyCode::Char('ї')), Some(Action::Close));
-    assert_eq!(punctuation.action(KeyCode::Char('є')), Some(Action::Help));
-    assert_eq!(punctuation.action(KeyCode::Char('ґ')), Some(Action::Check));
-    assert_eq!(punctuation.action(KeyCode::Char('Ґ')), Some(Action::Rescan));
+    assert_eq!(letter(&punctuation, 'ї'), Some(Action::Close));
+    assert_eq!(letter(&punctuation, 'є'), Some(Action::Help));
+    assert_eq!(letter(&punctuation, 'ґ'), Some(Action::Check));
+    assert_eq!(letter(&punctuation, 'Ґ'), Some(Action::Rescan));
 
     Ok(())
 }
 
 #[test]
 fn y_is_also_the_cyrillic_letter_in_its_place() {
-    assert!(keys::typed(KeyCode::Char('y'), 'y'));
-    assert!(keys::typed(KeyCode::Char('н'), 'y'));
-    assert!(!keys::typed(KeyCode::Char('n'), 'y'));
-    assert!(!keys::typed(KeyCode::Enter, 'y'));
+    assert!(keys::typed(pressed(KeyCode::Char('y')), 'y'));
+    assert!(keys::typed(pressed(KeyCode::Char('н')), 'y'));
+    assert!(!keys::typed(pressed(KeyCode::Char('n')), 'y'));
+    assert!(!keys::typed(pressed(KeyCode::Enter), 'y'));
 }

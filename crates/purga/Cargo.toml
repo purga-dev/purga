@@ -12,6 +12,7 @@ readme = "../../README.md"
 
 [dependencies]
 clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
+crokey = { version = "1.5", default-features = false }
 purga-core.workspace = true
 # `Paragraph::line_count`, which sizes the details pane and the boxes over the
 #  tree and the result, is behind this feature.

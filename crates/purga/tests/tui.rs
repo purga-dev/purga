@@ -310,7 +310,18 @@ fn collapsing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top() -> TestResu
 fn a_narrow_footer_still_shows_clean() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-narrow-footer")?;
     let screen = screen_at(&mut app, 50, 16)?;
-    assert!(screen.contains("enter clean"), "{screen}");
+    assert!(screen.contains("Enter clean"), "{screen}");
+
+    Ok(())
+}
+
+#[test]
+fn a_narrow_footer_keeps_quit_ahead_of_a_long_clean_key() -> TestResult {
+    let Scanned { mut app, .. } = scanned("tui-narrow-footer-quit")?;
+    app = app.with_keys(Keymap::parse("clean: [backspace]\n"));
+    let screen = screen_at(&mut app, 30, 10)?;
+
+    assert!(screen.contains("q quit"), "{screen}");
 
     Ok(())
 }
@@ -368,7 +379,7 @@ fn a_protected_target_is_checked_only_after_y() -> TestResult {
 
     assert!(asked.contains("A clean deletes it for good."), "{asked}");
     assert!(!asked.contains('`'), "{asked}");
-    assert!(asked.contains("y check it, esc cancels"), "{asked}");
+    assert!(asked.contains("y check it, Esc cancels"), "{asked}");
 
     press(&mut app, "n");
     assert_eq!(app.screen, Screen::Browse);
@@ -555,7 +566,7 @@ fn the_frame_shows_targets_with_risk_and_the_checked_total() -> TestResult {
     }
 
     assert_eq!(
-        style_of(&mut app, "↓/↑ move", "↓/↑ move")?,
+        style_of(&mut app, "Down/Up move", "Down/Up move")?,
         Some(Style::new().fg(Color::DarkGray))
     );
 
@@ -564,7 +575,7 @@ fn the_frame_shows_targets_with_risk_and_the_checked_total() -> TestResult {
         "{text}"
     );
 
-    assert!(text.contains("↓/↑ move"), "{text}");
+    assert!(text.contains("Down/Up move"), "{text}");
 
     app.report
         .entities
@@ -976,7 +987,7 @@ fn clean_with_nothing_checked_says_how_to_check_until_the_next_key() -> TestResu
     let notice = screen_text(&mut app)?;
 
     assert!(
-        notice.contains("Nothing is checked: space checks the row, a every safe target"),
+        notice.contains("Nothing is checked: Space checks the row, a every safe target"),
         "{notice}"
     );
 
@@ -989,7 +1000,7 @@ fn clean_with_nothing_checked_says_how_to_check_until_the_next_key() -> TestResu
     let next = screen_text(&mut app)?;
 
     assert!(!next.contains("Nothing is checked"), "{next}");
-    assert!(next.contains("space check"), "{next}");
+    assert!(next.contains("Space check"), "{next}");
 
     Ok(())
 }
@@ -2261,7 +2272,7 @@ fn question_mark_lists_the_keys_until_a_key_other_than_up_or_down() -> TestResul
     assert!(help.contains("show the keys"));
     assert!(help.contains("collapse every row"), "{help}");
     assert!(help.contains("expand every row"), "{help}");
-    assert!(help.contains("q, esc, ctrl-c  quit"), "{help}");
+    assert!(help.contains("q, Esc, ctrl-c  quit"), "{help}");
 
     press(&mut app, "x");
     assert_eq!(app.screen, Screen::Browse);
@@ -2318,12 +2329,12 @@ fn a_rebound_key_runs_its_action_and_is_listed() -> TestResult {
     assert_eq!(app.table.selected(), Some(1));
 
     let browse = screen_text(&mut app)?;
-    assert!(browse.contains("n/↑ move"), "{browse}");
+    assert!(browse.contains("n/Up move"), "{browse}");
 
     press(&mut app, "?");
     let help = screen_at(&mut app, 100, 40)?;
     assert!(help.contains("n               move down"), "{help}");
-    assert!(help.contains("x, ctrl-c       quit"), "{help}");
+    assert!(help.contains("x               quit"), "{help}");
 
     app.screen = ended(1, Vec::new(), None);
     let done = screen_text(&mut app)?;
@@ -2397,7 +2408,7 @@ fn a_long_key_list_keeps_a_gap_before_its_action() -> TestResult {
     press(&mut app, "?");
     let help = screen_at(&mut app, 100, 40)?;
     assert!(
-        help.contains("enter, d, backspace, ж  review the checked items"),
+        help.contains("Enter, d, Backspace, ж  review the checked items"),
         "{help}"
     );
 
@@ -2418,8 +2429,8 @@ fn help_taller_than_the_screen_scrolls_with_the_move_keys() -> TestResult {
     assert!(tall.contains(tail), "{tall}");
 
     let top = screen_at(&mut app, 100, 20)?;
-    assert!(top.contains(" Help, ↓ shows more "), "{top}");
-    assert!(top.contains("↓, j"), "{top}");
+    assert!(top.contains(" Help, Down shows more "), "{top}");
+    assert!(top.contains("Down, j"), "{top}");
     assert!(!top.contains(tail), "{top}");
 
     press(&mut app, &"j".repeat(30));
@@ -2439,7 +2450,7 @@ fn help_taller_than_the_screen_scrolls_with_the_move_keys() -> TestResult {
 
     press(&mut app, "?");
     let again = screen_at(&mut app, 100, 20)?;
-    assert!(again.contains("↓, j"), "{again}");
+    assert!(again.contains("Down, j"), "{again}");
 
     app = app.with_keys(Keymap::parse("down: [n]\n"));
     let rebound = screen_at(&mut app, 100, 20)?;
@@ -2454,22 +2465,26 @@ fn help_taller_than_the_screen_scrolls_with_the_move_keys() -> TestResult {
 }
 
 #[test]
-fn ctrl_c_quits_from_every_screen() -> TestResult {
+fn ctrl_c_quits_the_list_and_closes_an_open_box() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-ctrl-c")?;
     let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
 
+    for screen in [Screen::Browse, ended(1, Vec::new(), None)] {
+        app.screen = screen.clone();
+        assert_eq!(app.handle(ctrl_c), Request::Quit, "{screen:?}");
+    }
+
     for screen in [
-        Screen::Browse,
         Screen::ConfirmProtected {
             entity: 0,
             target: 1,
         },
         Screen::ConfirmApply,
         Screen::Help,
-        ended(1, Vec::new(), None),
     ] {
         app.screen = screen.clone();
-        assert_eq!(app.handle(ctrl_c), Request::Quit, "{screen:?}");
+        assert_eq!(app.handle(ctrl_c), Request::Nothing, "{screen:?}");
+        assert_eq!(app.screen, Screen::Browse, "{screen:?}");
     }
 
     app.screen = Screen::Browse;
@@ -3024,13 +3039,17 @@ fn a_confirmation_taller_than_the_screen_scrolls_and_keeps_its_question() -> Tes
     let last = "Sample: notes copy 20";
 
     for (keys, title, question) in [
-        ("A", "Check all", "y checks them, esc goes back"),
-        ("yd", "Clean", "y clean, esc goes back"),
+        ("A", "Check all", "y checks them, Esc goes back"),
+        ("yd", "Clean", "y clean, Esc goes back"),
     ] {
         press(&mut app, keys);
         let top = screen_at(&mut app, 80, 16)?;
 
-        assert!(top.contains(&format!(" {title}, ↓ shows more ")), "{top}");
+        assert!(
+            top.contains(&format!(" {title}, Down shows more ")),
+            "{top}"
+        );
+
         assert!(top.contains(question), "{top}");
         assert!(!top.contains(last), "{top}");
 
@@ -3086,7 +3105,7 @@ fn y_and_esc_bound_to_a_move_still_answer_a_confirmation() -> TestResult {
 
     press(&mut app, "A");
     let asked = screen_at(&mut app, 80, 7)?;
-    assert!(asked.contains("y checks them, esc goes back"), "{asked}");
+    assert!(asked.contains("y checks them, Esc goes back"), "{asked}");
     assert!(asked.contains(" Check all, j shows more "), "{asked}");
 
     app = app.with_keys(Keymap::parse("down: [y, esc]\n"));
@@ -3374,7 +3393,7 @@ fn the_header_counts_the_targets_the_scan_left_out_and_the_help_says_why() -> Te
     );
 
     let keys = screen_at(&mut app, 100, 40)?;
-    assert!(keys.contains("↓, j"), "{keys}");
+    assert!(keys.contains("Down, j"), "{keys}");
 
     let mut idle = held_back("tui-held-back-idle", false)?.with_keys(Keymap::parse("help: [h]\n"));
     let idle = screen_at(&mut idle, 120, 20)?;
