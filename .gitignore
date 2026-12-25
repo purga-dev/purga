@@ -4,6 +4,6 @@
 # Release archives built by `just dist`
 /dist
 
-# Editor files `gpui-shell` writes beside the app's script each time it loads it
+# Editor files `gpui-shell` writes beside the app's script when it loads it, and `just app` before it checks the script
 /crates/purga-app/app/gpui-kit.d.ts
 /crates/purga-app/app/jsconfig.json

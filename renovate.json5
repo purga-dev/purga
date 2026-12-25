@@ -19,8 +19,8 @@
   //  https://github.com/renovatebot/renovate/blob/c1132033cb1a85ac3593cdf8c1578242947d5441/docs/usage/key-concepts/minimum-release-age.md?plain=1#L465-L501
   minimumReleaseAgePackageManagerSync: true,
 
-  // The checker images in the `justfile` are pinned by digest and
-  //  `cargo-deny` by version, and these managers update them.
+  // The checker images in the `justfile` are pinned by digest, `cargo-deny`,
+  //  TypeScript and Biome by version, and these managers update them.
   customManagers: [
     {
       customType: "regex",
@@ -36,6 +36,13 @@
       matchStrings: ["cargo install (?<depName>[a-z0-9-]+) --version (?<currentValue>[0-9.]+)"],
       datasourceTemplate: "crate",
       versioningTemplate: "semver",
+    },
+
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^justfile$/"],
+      matchStrings: ["npx --yes (?:--package )?(?<depName>(?:@[a-z0-9-]+/)?[a-z0-9.-]+)@(?<currentValue>[0-9][^\\s]*)"],
+      datasourceTemplate: "npm",
     },
   ],
 
