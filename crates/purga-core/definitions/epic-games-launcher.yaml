@@ -30,13 +30,7 @@ targets:
     description: *web-cache
     risk: safe
     os: [windows]
-
-    # Windows file names ignore case, so a lowercase command starts the
-    #  launcher too, and the owner check matches the command line as written.
-    #  https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions
-    owners: &windows-launcher
-      - command: EpicGamesLauncher
-      - command: epicgameslauncher
+    owners: *launcher
     select:
       path: "{cache}/EpicGamesLauncher/Saved/webcache"
     clean: delete
@@ -46,7 +40,7 @@ targets:
     description: *web-cache
     risk: safe
     os: [windows]
-    owners: *windows-launcher
+    owners: *launcher
     select:
       path: "{cache}/EpicGamesLauncher/Saved/webcache_4147"
     clean: delete
@@ -56,7 +50,7 @@ targets:
     description: *web-cache
     risk: safe
     os: [windows]
-    owners: *windows-launcher
+    owners: *launcher
     select:
       path: "{cache}/EpicGamesLauncher/Saved/webcache_4430"
     clean: delete
