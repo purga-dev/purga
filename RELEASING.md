@@ -4,7 +4,7 @@ The crates share one version, set in the root `Cargo.toml`. A release is a `v<ve
 
 ## Steps
 
-1. Set `version` in `[workspace.package]` and in the `purga-core` line of `[workspace.dependencies]` in the root `Cargo.toml`, then run `cargo check` so `Cargo.lock` follows.
+1. Set `version` in `[workspace.package]` and in the `purga-core` line of `[workspace.dependencies]` in the root `Cargo.toml`, then run `cargo check` so `Cargo.lock` follows. Set it too in the `cargo install` lines of `README.md` and `docs/desktop-app.md`.
 2. Commit as `chore(release): <version>` and push `main`; wait for CI to pass.
 3. Tag that commit and push the tag:
 
