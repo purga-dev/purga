@@ -7,9 +7,13 @@
 
 ## Install
 
+Download the archive for your system from [the releases](https://github.com/purga-dev/purga/releases), unpack it and run `purga` from it. Or build it with Rust:
+
 ```sh
-cargo install purga --locked
+cargo install purga@0.0.1-beta.1 --locked
 ```
+
+`cargo install` skips a beta unless you name its version.
 
 ## Use
 
@@ -130,7 +134,7 @@ purga lint my-tool.yaml
 
 ## Desktop app
 
-`purga-app` opens a window that scans, lets you check what to clean, asks before it deletes, and cleans. It is not in the releases yet: build it from a checkout with `cargo run --release -p purga-app`. On Debian or Ubuntu, `just install-app` first installs the libraries it builds against. Its interface is a JavaScript file you can replace; [`docs/desktop-app.md`](docs/desktop-app.md) says how.
+`purga-app` opens a window that scans, lets you check what to clean, asks before it deletes, and cleans. It is not in the release archives yet: install it with `cargo install purga-app@0.0.1-beta.1 --locked`, or build it from a checkout with `cargo run --release -p purga-app`. On Linux it builds against the window system and font libraries: on Debian or Ubuntu, install them first with the `apt-get` line of the `install-app` recipe in the repository's `justfile`, or `just install-app` in a checkout. Its interface is a JavaScript file you can replace; [`docs/desktop-app.md`](docs/desktop-app.md) says how.
 
 ## Definitions
 
