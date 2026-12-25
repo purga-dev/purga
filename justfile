@@ -145,12 +145,12 @@ release-github tag:
     gh release create "$1" dist/* --verify-tag --title "$1" --notes "$(git cliff --latest)" $prerelease
 
 [group("release")]
-[doc("Publish `purga-core`, then `purga`, skipping a crate whose version crates.io already has")]
+[doc("Publish `purga-core`, then `purga` and `purga-app`, skipping a crate whose version crates.io already has")]
 publish:
     #!/usr/bin/env bash
     set -euo pipefail
     agent="purga-release (https://github.com/purga-dev/purga)"
-    for crate in purga-core purga; do
+    for crate in purga-core purga purga-app; do
         if curl --fail --silent --output /dev/null --user-agent "$agent" "https://crates.io/api/v1/crates/$crate/{{ version }}"; then
             echo "$crate {{ version }} is already on crates.io"
         else
