@@ -9,10 +9,12 @@ use purga_core::definitions::SCHEMA_VERSION;
 use purga_core::detect::{ScanReport, TargetReport};
 use purga_core::model::{CleanupItem, Risk, SelectedItem, Selection};
 use ratatui::crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    Event, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::{Position, Rect};
 use ratatui::widgets::TableState;
+
+use crokey::{KeyCombination, key};
 
 use super::keys::{self, Action, Keymap, KeysError};
 
@@ -331,8 +333,7 @@ impl App {
 
     /// Whether `key` stops a running clean: the keys that quit its result.
     pub fn stops(&self, key: KeyEvent) -> bool {
-        is_ctrl_c(key)
-            || (!held_with_ctrl_or_alt(key) && self.keys.action(key.code) == Some(Action::Quit))
+        self.keys.action(keys::combination(key)) == Some(Action::Quit)
     }
 
     /// What a terminal event asks for; a resize changes nothing in the
@@ -346,29 +347,31 @@ impl App {
         }
     }
 
-    /// Ctrl-C quits; any other key `held_with_ctrl_or_alt` matches does nothing,
-    /// so Ctrl+y never confirms.
+    /// A key held with Ctrl or Alt that runs no action does nothing, so
+    /// Ctrl+y never confirms.
     pub fn handle(&mut self, key: KeyEvent) -> Request {
         self.last_click = None;
 
-        if is_ctrl_c(key) {
-            return Request::Quit;
-        }
-
-        if held_with_ctrl_or_alt(key) {
+        let key = keys::combination(key);
+        let action = self.keys.action(key);
+        if action.is_none()
+            && key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
             return Request::Nothing;
         }
 
         if !matches!(self.screen, Screen::Browse | Screen::Clean(_))
-            && !self.answers(key.code)
-            && self.scroll_box(self.keys.action(key.code))
+            && !self.answers(key)
+            && self.scroll_box(action)
         {
             return Request::Nothing;
         }
 
         match self.screen {
-            Screen::Browse => self.browse(key.code),
-            Screen::ConfirmProtected { entity, target } if keys::typed(key.code, 'y') => {
+            Screen::Browse => self.browse(action),
+            Screen::ConfirmProtected { entity, target } if keys::typed(key, 'y') => {
                 self.confirm(entity, target);
                 self.screen = Screen::Browse;
 
@@ -379,7 +382,7 @@ impl App {
 
                 Request::Nothing
             }
-            Screen::ConfirmCheckAll if keys::typed(key.code, 'y') => {
+            Screen::ConfirmCheckAll if keys::typed(key, 'y') => {
                 self.check_all();
                 self.screen = Screen::Browse;
 
@@ -390,7 +393,7 @@ impl App {
 
                 Request::Nothing
             }
-            Screen::ConfirmApply if keys::typed(key.code, 'y') => Request::Apply(self.selection()),
+            Screen::ConfirmApply if keys::typed(key, 'y') => Request::Apply(self.selection()),
             Screen::ConfirmApply => {
                 self.screen = Screen::Browse;
 
@@ -401,15 +404,15 @@ impl App {
 
                 Request::Nothing
             }
-            Screen::Clean(_) if self.keys.action(key.code) == Some(Action::Quit) => Request::Quit,
+            Screen::Clean(_) if action == Some(Action::Quit) => Request::Quit,
             Screen::Clean(_) => Request::Rescan,
         }
     }
 
-    /// Whether `code` answers the open box rather than scrolling it, even
+    /// Whether `key` answers the open box rather than scrolling it, even
     /// when a move action is bound to it: Esc always, `y` in a box that asks.
-    fn answers(&self, code: KeyCode) -> bool {
-        code == KeyCode::Esc || (self.screen != Screen::Help && keys::typed(code, 'y'))
+    fn answers(&self, key: KeyCombination) -> bool {
+        key == key!(esc) || (self.screen != Screen::Help && keys::typed(key, 'y'))
     }
 
     /// The label of the first key that scrolls the open box down.
@@ -432,7 +435,7 @@ impl App {
         true
     }
 
-    fn browse(&mut self, code: KeyCode) -> Request {
+    fn browse(&mut self, action: Option<Action>) -> Request {
         let rows = self.rows();
         let cursor = self.table.selected().unwrap_or(0);
 
@@ -440,7 +443,7 @@ impl App {
         self.nothing_checked = false;
         self.box_scroll = 0;
 
-        match self.keys.action(code) {
+        match action {
             Some(Action::Quit) => return Request::Quit,
             Some(Action::Rescan) => return Request::Rescan,
             Some(Action::Help) => self.screen = Screen::Help,
@@ -867,23 +870,4 @@ fn known_size(sizes: impl Iterator<Item = Option<u64>>) -> Option<u64> {
         (None, None) => None,
         (total, size) => Some(total.unwrap_or(0) + size.unwrap_or(0)),
     })
-}
-
-fn is_ctrl_c(key: KeyEvent) -> bool {
-    key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL)
-}
-
-/// Windows reports AltGr as Ctrl and Alt held together, so a symbol typed
-/// that way, such as `#` on a French keyboard, still reaches a key bound in
-/// `keys.yaml`; a letter or a digit does not, so Ctrl+Alt+y never confirms.
-/// https://github.com/crossterm-rs/crossterm/blob/36d95b26a26e64b0f8c12edfe11f410a6d56a812/src/event/sys/windows/parse.rs#L79-L98
-fn held_with_ctrl_or_alt(key: KeyEvent) -> bool {
-    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
-    if key.modifiers.contains(ctrl_alt)
-        && let KeyCode::Char(typed) = key.code
-    {
-        return typed.is_alphanumeric();
-    }
-
-    key.modifiers.intersects(ctrl_alt)
 }

@@ -24,7 +24,6 @@ const FOOTER: [(&[Action], &str); 13] = [
     (&[Action::Check], "check"),
     (&[Action::CheckSafe], "all safe"),
     (&[Action::UncheckAll], "none"),
-    (&[Action::Clean], "clean"),
     (
         &[Action::CollapseAll, Action::ExpandAll],
         "collapse/expand all",
@@ -33,6 +32,7 @@ const FOOTER: [(&[Action], &str); 13] = [
     (&[Action::Reverse], "reverse"),
     (&[Action::CheckAll], "all"),
     (&[Action::Rescan], "rescan"),
+    (&[Action::Clean], "clean"),
     (&[Action::Help], "help"),
     (&[Action::Quit], "quit"),
 ];
@@ -127,18 +127,18 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 body: format!(
                     "\"{label}\" is protected: it may hold data you want.\nA clean deletes it for good."
                 ),
-                question: Some("y check it, esc cancels"),
+                question: Some("y check it, Esc cancels"),
             }
         }
         Screen::ConfirmCheckAll => Dialog {
             title: "Check all",
             body: check_all_summary(app),
-            question: Some("y checks them, esc goes back"),
+            question: Some("y checks them, Esc goes back"),
         },
         Screen::ConfirmApply => Dialog {
             title: "Clean",
             body: apply_summary(app),
-            question: Some("y clean, esc goes back"),
+            question: Some("y clean, Esc goes back"),
         },
         Screen::Help => Dialog {
             title: "Help",
@@ -272,8 +272,8 @@ fn footer_entries(keys: &Keymap) -> Vec<String> {
         .collect()
 }
 
-/// The footer in at most `room` lines; when it does not fit, help and
-/// quit move to the front so they stay on screen.
+/// The footer in at most `room` lines; when it does not fit, help, quit and
+/// clean move to the front, in that order, so they stay on screen.
 fn footer_lines(keys: &Keymap, width: u16, room: usize) -> Vec<String> {
     let mut entries = footer_entries(keys);
     let lines = packed(&entries, width);
@@ -281,7 +281,8 @@ fn footer_lines(keys: &Keymap, width: u16, room: usize) -> Vec<String> {
         return lines;
     }
 
-    let tail = entries.split_off(entries.len().saturating_sub(2));
+    let mut tail = entries.split_off(entries.len().saturating_sub(3));
+    tail.rotate_left(1);
 
     packed(&[tail, entries].concat(), width)
 }
