@@ -1,5 +1,8 @@
 # Release notes from Conventional Commits: https://git-cliff.org/docs/configuration
 
+# Every pull request lands as a merge commit over its own commits, so merge
+#  commits are left out and every change is listed once, linked to its commit.
+
 [changelog]
 body = """
 {% if version %}\
@@ -7,10 +10,10 @@ body = """
 {% else %}\
 ## Unreleased
 {% endif %}\
-{% for group, commits in commits | group_by(attribute="group") %}
+{% for group, commits in commits | filter(attribute="merge_commit", value=false) | group_by(attribute="group") %}
 ### {{ group | striptags | trim | upper_first }}
 {% for commit in commits %}
-- {% if commit.scope %}**{{ commit.scope }}**: {% endif %}{{ commit.message | upper_first }}\
+- {% if commit.scope %}**{{ commit.scope }}**: {% endif %}{{ commit.message | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/purga-dev/purga/commit/{{ commit.id }}))\
 {% endfor %}
 {% endfor %}\n
 """
