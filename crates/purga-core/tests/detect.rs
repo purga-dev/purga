@@ -449,6 +449,63 @@ fn command_owner_matches_past_a_glued_occurrence_it_overlaps() -> TestResult {
 }
 
 #[test]
+fn owner_matches_in_any_case_on_macos_and_windows_only() -> TestResult {
+    let home = home("owner-case")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    write(&home.join("Library/Caches/sample/blob"), "x")?;
+    write(&home.join("AppData/Local/sample/blob"), "x")?;
+
+    let target = |owner: &str| {
+        Sample {
+            os: "[linux, macos, windows]",
+            extra: &format!("    owners:\n      - {owner}\n"),
+            ..Sample::default()
+        }
+        .yaml()
+    };
+
+    let mut host = FakeHost::new(&home);
+    host.processes = Some(vec![
+        process("SAMPLE", r"C:\Sample\SAMPLE.EXE --serve"),
+        process("IAMPLE", ""),
+        process("tool", "/Apps/ΟΣ.app/tool"),
+    ]);
+
+    host.env.insert(
+        String::from("LOCALAPPDATA"),
+        home.join("AppData/Local").display().to_string(),
+    );
+
+    for owner in ["process: sample", "command: Sample.exe"] {
+        assert_eq!(items(&scan(&host, &target(owner))).len(), 1);
+    }
+
+    for operating_system in [Os::Macos, Os::Windows] {
+        host.operating_system = operating_system;
+
+        for (owner, name) in [
+            ("process: sample", "sample"),
+            ("process: ſample", "ſample"),
+            ("process: ıample", "ıample"),
+            ("process: Sample", "Sample"),
+            ("command: Sample.exe", "Sample.exe"),
+            ("command: ſample.exe", "ſample.exe"),
+            ("command: ΟΣ", "ΟΣ"),
+        ] {
+            assert_eq!(
+                reasons(&scan(&host, &target(owner))),
+                [Reason::OwnerRunning {
+                    owner: String::from(name)
+                }],
+                "{operating_system:?}"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
 fn long_process_name_matches_its_truncated_kernel_name() -> TestResult {
     let home = home("owner-truncated")?;
     write(&home.join(".cache/sample/blob"), "x")?;
