@@ -1,0 +1,8 @@
+{
+  "name": "purga",
+  "private": true,
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "typescript": "7.1.2"
+  }
+}

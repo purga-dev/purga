@@ -2,7 +2,7 @@
 
 ## Setup
 
-Install [`rustup`](https://rustup.rs/), [`just`](https://just.systems/) and [Docker](https://docs.docker.com/get-started/get-docker/), then run `just install-deny` for [`cargo-deny`](https://embarkstudios.github.io/cargo-deny/). The toolchain version comes from `rust-toolchain.toml`, and Docker runs the workflow and link checkers. On Debian or Ubuntu, `just install-app` installs the window system and font libraries the desktop app builds against.
+Install [`rustup`](https://rustup.rs/), [`just`](https://just.systems/), [Docker](https://docs.docker.com/get-started/get-docker/) and [Node.js](https://nodejs.org/), then run `just install-deny` for [`cargo-deny`](https://embarkstudios.github.io/cargo-deny/). The toolchain version comes from `rust-toolchain.toml`, Docker runs the workflow and link checkers, and Node.js runs `tsc` and Biome over the desktop app's script. On Debian or Ubuntu, `just install-app` installs the window system and font libraries the desktop app builds against.
 
 On Windows, run `just` from Git Bash, which comes with [Git for Windows](https://gitforwindows.org/): the recipes run in its `sh`, which `just` doesn't bring ([its manual](https://github.com/casey/just/blob/a5aa5f16458db05fdf64cfb9bca6d0bc0d0af3f8/README.md?plain=1#L96-L100)). Run `just clippy`, `just test` and `just app` there, the three checks CI runs on Windows. CI runs the rest on Linux.
 

@@ -35,12 +35,7 @@ const BUNDLED_FOLDER: &str = "bundled-app";
 
 /// What the script sees of the module, checked against the registered names
 /// when the app starts.
-const DECLARATIONS: &str = r"
-/** The report of `purga scan --json`, and each definition file that could not be loaded. */
-export function scan(): Promise<{ report: unknown; warnings: string[] }>;
-/** Cleans `selection`, the text of a `purga apply` selection file: what happened to each item, and the error that stopped the clean, if one did. */
-export function apply(selection: string): Promise<{ outcomes: unknown[]; error: string | null }>;
-";
+const DECLARATIONS: &str = include_str!("purga.d.ts");
 
 /// The folder whose `main.js` the window loads: the config folder's `app/`
 /// when the user put one there, else the bundled interface, written under the
