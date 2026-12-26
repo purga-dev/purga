@@ -1,5 +1,5 @@
-//! Which key runs which action in the tree: the `keys` of the built-in
-//! `config.yaml`, under the user's `config.yaml`.
+//! Which key runs which action in the tree: the `keys` and `layouts` of the
+//! built-in `config.yaml`, under the user's `config.yaml`.
 
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
@@ -126,6 +126,8 @@ pub enum KeysError {
     UnknownKey(String),
     #[error("\"{key}\" holds a capital letter, write it {spelling}")]
     Capital { key: String, spelling: String },
+    #[error("a layout lists {letters} letters and {keys} keys, one key for each letter")]
+    Uneven { letters: usize, keys: usize },
     #[error("\"{0}\" has no key")]
     NoKey(&'static str),
     #[error("\"{key}\" is bound to both \"{first}\" and \"{second}\"")]
@@ -136,20 +138,32 @@ pub enum KeysError {
     },
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Config {
     #[serde(default)]
     keys: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    layouts: Vec<Layout>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Layout {
+    letters: String,
+    keys: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Keymap {
     bindings: Vec<(KeyCombination, Action)>,
+    /// Each letter of a layout and the QWERTY key in its place, the first
+    /// holding a letter winning.
+    places: Vec<(char, char)>,
 }
 
 impl Default for Keymap {
-    /// The keys of the built-in `config.yaml`.
+    /// The keys and layouts of the built-in `config.yaml`.
     #[expect(
         clippy::expect_used,
         reason = "the file is fixed at build time, and `the_built_in_config_binds_every_action` parses it"
@@ -158,6 +172,7 @@ impl Default for Keymap {
         Self::over(
             Self {
                 bindings: Vec::new(),
+                places: Vec::new(),
             },
             BUILT_IN,
         )
@@ -175,20 +190,39 @@ impl Keymap {
         }
     }
 
-    /// A user's `config.yaml` over the built-in keys.
+    /// A user's `config.yaml` over the built-in one.
     pub fn parse(text: &str) -> Result<Self, KeysError> {
         Self::over(Self::default(), text)
     }
 
     /// An action the text names gets exactly its keys; every other action
-    /// keeps the keys of `base` the text did not take.
+    /// keeps the keys of `base` the text did not take. The text's layouts
+    /// come before those of `base`.
     fn over(base: Self, text: &str) -> Result<Self, KeysError> {
         let file: Option<Config> =
             serde_saphyr::from_str(text).map_err(|error| KeysError::Read(error.to_string()))?;
 
+        let Config { keys, layouts } = file.unwrap_or_default();
+
+        let mut places: Vec<(char, char)> = Vec::new();
+        for layout in layouts {
+            let letter_count = layout.letters.chars().count();
+            let key_count = layout.keys.chars().count();
+            if letter_count != key_count {
+                return Err(KeysError::Uneven {
+                    letters: letter_count,
+                    keys: key_count,
+                });
+            }
+
+            places.extend(layout.letters.chars().zip(layout.keys.chars()));
+        }
+
+        places.extend(base.places);
+
         let mut bindings: Vec<(KeyCombination, Action)> = Vec::new();
         let mut rebound: Vec<Action> = Vec::new();
-        for (name, keys) in file.map(|config| config.keys).unwrap_or_default() {
+        for (name, keys) in keys {
             let action =
                 Action::named(&name).ok_or_else(|| KeysError::UnknownAction(name.clone()))?;
 
@@ -216,18 +250,33 @@ impl Keymap {
             return Err(KeysError::NoKey(bare.name()));
         }
 
-        Ok(Self { bindings })
+        Ok(Self { bindings, places })
     }
 
-    /// A character no binding takes is tried again as the Latin key at its
-    /// place on the keyboard, so the keys work with a Cyrillic layout on.
+    /// A character no binding takes is tried again as the QWERTY key at its
+    /// place on the keyboard, so the keys work with any of `layouts` on.
     pub fn action(&self, key: KeyCombination) -> Option<Action> {
         self.bound(key).or_else(|| match key.codes {
             OneToThree::One(KeyCode::Char(typed)) => self.bound(
-                KeyCombination::one_key(KeyCode::Char(latin(typed)?), key.modifiers).normalized(),
+                KeyCombination::one_key(KeyCode::Char(self.qwerty(typed)?), key.modifiers)
+                    .normalized(),
             ),
             _ => None,
         })
+    }
+
+    /// Whether `key` is `wanted` with nothing held, or the letter of a layout
+    /// in its place, for the answers the `keys` section cannot rebind.
+    pub fn typed(&self, key: KeyCombination, wanted: char) -> bool {
+        key.as_letter()
+            .is_some_and(|letter| letter == wanted || self.qwerty(letter) == Some(wanted))
+    }
+
+    fn qwerty(&self, typed: char) -> Option<char> {
+        self.places
+            .iter()
+            .find(|(letter, _)| *letter == typed)
+            .map(|(_, key)| *key)
     }
 
     fn bound(&self, key: KeyCombination) -> Option<Action> {
@@ -283,30 +332,6 @@ fn bind(
     }
 
     Ok(())
-}
-
-/// The Cyrillic letters of the Russian, Ukrainian and Belarusian layouts beside the QWERTY keys
-/// they share a place with; `і` is on `s` as in Ukrainian, Belarusian has it on `b`.
-/// https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/2ec770a0085bf776de749e185ca40e50213fb21f/symbols/ru
-/// https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/2ec770a0085bf776de749e185ca40e50213fb21f/symbols/ua
-/// https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/2ec770a0085bf776de749e185ca40e50213fb21f/symbols/by
-const CYRILLIC: [(&str, &str); 2] = [
-    (
-        "йцукенгшщзхъфывапролджэячсмитьбюёіїєўґ",
-        "qwertyuiop[]asdfghjkl;'zxcvbnm,.`s]'o\\",
-    ),
-    (
-        "ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁІЇЄЎҐ",
-        "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~S}\"O|",
-    ),
-];
-
-fn latin(typed: char) -> Option<char> {
-    CYRILLIC.iter().find_map(|(cyrillic, qwerty)| {
-        let place = cyrillic.chars().position(|letter| letter == typed)?;
-
-        qwerty.chars().nth(place)
-    })
 }
 
 /// A key named by one letter outside ASCII, such as `ж`, which `crokey`
@@ -403,11 +428,4 @@ pub fn combination(key: KeyEvent) -> KeyCombination {
     }
 
     KeyCombination::one_key(code, held).normalized()
-}
-
-/// Whether `key` is `wanted` with nothing held, or the Cyrillic letter at
-/// its place, for the answers no `config.yaml` rebinds.
-pub fn typed(key: KeyCombination, wanted: char) -> bool {
-    key.as_letter()
-        .is_some_and(|letter| letter == wanted || latin(letter) == Some(wanted))
 }

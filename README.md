@@ -61,7 +61,15 @@ The mouse works too. The wheel moves the cursor, and a click on a row checks it.
 
 ### Key bindings
 
-The keys of the tree work with a Russian, Ukrainian or Belarusian layout on. A Cyrillic letter runs the action of the Latin key in its place. On the Belarusian layout, `і` runs the action of `s`, its place on the Ukrainian layout, not of `b`. The macOS Ukrainian layout swaps `и` and `і`, so there the key in the place of `s` runs the action of `b`, and the other way round.
+The keys of the tree work with a Russian, Ukrainian, Belarusian, Greek, Hebrew, Georgian, Armenian, Arabic, Thai or Hindi layout on. A letter of one of these layouts runs the action of the Latin key in its place, and answers a question as that key would. A key that types ASCII punctuation on a layout runs nothing there: `q` on Greek and Hebrew, where `Esc` still quits, and `Z` on Arabic and Thai. On the Belarusian layout, `і` runs the action of `s`, its place on the Ukrainian layout, not of `b`. The macOS Ukrainian layout swaps `и` and `і`, so there the key in the place of `s` runs the action of `b`, and the other way round.
+
+Bulgarian, Macedonian, Serbian and Mongolian put Cyrillic letters in other places, so until you add your layout their letters run the Russian key. On them `н`, which sits on `y` in Russian, answers yes to a question. Persian puts Arabic letters in other places, so until you add your layout its letters run the Arabic key. Add your layout as a `layouts` section in `config.yaml`, each letter beside the Latin key in its place, lower and upper case. Your layouts come before the built-in ones. This one moves three letters of the Bulgarian layout, `щ` on `y` among them, so it answers yes:
+
+```yaml
+layouts:
+  - letters: "нНкКщЩ"
+    keys: "kKuUyY"
+```
 
 To rebind them, write a `keys` section in `config.yaml` in the [config directory](#where-purga-keeps-its-files). An action the section names gets exactly the keys listed. Every other action keeps its defaults, minus any key the file took. `r` reads the file again, so an edit counts without restarting.
 
