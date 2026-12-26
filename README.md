@@ -63,13 +63,16 @@ The mouse works too. The wheel moves the cursor, and a click on a row checks it.
 
 The keys of the tree work with a Russian, Ukrainian or Belarusian layout on. A Cyrillic letter runs the action of the Latin key in its place. On the Belarusian layout, `і` runs the action of `s`, its place on the Ukrainian layout, not of `b`. The macOS Ukrainian layout swaps `и` and `і`, so there the key in the place of `s` runs the action of `b`, and the other way round.
 
-To rebind them, write `keys.yaml` in the [config directory](#where-purga-keeps-its-files). An action the file names gets exactly the keys listed. Every other action keeps its defaults, minus any key the file took. `r` reads the file again, so an edit counts without restarting.
+To rebind them, write a `keys` section in `config.yaml` in the [config directory](#where-purga-keeps-its-files). An action the section names gets exactly the keys listed. Every other action keeps its defaults, minus any key the file took. `r` reads the file again, so an edit counts without restarting.
 
 ```yaml
-down: [n, down]
-check_safe: [x]
-quit: [q, shift-q, ctrl-c]
+keys:
+  down: [n, down]
+  check_safe: [x]
+  quit: [q, shift-q, ctrl-c]
 ```
+
+`purga` no longer reads `keys.yaml`. If you wrote one, move its lines under `keys:` in `config.yaml`.
 
 A key is one character or a name: `space`, `enter`, `esc`, `tab`, `backspace`, `delete`, `insert`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`. `f1` to `f24` name the function keys. Put `alt-` in front of a key with a Latin name for it held with Alt, such as `alt-x` or `alt-up`, and `ctrl-` in front of a Latin letter held with Ctrl, such as `ctrl-c`. A terminal sends Ctrl+Shift+G as Ctrl+G, Ctrl+I as Tab and Ctrl+M as Enter, so `ctrl-shift-g`, `ctrl-i` and `ctrl-m` are refused. It also sends `enter`, `tab`, `backspace` and `esc` held with Ctrl, and `esc` held with Alt, as the key alone, so those are refused too. A capital Latin letter is written `shift-g`, since `G` alone is refused. Put a punctuation key in quotes, such as `['#']`, since YAML reads some of them as syntax. These are the actions, each with its default keys:
 
@@ -146,7 +149,7 @@ What `purga` can clean lives in YAML files, one per tool. The built-in ones cove
 
 ## Where `purga` keeps its files
 
-The config directory holds your definitions, `keys.yaml`, and your own desktop app interface in `app/`. The state directory holds the operations log, and the built-in desktop app interface in `bundled-app/`.
+The config directory holds your definitions, `config.yaml`, and your own desktop app interface in `app/`. The state directory holds the operations log, and the built-in desktop app interface in `bundled-app/`.
 
 | Directory | Linux | macOS | Windows |
 | --------- | ----- | ----- | ------- |

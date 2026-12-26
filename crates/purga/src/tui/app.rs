@@ -144,7 +144,7 @@ pub struct App {
     /// The last key asked to clean while nothing was checked.
     pub nothing_checked: bool,
     pub keys: Keymap,
-    /// Why `keys.yaml` was not used, when it was not.
+    /// Why `config.yaml` was not used, when it was not.
     pub keys_problem: Option<String>,
     /// Where the last frame drew the tree, header row included, so a
     /// click finds its row.
@@ -181,7 +181,7 @@ impl App {
         }
     }
 
-    /// The keymap `keys.yaml` gave, or the defaults and why the file was
+    /// The keymap `config.yaml` gave, or the defaults and why the file was
     /// not used.
     pub fn with_keys(mut self, loaded: Result<Keymap, KeysError>) -> Self {
         match loaded {

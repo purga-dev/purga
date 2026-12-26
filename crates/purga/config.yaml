@@ -1,0 +1,44 @@
+# The default settings of `purga`, built into the binary when it is compiled.
+#  Users don't edit it. Their own `config.yaml` sits in the
+#  `purga` config directory (`~/.config/purga/` on Linux, or `PURGA_CONFIG_DIR`)
+#  and holds only what they want to change, in this same shape.
+#
+# How a user's file is laid over this one:
+#  - A section the user's file leaves out keeps everything below.
+#  - An action the user's file names gets exactly the keys it lists, and loses
+#    the ones below.
+#  - Every other action keeps the keys below, minus any key the user's file
+#    took for another action.
+#  - A user's file with any error is not used at all: these defaults hold,
+#    the header of the tree says so, and `?` says why.
+#
+# Changing a value here changes it for every user who did not override it,
+#  on their next upgrade and without a word to them. So a changed or removed
+#  default is a breaking change: change one only for a real reason, and say
+#  what changed and how to get the old behavior back in the commit subject,
+#  which the release notes carry. Every action needs at least one key here,
+#  or the tests fail and the tree panics on start. The README lists these defaults,
+#  which a test checks.
+
+# Each action of the tree and the keys that run it.
+keys:
+  down: [down, j]
+  up: [up, k]
+  first: [home, g]
+  last: [end, shift-g]
+  page_up: [pageup]
+  page_down: [pagedown]
+  open: [right, l]
+  close: [left, h]
+  collapse_all: [z]
+  expand_all: [shift-z]
+  check: [space]
+  check_safe: [a]
+  check_all: [shift-a]
+  uncheck_all: [u]
+  sort: [s]
+  reverse: [shift-s]
+  clean: [enter, d]
+  rescan: [r]
+  help: ["?"]
+  quit: [q, esc, ctrl-c]

@@ -82,8 +82,8 @@ fn scanned(test: &str) -> Result<Scanned, Box<dyn std::error::Error>> {
     })
 }
 
-fn keys_file(host: &FakeHost) -> PathBuf {
-    host.home().join(".config/purga/keys.yaml")
+fn config_file(host: &FakeHost) -> PathBuf {
+    host.home().join(".config/purga/config.yaml")
 }
 
 /// The result screen of a run of `total` items.
@@ -318,7 +318,7 @@ fn a_narrow_footer_still_shows_clean() -> TestResult {
 #[test]
 fn a_narrow_footer_keeps_quit_ahead_of_a_long_clean_key() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-narrow-footer-quit")?;
-    app = app.with_keys(Keymap::parse("clean: [backspace]\n"));
+    app = app.with_keys(Keymap::parse("keys:\n  clean: [backspace]\n"));
     let screen = screen_at(&mut app, 30, 10)?;
 
     assert!(screen.contains("q quit"), "{screen}");
@@ -644,7 +644,9 @@ fn an_empty_scan_says_so() -> TestResult {
     press(&mut app, "A");
     assert_eq!(screen_text(&mut app)?, empty);
 
-    app = app.with_keys(Keymap::parse("rescan: [s]\nsort: [o]\nquit: [x]\n"));
+    app = app.with_keys(Keymap::parse(
+        "keys:\n  rescan: [s]\n  sort: [o]\n  quit: [x]\n",
+    ));
     let rebound = screen_text(&mut app)?;
     assert!(rebound.contains("s scans again, x quits."), "{rebound}");
 
@@ -2283,7 +2285,7 @@ fn question_mark_lists_the_keys_until_a_key_other_than_up_or_down() -> TestResul
 #[test]
 fn a_symbol_typed_with_altgr_runs_its_rebound_key() -> TestResult {
     let Scanned { host, .. } = scanned("tui-altgr")?;
-    write(&keys_file(&host), "help: ['#']\n")?;
+    write(&config_file(&host), "keys:\n  help: ['#']\n")?;
 
     let mut app = tui::scan(&host, &mut |_| Ok(()));
     let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
@@ -2309,8 +2311,8 @@ fn a_symbol_typed_with_altgr_runs_its_rebound_key() -> TestResult {
 fn a_rebound_key_runs_its_action_and_is_listed() -> TestResult {
     let Scanned { host, .. } = scanned("tui-rebound")?;
     write(
-        &keys_file(&host),
-        "down: [n]\ncheck: [c]\ncheck_safe: [v]\nquit: [x]\n",
+        &config_file(&host),
+        "keys:\n  down: [n]\n  check: [c]\n  check_safe: [v]\n  quit: [x]\n",
     )?;
 
     let mut app = tui::scan(&host, &mut |_| Ok(()));
@@ -2348,14 +2350,14 @@ fn a_rebound_key_runs_its_action_and_is_listed() -> TestResult {
 }
 
 #[test]
-fn a_rescan_reads_keys_yaml_again() -> TestResult {
+fn a_rescan_reads_config_yaml_again() -> TestResult {
     let Scanned { host, .. } = scanned("tui-keys-file")?;
     assert_eq!(
         press(&mut tui::scan(&host, &mut |_| Ok(())), "q"),
         Request::Quit
     );
 
-    write(&keys_file(&host), "quit: [x]\n")?;
+    write(&config_file(&host), "keys:\n  quit: [x]\n")?;
     let mut app = tui::scan(&host, &mut |_| Ok(()));
 
     assert!(matches!(press(&mut app, "q"), Request::Nothing));
@@ -2365,21 +2367,21 @@ fn a_rescan_reads_keys_yaml_again() -> TestResult {
 }
 
 #[test]
-fn a_refused_keys_file_is_named_in_the_header_and_explained_in_the_help() -> TestResult {
+fn a_refused_config_file_is_named_in_the_header_and_explained_in_the_help() -> TestResult {
     let Scanned { host, .. } = scanned("tui-keys-refused")?;
-    write(&keys_file(&host), "jump: [x]\n")?;
+    write(&config_file(&host), "keys:\n  jump: [x]\n")?;
     let mut app = tui::scan(&host, &mut |_| Ok(()));
 
     let browse = screen_text(&mut app)?;
     assert!(
-        browse.contains("keys.yaml not used, ? says why"),
+        browse.contains("config.yaml not used, ? says why"),
         "{browse}"
     );
 
     press(&mut app, "?");
     let help = screen_text(&mut app)?;
     assert!(
-        help.contains("keys.yaml not used, the defaults hold: \"jump\" is not an action"),
+        help.contains("config.yaml not used, the defaults hold: \"jump\" is not an action"),
         "{help}"
     );
 
@@ -2403,7 +2405,7 @@ fn a_cyrillic_y_answers_both_questions() -> TestResult {
 #[test]
 fn a_long_key_list_keeps_a_gap_before_its_action() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-long-label")?;
-    app = app.with_keys(Keymap::parse("clean: [enter, d, backspace, ж]\n"));
+    app = app.with_keys(Keymap::parse("keys:\n  clean: [enter, d, backspace, ж]\n"));
 
     press(&mut app, "?");
     let help = screen_at(&mut app, 100, 40)?;
@@ -2452,7 +2454,7 @@ fn help_taller_than_the_screen_scrolls_with_the_move_keys() -> TestResult {
     let again = screen_at(&mut app, 100, 20)?;
     assert!(again.contains("Down, j"), "{again}");
 
-    app = app.with_keys(Keymap::parse("down: [n]\n"));
+    app = app.with_keys(Keymap::parse("keys:\n  down: [n]\n"));
     let rebound = screen_at(&mut app, 100, 20)?;
     assert!(rebound.contains(" Help, n shows more "), "{rebound}");
 
@@ -3093,7 +3095,8 @@ fn a_confirmation_taller_than_the_screen_scrolls_and_keeps_its_question() -> Tes
 
 #[test]
 fn y_and_esc_bound_to_a_move_still_answer_a_confirmation() -> TestResult {
-    let mut app = sortable("tui-y-bound-to-down")?.with_keys(Keymap::parse("down: [y, esc, j]\n"));
+    let mut app =
+        sortable("tui-y-bound-to-down")?.with_keys(Keymap::parse("keys:\n  down: [y, esc, j]\n"));
 
     press(&mut app, "?y");
     screen_at(&mut app, 100, 20)?;
@@ -3108,7 +3111,7 @@ fn y_and_esc_bound_to_a_move_still_answer_a_confirmation() -> TestResult {
     assert!(asked.contains("y checks them, Esc goes back"), "{asked}");
     assert!(asked.contains(" Check all, j shows more "), "{asked}");
 
-    app = app.with_keys(Keymap::parse("down: [y, esc]\n"));
+    app = app.with_keys(Keymap::parse("keys:\n  down: [y, esc]\n"));
     let unscrollable = screen_at(&mut app, 80, 7)?;
     assert!(unscrollable.contains(" Check all "), "{unscrollable}");
     assert!(!unscrollable.contains("shows more"), "{unscrollable}");
@@ -3395,7 +3398,8 @@ fn the_header_counts_the_targets_the_scan_left_out_and_the_help_says_why() -> Te
     let keys = screen_at(&mut app, 100, 40)?;
     assert!(keys.contains("Down, j"), "{keys}");
 
-    let mut idle = held_back("tui-held-back-idle", false)?.with_keys(Keymap::parse("help: [h]\n"));
+    let mut idle =
+        held_back("tui-held-back-idle", false)?.with_keys(Keymap::parse("keys:\n  help: [h]\n"));
     let idle = screen_at(&mut idle, 120, 20)?;
     assert!(idle.contains("1 target held back, h says why"), "{idle}");
 

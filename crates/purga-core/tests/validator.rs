@@ -224,7 +224,7 @@ fn purgas_own_places_and_the_xdg_config_are_protected_wherever_they_are() {
     let policy = PathPolicy::with_defaults(&home(""), &moved);
 
     assert!(matches!(
-        policy.check(&home("own-config/keys.yaml")),
+        policy.check(&home("own-config/config.yaml")),
         Err(ValidationError::DeniedPath { .. })
     ));
 

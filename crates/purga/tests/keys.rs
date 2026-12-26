@@ -1,4 +1,4 @@
-//! `keys.yaml`: which key runs which action, and which files are refused.
+//! The `keys` of `config.yaml`: which key runs which action, and which files are refused.
 
 #[path = "../../purga-core/tests/common/mod.rs"]
 mod common;
@@ -32,7 +32,7 @@ fn the_defaults_bind_letters_and_arrows() {
 
 #[test]
 fn a_named_action_gets_exactly_its_keys() -> TestResult {
-    let keys = Keymap::parse("down: [n, Tab]\n")?;
+    let keys = Keymap::parse("keys:\n  down: [n, Tab]\n")?;
 
     assert_eq!(keys.action(pressed(KeyCode::Char('n'))), Some(Action::Down));
     assert_eq!(keys.action(pressed(KeyCode::Tab)), Some(Action::Down));
@@ -46,7 +46,7 @@ fn a_named_action_gets_exactly_its_keys() -> TestResult {
 
 #[test]
 fn a_key_taken_from_another_action_leaves_it_the_rest() -> TestResult {
-    let keys = Keymap::parse("quit: [j]\n")?;
+    let keys = Keymap::parse("keys:\n  quit: [j]\n")?;
 
     assert_eq!(keys.action(pressed(KeyCode::Char('j'))), Some(Action::Quit));
     assert_eq!(keys.action(pressed(KeyCode::Char('q'))), None);
@@ -77,7 +77,7 @@ fn ctrl_c_is_a_quit_key_the_file_can_rebind() -> TestResult {
         ["q", "Esc", "ctrl-c"]
     );
 
-    let keys = Keymap::parse("quit: [x]\nhelp: [ctrl-c]\n")?;
+    let keys = Keymap::parse("keys:\n  quit: [x]\n  help: [ctrl-c]\n")?;
     assert_eq!(keys.action(ctrl_c), Some(Action::Help));
     assert_eq!(keys.labels(Action::Quit), ["x"]);
 
@@ -97,36 +97,55 @@ fn an_empty_file_keeps_the_defaults() -> TestResult {
 fn a_missing_file_keeps_the_defaults() -> TestResult {
     let home = home("keys-missing")?;
 
-    assert_eq!(Keymap::load(&home.join("keys.yaml"))?, Keymap::default());
+    assert_eq!(Keymap::load(&home.join("config.yaml"))?, Keymap::default());
 
     Ok(())
 }
 
 #[test]
+fn the_built_in_config_binds_every_action() {
+    Keymap::default();
+}
+
+#[test]
+fn a_misspelled_section_is_refused_with_its_name() {
+    let refused = Keymap::parse("kyes:\n  quit: [x]\n").map_err(|error| error.to_string());
+
+    assert!(
+        matches!(&refused, Err(reason) if reason.contains("kyes")),
+        "{refused:?}"
+    );
+}
+
+#[test]
 fn a_wrong_file_is_refused_with_its_reason() {
     assert_eq!(
-        Keymap::parse("jump: [x]\n"),
+        Keymap::parse("keys:\n  jump: [x]\n"),
         Err(KeysError::UnknownAction(String::from("jump")))
     );
 
     assert_eq!(
-        Keymap::parse("down: [hyper-x]\n"),
+        Keymap::parse("keys:\n  down: [hyper-x]\n"),
         Err(KeysError::UnknownKey(String::from("hyper-x")))
     );
 
-    assert_eq!(Keymap::parse("down: []\n"), Err(KeysError::NoKey("down")));
     assert_eq!(
-        Keymap::parse("open: [space]\n"),
+        Keymap::parse("keys:\n  down: []\n"),
+        Err(KeysError::NoKey("down"))
+    );
+
+    assert_eq!(
+        Keymap::parse("keys:\n  open: [space]\n"),
         Err(KeysError::NoKey("check"))
     );
 
     assert_eq!(
-        Keymap::parse("down: ['?']\n"),
+        Keymap::parse("keys:\n  down: ['?']\n"),
         Err(KeysError::NoKey("help"))
     );
 
     assert_eq!(
-        Keymap::parse("down: [x]\nup: [x]\n"),
+        Keymap::parse("keys:\n  down: [x]\n  up: [x]\n"),
         Err(KeysError::Twice {
             key: String::from("x"),
             first: "down",
@@ -135,7 +154,7 @@ fn a_wrong_file_is_refused_with_its_reason() {
     );
 
     assert!(matches!(
-        Keymap::parse("down: j\n"),
+        Keymap::parse("keys:\n  down: j\n"),
         Err(KeysError::Read(_))
     ));
 }
@@ -162,7 +181,7 @@ fn a_key_the_tree_does_not_take_is_refused() {
         "alt-esc",
     ] {
         assert_eq!(
-            Keymap::parse(&format!("down: [{name}]\n")),
+            Keymap::parse(&format!("keys:\n  down: [{name}]\n")),
             Err(KeysError::UnknownKey(name.to_owned())),
         );
     }
@@ -171,13 +190,14 @@ fn a_key_the_tree_does_not_take_is_refused() {
 #[test]
 fn a_capital_letter_is_refused_with_its_shift_spelling() -> TestResult {
     for (name, spelling) in [("Q", "shift-q"), ("alt-Q", "alt-shift-q")] {
-        let refused = Keymap::parse(&format!("quit: [q, {name}]\n"));
+        let refused = Keymap::parse(&format!("keys:\n  quit: [q, {name}]\n"));
         let reason = format!("\"{name}\" holds a capital letter, write it {spelling}");
 
         assert_eq!(refused.map_err(|error| error.to_string()), Err(reason));
     }
 
-    let keys = Keymap::parse("quit: [shift-Q, Shift-R, alt-Shift-S, alt-shift-t, ctrl-C]\n")?;
+    let keys =
+        Keymap::parse("keys:\n  quit: [shift-Q, Shift-R, alt-Shift-S, alt-shift-t, ctrl-C]\n")?;
     let ctrl_c = keys::combination(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
     assert_eq!(keys.action(ctrl_c), Some(Action::Quit));
     assert_eq!(keys.labels(Action::Quit).len(), 5);
@@ -188,11 +208,11 @@ fn a_capital_letter_is_refused_with_its_shift_spelling() -> TestResult {
 #[test]
 fn a_refusal_reads_as_its_reason() {
     let reasons = [
-        ("jump: [x]\n", "\"jump\" is not an action"),
-        ("down: [hyper-x]\n", "\"hyper-x\" is not a key"),
-        ("open: [space]\n", "\"check\" has no key"),
+        ("keys:\n  jump: [x]\n", "\"jump\" is not an action"),
+        ("keys:\n  down: [hyper-x]\n", "\"hyper-x\" is not a key"),
+        ("keys:\n  open: [space]\n", "\"check\" has no key"),
         (
-            "down: [x]\nup: [x]\n",
+            "keys:\n  down: [x]\n  up: [x]\n",
             "\"x\" is bound to both \"down\" and \"up\"",
         ),
     ];
@@ -202,16 +222,16 @@ fn a_refusal_reads_as_its_reason() {
         assert_eq!(refused, Err(reason.to_owned()));
     }
 
-    let unreadable = Keymap::parse("down: j\n").map_err(|error| error.to_string());
+    let unreadable = Keymap::parse("keys:\n  down: j\n").map_err(|error| error.to_string());
     assert!(
-        matches!(&unreadable, Err(reason) if reason.contains("line 1 column")),
+        matches!(&unreadable, Err(reason) if reason.contains("line 2 column")),
         "{unreadable:?}"
     );
 }
 
 #[test]
 fn a_file_that_is_not_text_is_refused() -> TestResult {
-    let path = home("keys-binary")?.join("keys.yaml");
+    let path = home("keys-binary")?.join("config.yaml");
     std::fs::write(&path, [0xff])?;
 
     assert!(matches!(Keymap::load(&path), Err(KeysError::Read(_))));
@@ -221,7 +241,7 @@ fn a_file_that_is_not_text_is_refused() -> TestResult {
 
 #[test]
 fn a_key_repeated_for_one_action_is_bound_once() -> TestResult {
-    let keys = Keymap::parse("down: [x, x]\n")?;
+    let keys = Keymap::parse("keys:\n  down: [x, x]\n")?;
 
     assert_eq!(keys.labels(Action::Down), ["x"]);
 
@@ -229,7 +249,7 @@ fn a_key_repeated_for_one_action_is_bound_once() -> TestResult {
 }
 
 /// Other keys for the two actions whose only key a name test takes.
-const PAGE_KEYS: &str = "page_up: [x]\npage_down: [y]\n";
+const PAGE_KEYS: &str = "  page_up: [x]\n  page_down: [y]\n";
 
 #[test]
 fn each_key_name_binds_its_key() -> TestResult {
@@ -251,7 +271,7 @@ fn each_key_name_binds_its_key() -> TestResult {
     ];
 
     for (name, key) in named {
-        let keys = Keymap::parse(&format!("check: [{name}]\n{PAGE_KEYS}"))?;
+        let keys = Keymap::parse(&format!("keys:\n  check: [{name}]\n{PAGE_KEYS}"))?;
         assert_eq!(keys.action(pressed(key)), Some(Action::Check), "{name}");
     }
 
@@ -273,7 +293,7 @@ fn the_readme_names_every_action_and_its_example_parses() -> TestResult {
     let (example, _) = after.split_once("```").ok_or("unclosed yaml example")?;
     Keymap::parse(example)?;
 
-    let mut file = String::new();
+    let mut file = String::from("keys:\n");
     for action in Action::ALL {
         let start = format!("`{}` (", action.name());
         let (_, after) = section
@@ -286,7 +306,7 @@ fn the_readme_names_every_action_and_its_example_parses() -> TestResult {
             .map(|key| format!("'{}'", key.trim_matches('`')))
             .collect();
 
-        file.push_str(&format!("{}: [{}]\n", action.name(), quoted.join(", ")));
+        file.push_str(&format!("  {}: [{}]\n", action.name(), quoted.join(", ")));
     }
 
     let listed = Keymap::parse(&file)?;
@@ -309,7 +329,10 @@ fn the_readme_names_every_action_and_its_example_parses() -> TestResult {
         .ok_or("unended list of key names")?;
 
     for name in names.split(", ") {
-        Keymap::parse(&format!("check: [{}]\n{PAGE_KEYS}", name.trim_matches('`')))?;
+        Keymap::parse(&format!(
+            "keys:\n  check: [{}]\n{PAGE_KEYS}",
+            name.trim_matches('`')
+        ))?;
     }
 
     Ok(())
@@ -337,15 +360,17 @@ fn a_cyrillic_letter_runs_the_action_of_the_latin_key_in_its_place() -> TestResu
     assert_eq!(held(&keys, 'в', KeyModifiers::CONTROL), None);
     assert_eq!(held(&keys, 'с', KeyModifiers::CONTROL), Some(Action::Quit));
 
-    let alt = Keymap::parse("clean: [alt-x]\n")?;
+    let alt = Keymap::parse("keys:\n  clean: [alt-x]\n")?;
     assert_eq!(held(&alt, 'ч', KeyModifiers::ALT), Some(Action::Clean));
 
-    let rebound = Keymap::parse("help: [shift-h]\nrescan: [s]\nsort: [o]\ncheck: [ы]\n")?;
+    let rebound =
+        Keymap::parse("keys:\n  help: [shift-h]\n  rescan: [s]\n  sort: [o]\n  check: [ы]\n")?;
     assert_eq!(letter(&rebound, 'Р'), Some(Action::Help));
     assert_eq!(letter(&rebound, 'і'), Some(Action::Rescan));
     assert_eq!(letter(&rebound, 'ы'), Some(Action::Check));
 
-    let file = "open: [o]\nclose: [']']\nhelp: [\"'\"]\ncheck: ['\\']\nrescan: ['|']\n";
+    let file =
+        "keys:\n  open: [o]\n  close: [']']\n  help: [\"'\"]\n  check: ['\\']\n  rescan: ['|']\n";
     let punctuation = Keymap::parse(file)?;
 
     assert_eq!(letter(&punctuation, 'ў'), Some(Action::Open));
