@@ -60,10 +60,16 @@ impl FakeHost {
         self
     }
 
-    pub fn with_tool(mut self, argv: &[&str], output: Result<&str, ToolError>) -> Self {
-        self.tools.insert(strings(argv), output.map(str::to_owned));
+    /// A host that runs a tool has its program installed.
+    pub fn with_tool(self, argv: &[&str], output: Result<&str, ToolError>) -> Self {
+        let mut host = match argv.first() {
+            Some(program) => self.with_program(program),
+            None => self,
+        };
 
-        self
+        host.tools.insert(strings(argv), output.map(str::to_owned));
+
+        host
     }
 }
 

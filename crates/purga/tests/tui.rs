@@ -1450,7 +1450,7 @@ fn a_target_of_unknown_size_comes_after_an_empty_one() -> TestResult {
     let home = home("tui-unknown-last")?;
     write(&home.join(".cache/sample"), "")?;
 
-    let host = FakeHost::new(&home);
+    let host = FakeHost::new(&home).with_program("apt-get");
     let report = detect::scan(
         &catalog(UNKNOWN_THEN_EMPTY),
         &host,
@@ -1547,7 +1547,7 @@ fn a_narrow_tree_shortens_the_size_words() -> TestResult {
     let home = home("tui-compact-size")?;
     write(&home.join(".cache/sample/blob"), "0123456789")?;
 
-    let host = FakeHost::new(&home);
+    let host = FakeHost::new(&home).with_program("nix-collect-garbage");
     let report = detect::scan(
         &catalog(KNOWN_AND_UNKNOWN),
         &host,

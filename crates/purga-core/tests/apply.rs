@@ -146,7 +146,7 @@ fn a_dry_run_touches_nothing() -> TestResult {
 fn a_dry_run_runs_no_tool() -> TestResult {
     let home = home("dry-run-tool")?;
 
-    let host = FakeHost::new(&home);
+    let host = FakeHost::new(&home).with_program("uv");
     let prune = Action::RunTool {
         argv: strings(&["uv", "cache", "clean"]),
     };
@@ -166,6 +166,58 @@ fn a_dry_run_runs_no_tool() -> TestResult {
     )?;
 
     assert_eq!(outcomes(&report), [Outcome::Planned]);
+    assert_eq!(host.runs.borrow().len(), 0);
+
+    Ok(())
+}
+
+#[test]
+fn a_tool_that_is_not_installed_is_refused_with_its_reason() -> TestResult {
+    let home = home("tool-missing")?;
+
+    let yaml = Sample {
+        select: "none",
+        clean: "{ run_tool: [uv, cache, clean] }",
+        ..Sample::default()
+    }
+    .yaml();
+
+    let prune = Action::RunTool {
+        argv: strings(&["uv", "cache", "clean"]),
+    };
+
+    let elsewhere = |entity_id: &str, target_id: &str| SelectedItem {
+        entity_id: entity_id.to_owned(),
+        target_id: target_id.to_owned(),
+        action: prune.clone(),
+    };
+
+    let items = vec![
+        selected(prune.clone()),
+        elsewhere("sample", "gone"),
+        elsewhere("other", "cache"),
+    ];
+
+    let host = FakeHost::new(&home);
+    let report = run(&host, &yaml, &selection(items), Mode::Apply)?;
+
+    let not_offered = Outcome::Refused {
+        refusal: Refusal::NotOffered,
+    };
+
+    assert_eq!(
+        outcomes(&report),
+        [
+            Outcome::Refused {
+                refusal: Refusal::HeldBack {
+                    message: String::from("`uv` is not installed")
+                }
+            },
+            not_offered.clone(),
+            not_offered
+        ]
+    );
+
     assert_eq!(host.runs.borrow().len(), 0);
 
     Ok(())
@@ -299,7 +351,7 @@ fn an_elevated_tool_gets_the_engine_prefix() -> TestResult {
 fn a_failed_tool_is_reported() -> TestResult {
     let home = home("tool-failed")?;
 
-    let host = FakeHost::new(&home).with_tool(
+    let host = FakeHost::new(&home).with_program("uv").with_tool(
         &["uv", "cache", "clean"],
         Err(ToolError::Status(String::from("exit status: 2"))),
     );

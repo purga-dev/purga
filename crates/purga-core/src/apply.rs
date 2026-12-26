@@ -84,6 +84,9 @@ pub enum Outcome {
 pub enum Refusal {
     #[error("the scan no longer offers this item")]
     NotOffered,
+    /// The fresh scan held the item's target back, for this reason.
+    #[error("{message}")]
+    HeldBack { message: String },
     #[error("the item is protected and the selection does not confirm it")]
     ProtectedWithoutOverride,
     #[error("{message}")]
@@ -236,9 +239,25 @@ impl Plan<'_> {
         Ok(ApplyReport { outcomes })
     }
 
+    /// Why the fresh scan no longer offers `selected`: its target's reason
+    /// when the scan held the whole target back.
+    fn not_offered(&self, selected: &SelectedItem) -> Refusal {
+        self.offers
+            .not_cleaned
+            .iter()
+            .find(|held| {
+                held.item.is_none()
+                    && held.entity_id == selected.entity_id
+                    && held.target_id == selected.target_id
+            })
+            .map_or(Refusal::NotOffered, |held| Refusal::HeldBack {
+                message: held.reason.to_string(),
+            })
+    }
+
     fn apply_item(&self, selected: &SelectedItem, mode: Mode) -> Outcome {
         let Some(offer) = self.offer(selected) else {
-            return refused(Refusal::NotOffered);
+            return refused(self.not_offered(selected));
         };
 
         let is_confirmed = self.selection.protected_overrides.contains(&selected.key());

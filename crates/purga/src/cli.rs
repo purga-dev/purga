@@ -342,6 +342,20 @@ fn headless_selection(
 
     for entity in entities {
         for target in &entity.targets {
+            let held_back = report.not_cleaned.iter().find(|held| {
+                held.item.is_none() && held.entity_id == entity.id && held.target_id == target.id
+            });
+
+            if let Some(held) = held_back {
+                writeln!(
+                    stderr,
+                    "skipped {}/{}: {}",
+                    entity.id, target.id, held.reason
+                )?;
+
+                continue;
+            }
+
             if matches!(target.risk, Risk::Unsafe | Risk::Protected) {
                 writeln!(
                     stderr,

@@ -39,7 +39,7 @@ impl gpui::Render for Root {
 }
 
 fn host(home: &Path) -> FakeHost {
-    let mut host = FakeHost::new(home).with_tool(
+    let mut host = FakeHost::new(home).with_program("apt-get").with_tool(
         &["docker", "system", "df", "--format", "json"],
         Ok(r#"{"Reclaimable":"1.31072MB"}"#),
     );
