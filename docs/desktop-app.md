@@ -6,6 +6,8 @@
 cargo run --release -p purga-app
 ```
 
+On Debian or Ubuntu, run `just install-app` first: it installs the libraries the app builds against.
+
 It scans when it opens. Check the rows you want gone and press "Clean". The window then lists every folder and command they cover and asks again, since a deleted file does not come back. A row that needs `sudo`, or an `unsafe` or `protected` row, has no checkbox: the row says to clean it with `purga clean` or `purga apply` in a terminal, as those need a password prompt or a selection file.
 
 ## How it is built
@@ -19,7 +21,7 @@ Both run off the window's thread, so a long scan never freezes it.
 
 ## Changing the interface
 
-The app loads `app/main.js` from the config directory (see [Where `purga` keeps its files](../README.md#where-purga-keeps-its-files)) when it is there. Otherwise it writes its built-in `main.js` to `bundled-app/` in the state directory and loads that, so copying the built-in one is a good start.
+The app loads `app/main.js` from the config directory (see [Where `purga` keeps its files](files.md)) when it is there. Otherwise it writes its built-in `main.js` to `bundled-app/` in the state directory and loads that, so copying the built-in one is a good start.
 
 `purga-app` also runs `gpui-shell`'s own commands when given arguments:
 

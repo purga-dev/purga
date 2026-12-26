@@ -1,0 +1,74 @@
+site_name: purga
+site_description: Frees disk space on Linux, macOS and Windows, with a safety check before every delete.
+site_url: https://purga-dev.github.io/purga/
+repo_url: https://github.com/purga-dev/purga
+repo_name: purga-dev/purga
+edit_uri: edit/main/docs/
+
+# A broken link or anchor, or a page missing from `nav`, fails the build:
+#  strict mode stops only on warnings, and these two are `info` by default.
+#  https://www.mkdocs.org/user-guide/configuration/#validation
+strict: true
+
+validation:
+  omitted_files: warn
+  anchors: warn
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+
+    - media: "(prefers-color-scheme: light)"
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference
+
+  features:
+    - content.action.edit
+    - content.code.copy
+    - navigation.footer
+    - navigation.instant
+    - navigation.top
+    - search.highlight
+    - search.suggest
+    - toc.follow
+
+  icon:
+    repo: fontawesome/brands/github
+
+extra:
+  generator: false
+
+nav:
+  - Home: index.md
+  - use.md
+  - schedule/README.md
+  - desktop-app.md
+  - definitions.md
+  - safety.md
+  - files.md
+  - build.md
+
+markdown_extensions:
+  - admonition
+  - pymdownx.superfences
+
+  - pymdownx.snippets:
+      check_paths: true
+
+  - toc:
+      permalink: true

@@ -17,8 +17,8 @@
 #  default is a breaking change: change one only for a real reason, and say
 #  what changed and how to get the old behavior back in the commit subject,
 #  which the release notes carry. Every action needs at least one key here,
-#  or the tests fail and the tree panics on start. The README lists these defaults,
-#  which a test checks.
+#  or the tests fail and the tree panics on start. `docs/use.md` lists these
+#  defaults, which a test checks.
 
 # Each action of the tree and the keys that run it.
 keys:

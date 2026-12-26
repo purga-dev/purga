@@ -279,10 +279,10 @@ fn each_key_name_binds_its_key() -> TestResult {
 }
 
 #[test]
-fn the_readme_names_every_action_and_its_example_parses() -> TestResult {
-    let readme = include_str!("../../../README.md");
-    let (_, after_heading) = readme
-        .split_once("### Key bindings\n")
+fn the_docs_name_every_action_and_its_example_parses() -> TestResult {
+    let page = include_str!("../../../docs/use.md");
+    let (_, after_heading) = page
+        .split_once("## Key bindings\n")
         .ok_or("no key bindings section")?;
 
     let section = after_heading
@@ -298,7 +298,7 @@ fn the_readme_names_every_action_and_its_example_parses() -> TestResult {
         let start = format!("`{}` (", action.name());
         let (_, after) = section
             .split_once(&start)
-            .ok_or_else(|| format!("{start} is missing from README.md"))?;
+            .ok_or_else(|| format!("{start} is missing from docs/use.md"))?;
 
         let (keys, _) = after.split_once(')').ok_or("unclosed key list")?;
         let quoted: Vec<String> = keys

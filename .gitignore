@@ -7,3 +7,6 @@
 # Editor files `gpui-shell` writes beside the app's script each time it loads it
 /crates/purga-app/app/gpui-kit.d.ts
 /crates/purga-app/app/jsconfig.json
+
+# Docs site built by `just docs-build`
+/site

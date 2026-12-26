@@ -6,6 +6,10 @@ set shell := ["bash", "-uc"]
 #  https://doc.rust-lang.org/std/process/struct.Command.html#method.new
 set windows-shell := ["sh", "-uc"]
 
+# `uv` refuses an empty boolean, so both are `true` on CI and `false` locally.
+export UV_NO_SYNC := if env("CI", "") != "" { "true" } else { "false" }
+export UV_LOCKED := if env("CI", "") != "" { "true" } else { "false" }
+
 version := `sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml`
 
 # `cargo-codspeed` asks for the same major version as the
@@ -33,6 +37,11 @@ install-app:
 [doc("Install `cargo-deny`, which `just deny` runs")]
 install-deny:
     cargo install cargo-deny --version 0.22.3 --locked
+
+[group("setup")]
+[doc("Install the tools that build the docs site")]
+install-docs:
+    uv sync --locked --only-group docs
 
 [group("check")]
 [doc("Check formatting, lints and doc links, writing nothing")]
@@ -73,7 +82,12 @@ format:
 
 [group("check")]
 [doc("Run every check")]
-ci: lint lint-workflows deny links test test-msrv app
+ci: lint lint-workflows deny links test test-msrv app docs-build
+
+[group("check")]
+[doc("Build the docs site into `site/`, failing on a broken link or snippet")]
+docs-build: install-docs
+    uv run mkdocs build
 
 [group("test")]
 [doc("Run the test suite")]

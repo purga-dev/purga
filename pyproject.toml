@@ -1,0 +1,18 @@
+# The tools that build the docs site in `docs/`. `purga` itself is Rust and
+#  builds with `cargo`, so this project has no package of its own.
+[project]
+name = "purga-docs"
+version = "0"
+requires-python = ">=3.13"
+
+[dependency-groups]
+docs = [
+    "mkdocs-material>=9.7",
+]
+
+[tool.uv]
+default-groups = ["docs"]
+# Resolve only releases at least a week old, so a hijacked one is likely
+#  yanked before it reaches the lock.
+#  https://docs.astral.sh/uv/reference/settings/#exclude-newer
+exclude-newer = "7 days"
