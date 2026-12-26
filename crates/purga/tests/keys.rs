@@ -346,7 +346,7 @@ fn a_cyrillic_letter_runs_the_action_of_the_latin_key_in_its_place() -> TestResu
     assert_eq!(letter(&keys, 'ф'), Some(Action::CheckSafe));
     assert_eq!(letter(&keys, 'й'), Some(Action::Quit));
 
-    assert_eq!(letter(&keys, 'λ'), None);
+    assert_eq!(letter(&keys, 'ß'), None);
 
     let held = |keys: &Keymap, typed: char, modifiers: KeyModifiers| {
         keys.action(keys::combination(KeyEvent::new(
@@ -384,9 +384,109 @@ fn a_cyrillic_letter_runs_the_action_of_the_latin_key_in_its_place() -> TestResu
 }
 
 #[test]
-fn y_is_also_the_cyrillic_letter_in_its_place() {
-    assert!(keys::typed(pressed(KeyCode::Char('y')), 'y'));
-    assert!(keys::typed(pressed(KeyCode::Char('н')), 'y'));
-    assert!(!keys::typed(pressed(KeyCode::Char('n')), 'y'));
-    assert!(!keys::typed(pressed(KeyCode::Enter), 'y'));
+fn y_is_also_the_letter_of_a_layout_in_its_place() -> TestResult {
+    let keys = Keymap::default();
+
+    assert!(keys.typed(pressed(KeyCode::Char('y')), 'y'));
+    assert!(keys.typed(pressed(KeyCode::Char('н')), 'y'));
+    assert!(keys.typed(pressed(KeyCode::Char('υ')), 'y'));
+
+    assert!(!keys.typed(pressed(KeyCode::Char('n')), 'y'));
+    assert!(!keys.typed(pressed(KeyCode::Enter), 'y'));
+
+    let own = Keymap::parse("layouts:\n  - letters: \"нω\"\n    keys: \"ky\"\n")?;
+
+    assert!(own.typed(pressed(KeyCode::Char('ω')), 'y'));
+    assert!(!own.typed(pressed(KeyCode::Char('н')), 'y'));
+    assert_eq!(letter(&own, 'н'), Some(Action::Up));
+
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+struct BuiltIn {
+    layouts: Vec<Layout>,
+}
+
+#[derive(serde::Deserialize)]
+struct Layout {
+    letters: String,
+}
+
+/// Every built-in layout reaches each default letter key and the `y`
+/// answer, except the keys that type plain ASCII there, which need no
+/// letter of their own.
+#[test]
+fn each_built_in_layout_reaches_every_default_letter_key() -> TestResult {
+    let ascii_there = [
+        ("Russian", "?"),
+        ("Ukrainian", "?"),
+        ("Belarusian", "?"),
+        ("Greek", "?q"),
+        ("Hebrew", "GZAS?q"),
+        ("Georgian", "GA?"),
+        ("Armenian", ""),
+        ("Arabic", "Z"),
+        ("Thai", "Z"),
+        ("Hindi", ""),
+    ];
+
+    let built_in: BuiltIn = serde_saphyr::from_str(include_str!("../config.yaml"))?;
+    let keys = Keymap::default();
+    let defaults: Vec<char> = Action::ALL
+        .into_iter()
+        .flat_map(|action| keys.labels(action))
+        .filter_map(|label| label.parse::<char>().ok())
+        .filter(char::is_ascii_graphic)
+        .chain(['y'])
+        .collect();
+
+    assert_eq!(built_in.layouts.len(), ascii_there.len());
+
+    let mut found = Vec::new();
+    for (layout, (name, _)) in built_in.layouts.iter().zip(ascii_there) {
+        let reached = |wanted: char| {
+            layout.letters.chars().any(|typed| {
+                let key = pressed(KeyCode::Char(typed));
+
+                keys.typed(key, wanted)
+                    || keys
+                        .action(key)
+                        .is_some_and(|action| Some(action) == letter(&keys, wanted))
+            })
+        };
+
+        let missing: String = defaults
+            .iter()
+            .copied()
+            .filter(|wanted| !reached(*wanted))
+            .collect();
+
+        found.push((name, missing));
+    }
+
+    assert_eq!(
+        found,
+        ascii_there.map(|(name, skipped)| (name, skipped.to_owned()))
+    );
+
+    Ok(())
+}
+
+#[test]
+fn a_layout_of_your_own_comes_first() -> TestResult {
+    let keys = Keymap::parse("layouts:\n  - letters: \"аА\"\n    keys: \"dD\"\n")?;
+
+    assert_eq!(letter(&keys, 'а'), Some(Action::Clean));
+    assert_eq!(letter(&keys, 'ф'), Some(Action::CheckSafe));
+
+    assert_eq!(
+        Keymap::parse("layouts:\n  - letters: \"аб\"\n    keys: \"d\"\n"),
+        Err(KeysError::Uneven {
+            letters: 2,
+            keys: 1
+        })
+    );
+
+    Ok(())
 }

@@ -42,3 +42,59 @@ keys:
   rescan: [r]
   help: ["?"]
   quit: [q, esc, ctrl-c]
+
+# The letters of other keyboard layouts, each beside the QWERTY key in its
+#  place. A letter no key takes runs the action of the key in its place, and
+#  answers a question as that key would, so most keys work with these layouts
+#  on. `letters` and `keys` have the same length, lower and upper case both.
+#  A user's `layouts` are read before these, and the first layout holding a
+#  letter wins, so `і` runs the action of `s` as in Ukrainian, not of `b`.
+#
+# Bulgarian, Macedonian, Serbian and Mongolian put the Cyrillic letters in
+#  other places, so their letters read as Russian until a user adds their own
+#  layout. Then `н`, which sits on `y` in Russian, no longer answers yes.
+#  Persian puts Arabic letters in other places, so its letters read as Arabic
+#  until a user adds their own layout.
+#
+# Taken from xkeyboard-config 2.46, each layout beside `symbols/us`:
+#  https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/tree/4225e14a2d0fca5a4f9cb8517cf12d96ea290d84/symbols
+layouts:
+  # Russian, `symbols/ru`.
+  - letters: "йЙцЦуУкКеЕнНгГшШщЩзЗхХъЪфФыЫвВаАпПрРоОлЛдДжЖэЭёЁяЯчЧсСмМиИтТьЬбБюЮ"
+    keys: "qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjJkKlL;:'\"`~zZxXcCvVbBnNmM,<.>"
+
+  # Ukrainian, `symbols/ua`.
+  - letters: "йЙцЦуУкКеЕнНгГшШщЩзЗхХїЇфФіІвВаАпПрРоОлЛдДжЖєЄʼґҐяЯчЧсСмМиИтТьЬбБюЮ"
+    keys: "qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjJkKlL;:'\"~\\|zZxXcCvVbBnNmM,<.>"
+
+  # Belarusian, `symbols/by`.
+  - letters: "йЙцЦуУкКеЕнНгГшШўЎзЗхХфФыЫвВаАпПрРоОлЛдДжЖэЭёЁяЯчЧсСмМіІтТьЬбБюЮ"
+    keys: "qQwWeErRtTyYuUiIoOpP[{aAsSdDfFgGhHjJkKlL;:'\"`~zZxXcCvVbBnNmM,<.>"
+
+  # Greek, `symbols/gr`.
+  - letters: "ςεΕρΡτΤυΥθΘιΙοΟπΠαΑσΣδΔφΦγΓηΗξΞκΚλΛζΖχΧψΨωΩβΒνΝμΜ"
+    keys: "weErRtTyYuUiIoOpPaAsSdDfFgGhHjJkKlLzZxXcCvVbBnNmM"
+
+  # Hebrew, `symbols/il`.
+  - letters: "קראטוןםפשדגכעיחלךףזסבהנמצתץ"
+    keys: "ertyuiopasdfghjkl;zxcvbnm,."
+
+  # Georgian, `symbols/ge`.
+  - letters: "ქწჭერღტთყუიოპასშდფგჰჯჟკლზძხცჩვბნმ"
+    keys: "qwWerRtTyuiopasSdfghjJklzZxcCvbnm"
+
+  # Armenian, `symbols/am`.
+  - letters: "ֆՖձՁևօՕէԷղՂճՃփՓբԲսՍմՄոՈւՒկԿըԸթԹծԾցՑջՋվՎգԳեԵաԱնՆիԻտՏհՀպՊրՐժԺդԴչՉյՅզԶլԼքՔխԽշՇռՌ"
+    keys: "1!2@&0)-_=+qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjJkKlL;:'\"zZxXcCvVbBnNmM,<.>/?"
+
+  # Arabic, `symbols/ara`.
+  - letters: "ضَصًثُقٌفﻹغإعهخحجدشِسٍيبلﻷاأتـنمكطذّئءْؤرﻻﻵىآةوزظ؟"
+    keys: "qQwWeErRtTyYuiop[]aAsSdfgGhHjJkl;'`~zxXcvbBnNm,./?"
+
+  # Thai, `symbols/th`.
+  - letters: "ๅภถุูึคตจขชๆไำฎพฑะธัํี๊รณนฯยญบฐลฟฤหฆกฏดโเฌ้็่๋าษสศวซงฃฅผปแฉอฮิฺื์ทมฒใฬฝฦ"
+    keys: "1456^7890-=qweErRtTyYuUiIoOpP[{]aAsSdDfFgGhHjJkKlL;:'\\|zxcCvVbBnNm,<.>/?"
+
+  # Hindi (InScript), `symbols/in`.
+  - letters: "ऍॅःृऋौऔैऐाआीईूऊबभहङगघदधजझडढ़ञोओेए्अिइुउपफरऱकखतथचछटठॊऒॉऑॆऎंँमणनऩवऴलळसशषयय़"
+    keys: "!@_=+qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjJkKlL;:'\"`~\\|zZxXcCvVbBnNmM</?"

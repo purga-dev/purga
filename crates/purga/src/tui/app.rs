@@ -371,7 +371,7 @@ impl App {
 
         match self.screen {
             Screen::Browse => self.browse(action),
-            Screen::ConfirmProtected { entity, target } if keys::typed(key, 'y') => {
+            Screen::ConfirmProtected { entity, target } if self.keys.typed(key, 'y') => {
                 self.confirm(entity, target);
                 self.screen = Screen::Browse;
 
@@ -382,7 +382,7 @@ impl App {
 
                 Request::Nothing
             }
-            Screen::ConfirmCheckAll if keys::typed(key, 'y') => {
+            Screen::ConfirmCheckAll if self.keys.typed(key, 'y') => {
                 self.check_all();
                 self.screen = Screen::Browse;
 
@@ -393,7 +393,7 @@ impl App {
 
                 Request::Nothing
             }
-            Screen::ConfirmApply if keys::typed(key, 'y') => Request::Apply(self.selection()),
+            Screen::ConfirmApply if self.keys.typed(key, 'y') => Request::Apply(self.selection()),
             Screen::ConfirmApply => {
                 self.screen = Screen::Browse;
 
@@ -412,7 +412,7 @@ impl App {
     /// Whether `key` answers the open box rather than scrolling it, even
     /// when a move action is bound to it: Esc always, `y` in a box that asks.
     fn answers(&self, key: KeyCombination) -> bool {
-        key == key!(esc) || (self.screen != Screen::Help && keys::typed(key, 'y'))
+        key == key!(esc) || (self.screen != Screen::Help && self.keys.typed(key, 'y'))
     }
 
     /// The label of the first key that scrolls the open box down.
