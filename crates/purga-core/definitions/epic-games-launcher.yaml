@@ -1,0 +1,58 @@
+schema: 1
+id: epic-games-launcher
+kind: application
+name: Epic Games Launcher
+tags: [games, launcher, cache]
+detect:
+  any:
+    - path: "{cache}/EpicGamesLauncher/Saved"
+    - path: "{cache}/com.epicgames.EpicGamesLauncher"
+
+targets:
+  # Epic's help article names these folders, says to exit the launcher first,
+  #  and lists three on Windows to delete if they appear.
+  #  https://www.epicgames.com/help/en-US/epic-games-store-c-202300000001639/launcher-support-c-202300000001735/how-do-i-clear-the-launcher-cache-on-pc-a202300000013316
+  - id: web-cache
+    label: Web cache
+    description: &web-cache >-
+      Store pages and images the launcher saved. It downloads them again on
+      its next start.
+    risk: safe
+    os: [macos]
+    owners: &launcher
+      - command: EpicGamesLauncher
+    select:
+      path: "{cache}/com.epicgames.EpicGamesLauncher/webcache"
+    clean: delete
+
+  - id: windows-web-cache
+    label: Web cache
+    description: *web-cache
+    risk: safe
+    os: [windows]
+
+    owners: &windows-launcher
+      - command: EpicGamesLauncher
+    select:
+      path: "{cache}/EpicGamesLauncher/Saved/webcache"
+    clean: delete
+
+  - id: windows-web-cache-4147
+    label: Web cache
+    description: *web-cache
+    risk: safe
+    os: [windows]
+    owners: *windows-launcher
+    select:
+      path: "{cache}/EpicGamesLauncher/Saved/webcache_4147"
+    clean: delete
+
+  - id: windows-web-cache-4430
+    label: Web cache
+    description: *web-cache
+    risk: safe
+    os: [windows]
+    owners: *windows-launcher
+    select:
+      path: "{cache}/EpicGamesLauncher/Saved/webcache_4430"
+    clean: delete

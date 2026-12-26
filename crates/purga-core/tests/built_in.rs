@@ -416,11 +416,23 @@ fn only_these_owners_hold_a_target_back() {
     assert_eq!(
         owners,
         [
+            r#"adobe-media-cache/files Command("Adobe Premiere Pro")"#,
+            r#"adobe-media-cache/files Command("After Effects")"#,
+            r#"adobe-media-cache/files Command("AfterFX")"#,
+            r#"adobe-media-cache/files Command("Adobe Media Encoder")"#,
+            r#"adobe-media-cache/database Command("Adobe Premiere Pro")"#,
+            r#"adobe-media-cache/database Command("After Effects")"#,
+            r#"adobe-media-cache/database Command("AfterFX")"#,
+            r#"adobe-media-cache/database Command("Adobe Media Encoder")"#,
             r#"cargo/registry-cache Process("cargo")"#,
             r#"cargo/registry-src Process("cargo")"#,
             r#"cargo/git-checkouts Process("cargo")"#,
             r#"cypress/cache Process("Cypress")"#,
             r#"discover/cache Process("plasma-discover")"#,
+            r#"epic-games-launcher/web-cache Command("EpicGamesLauncher")"#,
+            r#"epic-games-launcher/windows-web-cache Command("EpicGamesLauncher")"#,
+            r#"epic-games-launcher/windows-web-cache-4147 Command("EpicGamesLauncher")"#,
+            r#"epic-games-launcher/windows-web-cache-4430 Command("EpicGamesLauncher")"#,
             r#"helm/cache Process("helm")"#,
             r#"jetbrains/cache Command("JetBrains")"#,
             r#"mise/cache Process("mise")"#,
@@ -449,4 +461,180 @@ fn only_these_owners_hold_a_target_back() {
             r#"zig/cache Process("zig")"#,
         ]
     );
+}
+
+#[test]
+fn nvidia_offers_each_shader_cache_found_alone() -> TestResult {
+    for (name, os, folder, target) in [
+        (
+            "nv-dx",
+            Os::Windows,
+            "AppData/Local/NVIDIA/DXCache",
+            "dx-cache",
+        ),
+        (
+            "nv-gl",
+            Os::Windows,
+            "AppData/Local/NVIDIA/GLCache",
+            "gl-cache",
+        ),
+        (
+            "nv-nv",
+            Os::Windows,
+            "AppData/Local/NVIDIA Corporation/NV_Cache",
+            "nv-cache",
+        ),
+        (
+            "nv-new",
+            Os::Linux,
+            ".cache/nvidia/GLCache",
+            "linux-gl-cache",
+        ),
+        ("nv-old", Os::Linux, ".nv/GLCache", "linux-old-gl-cache"),
+        (
+            "nv-xdg",
+            Os::Linux,
+            ".cache/.nv/GLCache",
+            "linux-old-xdg-gl-cache",
+        ),
+    ] {
+        let home = home(name)?;
+        let file = home.join(folder).join("shader.bin");
+        write(&file, "x")?;
+
+        let mut host = FakeHost::new(&home);
+        host.operating_system = os;
+        host.env.insert(
+            String::from("LOCALAPPDATA"),
+            home.join("AppData/Local").display().to_string(),
+        );
+
+        assert_eq!(offered(&scan(&host), "nvidia", target), [delete(file)]);
+    }
+
+    Ok(())
+}
+
+#[test]
+fn epic_games_launcher_offers_its_web_caches_unless_the_launcher_runs() -> TestResult {
+    let home = home("built-in-epic")?;
+    let saved = home.join("AppData/Local/EpicGamesLauncher/Saved");
+    let macos_cache = home.join("Library/Caches/com.epicgames.EpicGamesLauncher/webcache");
+
+    write(&saved.join("webcache/index"), "x")?;
+    write(&saved.join("webcache_4430/index"), "x")?;
+    write(&saved.join("webcache_4147/index"), "x")?;
+
+    write(&saved.join("Config/Windows/GameUserSettings.ini"), "x")?;
+    write(&macos_cache.join("index"), "x")?;
+
+    let mut windows = FakeHost::new(&home);
+    windows.operating_system = Os::Windows;
+    windows.env.insert(
+        String::from("LOCALAPPDATA"),
+        home.join("AppData/Local").display().to_string(),
+    );
+
+    let idle = scan(&windows);
+
+    assert_eq!(
+        offered(&idle, "epic-games-launcher", "windows-web-cache"),
+        [delete(saved.join("webcache"))]
+    );
+
+    assert_eq!(
+        offered(&idle, "epic-games-launcher", "windows-web-cache-4430"),
+        [delete(saved.join("webcache_4430"))]
+    );
+
+    assert_eq!(
+        offered(&idle, "epic-games-launcher", "windows-web-cache-4147"),
+        [delete(saved.join("webcache_4147"))]
+    );
+
+    windows.processes = Some(vec![Process {
+        name: String::from("EpicGamesLauncher"),
+        command_line: String::from(
+            r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe",
+        ),
+    }]);
+
+    assert_eq!(
+        offered(&scan(&windows), "epic-games-launcher", "windows-web-cache"),
+        []
+    );
+
+    windows.processes = Some(vec![Process {
+        name: String::from("epicgameslauncher"),
+        command_line: String::from(r"C:\Epic\epicgameslauncher.exe"),
+    }]);
+
+    assert_eq!(
+        offered(
+            &scan(&windows),
+            "epic-games-launcher",
+            "windows-web-cache-4430"
+        ),
+        []
+    );
+
+    let mut macos = FakeHost::new(&home);
+    macos.operating_system = Os::Macos;
+
+    assert_eq!(
+        offered(&scan(&macos), "epic-games-launcher", "web-cache"),
+        [delete(macos_cache)]
+    );
+
+    Ok(())
+}
+
+#[test]
+fn adobe_media_cache_offers_its_files_unless_an_adobe_app_runs() -> TestResult {
+    let home = home("built-in-adobe")?;
+    let roaming = home.join("AppData/Roaming");
+
+    let mut macos = FakeHost::new(&home);
+    macos.operating_system = Os::Macos;
+
+    let mut windows = FakeHost::new(&home);
+    windows.operating_system = Os::Windows;
+    windows
+        .env
+        .insert(String::from("APPDATA"), roaming.display().to_string());
+
+    for (mut host, data) in [
+        (macos, home.join("Library/Application Support")),
+        (windows, roaming),
+    ] {
+        let common = data.join("Adobe/Common");
+        write(&common.join("Media Cache Files/clip.cfa"), "x")?;
+        write(&common.join("Media Cache/database.db"), "x")?;
+
+        let idle = scan(&host);
+
+        assert_eq!(
+            offered(&idle, "adobe-media-cache", "files"),
+            [delete(common.join("Media Cache Files/clip.cfa"))]
+        );
+
+        assert_eq!(
+            offered(&idle, "adobe-media-cache", "database"),
+            [delete(common.join("Media Cache/database.db"))]
+        );
+
+        host.processes = Some(vec![Process {
+            name: String::from("Adobe Premiere Pro 2025"),
+            command_line: String::from(
+                "/Applications/Adobe Premiere Pro 2025/Adobe Premiere Pro 2025.app/Contents/MacOS/Adobe Premiere Pro 2025",
+            ),
+        }]);
+
+        let editing = scan(&host);
+
+        assert_eq!(offered(&editing, "adobe-media-cache", "files"), []);
+        assert_eq!(offered(&editing, "adobe-media-cache", "database"), []);
+    }
+
+    Ok(())
 }

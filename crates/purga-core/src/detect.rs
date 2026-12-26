@@ -279,21 +279,33 @@ impl Scanner<'_> {
 
     /// `None` when that cannot be told on this system.
     fn is_running(&self, owner: &Owner) -> Option<bool> {
+        let processes = self.processes()?;
+
+        // macOS and Windows disks ignore case by default, so
+        //  `EPICGAMESLAUNCHER.EXE` starts the same program as
+        //  `EpicGamesLauncher.exe`. Uppercasing first folds `ſ` with `s` and
+        //  `ı` with `i` too, and a wider match only holds more back. Folding
+        //  each char alone maps every `Σ` and `ς` to `σ`, where
+        //  `str::to_lowercase` gives `ς` at a word end and `σ` inside one.
+        //  https://doc.rust-lang.org/std/primitive.str.html#method.to_lowercase
+        //  https://support.apple.com/guide/disk-utility/file-system-formats-dsku19ed921c/mac
+        //  https://learn.microsoft.com/en-us/windows/wsl/case-sensitivity
+        let folded = |text: &str| match self.host.operating_system() {
+            Os::Macos | Os::Windows => text
+                .chars()
+                .flat_map(char::to_uppercase)
+                .flat_map(char::to_lowercase)
+                .collect(),
+            Os::Linux => text.to_owned(),
+        };
+
         let running = match owner {
-            Owner::Process(name) => {
-                let processes = self.processes()?;
-
-                processes
-                    .iter()
-                    .any(|process| same_process_name(&process.name, name))
-            }
-            Owner::Command(fragment) => {
-                let processes = self.processes()?;
-
-                processes
-                    .iter()
-                    .any(|process| contains_unglued(&process.command_line, fragment))
-            }
+            Owner::Process(name) => processes
+                .iter()
+                .any(|process| same_process_name(&folded(&process.name), &folded(name))),
+            Owner::Command(fragment) => processes
+                .iter()
+                .any(|process| contains_unglued(&folded(&process.command_line), &folded(fragment))),
         };
 
         Some(running)
