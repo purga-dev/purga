@@ -9,7 +9,7 @@ use purga_core::model::Risk;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
+use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Cell, Clear, Gauge, Paragraph, Row as TableRow, Table, Wrap};
 
 use super::app::{App, Check, CleanRun, Row, Screen, SortKey};
@@ -498,10 +498,10 @@ fn draw_table(frame: &mut Frame, app: &mut App, area: Rect) {
 }
 
 /// What the row under the cursor is and what its risk means.
-fn details_text(app: &App) -> String {
+fn details_text(app: &App) -> Text<'static> {
     let rows = app.rows();
     let Some(row) = app.table.selected().and_then(|cursor| rows.get(cursor)) else {
-        return String::new();
+        return Text::default();
     };
 
     match *row {
@@ -523,31 +523,104 @@ fn details_text(app: &App) -> String {
                     source(&report.origin),
                     report.tags.join(", ")
                 )
-            }),
+            })
+            .into(),
         Row::Target(entity, target) => {
             app.target(entity, target)
-                .map_or_else(String::new, |report| {
+                .map_or_else(Text::default, |report| {
                     let elevate = if report.elevate { ", needs sudo" } else { "" };
-
-                    format!(
-                        "Risk: {} ({}){elevate}\n{}",
+                    let risk = format!(
+                        "Risk: {} ({}){elevate}",
                         report.risk.name(),
-                        risk_meaning(report.risk),
-                        report.description
-                    )
+                        risk_meaning(report.risk)
+                    );
+
+                    let mut lines = vec![Line::from(risk)];
+                    lines.extend(code_spans(report.description.trim_end()));
+
+                    Text::from(lines)
                 })
         }
-        Row::Item(entity, target, item) => {
-            app.item((entity, target, item))
-                .map_or_else(String::new, |report| {
-                    format!(
-                        "Risk: {} ({})\n{} {}",
-                        report.risk.name(),
-                        risk_meaning(report.risk),
-                        report.action.verb(),
-                        report.action.subject()
-                    )
-                })
+        Row::Item(entity, target, item) => app
+            .item((entity, target, item))
+            .map_or_else(String::new, |report| {
+                format!(
+                    "Risk: {} ({})\n{} {}",
+                    report.risk.name(),
+                    risk_meaning(report.risk),
+                    report.action.verb(),
+                    report.action.subject()
+                )
+            })
+            .into(),
+    }
+}
+
+/// The lines of a description, each `code` span drawn in cyan without its
+/// backticks. As in Markdown, a span opens and closes with backtick runs of
+/// one length, and a run with no closing match stays as written.
+fn code_spans(description: &str) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::default()];
+    let mut rest = description;
+
+    while let Some(start) = rest.find('`') {
+        push_text(&mut lines, &rest[..start], Style::new());
+
+        let after_start = &rest[start..];
+        let run = backtick_run(after_start);
+        let after_run = &after_start[run..];
+
+        match closing_run(after_run, run) {
+            Some(end) => {
+                push_text(&mut lines, &after_run[..end], Style::new().fg(Color::Cyan));
+                rest = &after_run[end + run..];
+            }
+            None => {
+                push_text(&mut lines, &after_start[..run], Style::new());
+                rest = after_run;
+            }
+        }
+    }
+
+    push_text(&mut lines, rest, Style::new());
+
+    lines
+}
+
+/// Where the next run of exactly `run` backticks starts in `text`.
+fn closing_run(text: &str, run: usize) -> Option<usize> {
+    let mut offset = 0;
+
+    while let Some(found) = text[offset..].find('`') {
+        let start = offset + found;
+        let length = backtick_run(&text[start..]);
+
+        if length == run {
+            return Some(start);
+        }
+
+        offset = start + length;
+    }
+
+    None
+}
+
+/// How many backticks `text` starts with.
+fn backtick_run(text: &str) -> usize {
+    text.len() - text.trim_start_matches('`').len()
+}
+
+/// Adds `text` to the last line, starting a new line at each line break.
+fn push_text(lines: &mut Vec<Line<'static>>, text: &str, style: Style) {
+    for (index, part) in text.split('\n').enumerate() {
+        if index > 0 {
+            lines.push(Line::default());
+        }
+
+        if let Some(line) = lines.last_mut()
+            && !part.is_empty()
+        {
+            line.push_span(Span::styled(part.to_owned(), style));
         }
     }
 }
