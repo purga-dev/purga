@@ -1,12 +1,16 @@
-//! Which key runs which action in the tree, and the `keys.yaml` that
-//! rebinds them.
+//! Which key runs which action in the tree: the `keys` of the built-in
+//! `config.yaml`, under the user's `config.yaml`.
 
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use crokey::{KeyCombination, KeyCombinationFormat, OneToThree, key};
+use crokey::{KeyCombination, KeyCombinationFormat, OneToThree};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use serde::Deserialize;
+
+/// The built-in settings, which a user's `config.yaml` of the same shape overrides.
+const BUILT_IN: &str = include_str!("../../config.yaml");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -56,7 +60,7 @@ impl Action {
         Self::Quit,
     ];
 
-    /// The name `keys.yaml` gives the action.
+    /// The name `config.yaml` gives the action.
     pub fn name(self) -> &'static str {
         match self {
             Self::Down => "down",
@@ -110,31 +114,6 @@ impl Action {
     fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|action| action.name() == name)
     }
-
-    fn defaults(self) -> Vec<KeyCombination> {
-        match self {
-            Self::Down => vec![key!(down), key!(j)],
-            Self::Up => vec![key!(up), key!(k)],
-            Self::First => vec![key!(home), key!(g)],
-            Self::Last => vec![key!(end), key!(shift - g)],
-            Self::PageUp => vec![key!(pageup)],
-            Self::PageDown => vec![key!(pagedown)],
-            Self::Open => vec![key!(right), key!(l)],
-            Self::Close => vec![key!(left), key!(h)],
-            Self::CollapseAll => vec![key!(z)],
-            Self::ExpandAll => vec![key!(shift - z)],
-            Self::Check => vec![key!(space)],
-            Self::CheckSafe => vec![key!(a)],
-            Self::CheckAll => vec![key!(shift - a)],
-            Self::UncheckAll => vec![key!(u)],
-            Self::Sort => vec![key!(s)],
-            Self::Reverse => vec![key!(shift - s)],
-            Self::Clean => vec![key!(enter), key!(d)],
-            Self::Rescan => vec![key!(r)],
-            Self::Help => vec![key!('?')],
-            Self::Quit => vec![key!(q), key!(esc), key!(ctrl - c)],
-        }
-    }
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -157,24 +136,37 @@ pub enum KeysError {
     },
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Config {
+    #[serde(default)]
+    keys: BTreeMap<String, Vec<String>>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Keymap {
     bindings: Vec<(KeyCombination, Action)>,
 }
 
 impl Default for Keymap {
+    /// The keys of the built-in `config.yaml`.
+    #[expect(
+        clippy::expect_used,
+        reason = "the file is fixed at build time, and `the_built_in_config_binds_every_action` parses it"
+    )]
     fn default() -> Self {
-        let bindings = Action::ALL
-            .into_iter()
-            .flat_map(|action| action.defaults().into_iter().map(move |key| (key, action)))
-            .collect();
-
-        Self { bindings }
+        Self::over(
+            Self {
+                bindings: Vec::new(),
+            },
+            BUILT_IN,
+        )
+        .expect("the built-in config.yaml binds every action")
     }
 }
 
 impl Keymap {
-    /// The defaults when `path` does not exist.
+    /// The built-in keys when `path` does not exist.
     pub fn load(path: &Path) -> Result<Self, KeysError> {
         match std::fs::read_to_string(path) {
             Ok(text) => Self::parse(&text),
@@ -183,15 +175,20 @@ impl Keymap {
         }
     }
 
-    /// An action the text names gets exactly its keys; every other action
-    /// keeps the defaults the text did not take.
+    /// A user's `config.yaml` over the built-in keys.
     pub fn parse(text: &str) -> Result<Self, KeysError> {
-        let file: Option<BTreeMap<String, Vec<String>>> =
+        Self::over(Self::default(), text)
+    }
+
+    /// An action the text names gets exactly its keys; every other action
+    /// keeps the keys of `base` the text did not take.
+    fn over(base: Self, text: &str) -> Result<Self, KeysError> {
+        let file: Option<Config> =
             serde_saphyr::from_str(text).map_err(|error| KeysError::Read(error.to_string()))?;
 
         let mut bindings: Vec<(KeyCombination, Action)> = Vec::new();
         let mut rebound: Vec<Action> = Vec::new();
-        for (name, keys) in file.unwrap_or_default() {
+        for (name, keys) in file.map(|config| config.keys).unwrap_or_default() {
             let action =
                 Action::named(&name).ok_or_else(|| KeysError::UnknownAction(name.clone()))?;
 
@@ -202,7 +199,7 @@ impl Keymap {
             }
         }
 
-        let kept: Vec<(KeyCombination, Action)> = Self::default()
+        let kept: Vec<(KeyCombination, Action)> = base
             .bindings
             .into_iter()
             .filter(|(key, action)| {
@@ -409,7 +406,7 @@ pub fn combination(key: KeyEvent) -> KeyCombination {
 }
 
 /// Whether `key` is `wanted` with nothing held, or the Cyrillic letter at
-/// its place, for the answers no `keys.yaml` rebinds.
+/// its place, for the answers no `config.yaml` rebinds.
 pub fn typed(key: KeyCombination, wanted: char) -> bool {
     key.as_letter()
         .is_some_and(|letter| letter == wanted || latin(letter) == Some(wanted))

@@ -73,9 +73,9 @@ struct Session<'run> {
     host: &'run dyn Host,
 }
 
-/// Load the definitions and `keys.yaml` afresh and scan with them, so a
+/// Load the definitions and `config.yaml` afresh and scan with them, so a
 /// file edited while the tree is open counts on the next scan; a refused
-/// `keys.yaml` leaves the default keys and says why. `show` is called
+/// `config.yaml` leaves the default keys and says why. `show` is called
 /// before each definition is read; once it fails it is not called again and
 /// the scan goes on, since the tree drawn next returns the error of a
 /// terminal that stays broken.
@@ -95,7 +95,7 @@ pub fn scan(host: &dyn Host, show: &mut dyn FnMut(ScanProgress<'_>) -> io::Resul
     );
 
     let problems = catalog.problems.iter().map(ToString::to_string).collect();
-    let keys = Keymap::load(&Places::for_host(host).config.join("keys.yaml"));
+    let keys = Keymap::load(&Places::for_host(host).config.join("config.yaml"));
 
     App::new(report, problems).with_keys(keys)
 }

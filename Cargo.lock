@@ -6821,6 +6821,7 @@ dependencies = [
  "crokey",
  "purga-core",
  "ratatui",
+ "serde",
  "serde-saphyr 2.2.0",
  "serde_json",
  "thiserror 2.0.21",
