@@ -91,10 +91,13 @@ test-msrv:
     cargo "+$msrv" test --workspace --exclude purga-app --locked
 
 [group("test")]
-[doc("Lint and test the desktop app, which the other recipes leave out since it builds `gpui`")]
+[doc("Lint and test the desktop app, which the other recipes leave out since it builds `gpui`, then type-check and lint its script")]
 app:
     cargo clippy -p purga-app --all-targets --locked -- --deny warnings
     cargo test -p purga-app --locked
+    cargo run -p purga-app --example declarations --locked -- crates/purga-app/app
+    npx --yes --package typescript@7.1.2 tsc --project crates/purga-app/app/jsconfig.json
+    npx --yes @biomejs/biome@2.6.12 lint --error-on-warnings crates/purga-app/app/main.js
 
 [group("test")]
 [doc("Run the benchmarks and print their times")]
