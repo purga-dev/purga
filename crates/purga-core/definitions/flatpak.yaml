@@ -23,7 +23,7 @@ targets:
     label: Application caches
     description: >-
       The cache directory of each Flatpak application, kept under
-      `~/.var/app/<id>/cache`. An application that is running is skipped. The
+      ~/.var/app/<id>/cache. An application that is running is skipped. The
       application fills its cache again, so a browser loads pages slower for a
       while.
     risk: risky
@@ -38,7 +38,7 @@ targets:
   - id: leftovers
     label: Data of removed applications
     description: >-
-      The directory under `~/.var/app` of each Flatpak application that is no
+      The directory under ~/.var/app of each Flatpak application that is no
       longer installed: its settings, its cache and whatever it saved there.
       Installing the application again starts it from scratch.
     risk: protected

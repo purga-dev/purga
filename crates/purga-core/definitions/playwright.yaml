@@ -11,7 +11,7 @@ targets:
   - id: cache
     label: Downloaded browsers
     description: >-
-      Browsers Playwright downloaded. `playwright install` downloads them
+      Browsers Playwright downloaded. "playwright install" downloads them
       again, several hundred megabytes.
     risk: risky
     os: [linux]

@@ -8,10 +8,10 @@ targets:
   - id: artifacts
     label: Dependency and build directories
     description: >-
-      Virtual environments, `node_modules`, tool caches and Cargo `target`
+      Virtual environments, node_modules, tool caches and Cargo target
       directories inside projects. The project's own tools recreate them on
       the next install or build, except Criterion's saved benchmark baselines
-      in `target/criterion`, which measured older code.
+      in target/criterion, which measured older code.
     risk: risky
     os: [linux, macos, windows]
     age_days: 7

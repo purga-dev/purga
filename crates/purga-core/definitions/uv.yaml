@@ -13,9 +13,9 @@ targets:
     label: uv cache
     description: >-
       Wheels, source distributions and Git checkouts uv downloaded. The next
-      install that needs one downloads it again. With `link-mode = "symlink"`,
-      environments and tools point into the cache: run `uv sync --reinstall`
-      and `uv tool upgrade --reinstall --all` after a clean.
+      install that needs one downloads it again. With link-mode set to symlink,
+      environments and tools point into the cache: run "uv sync --reinstall"
+      and "uv tool upgrade --reinstall --all" after a clean.
     risk: safe
     os: [linux]
     owners:

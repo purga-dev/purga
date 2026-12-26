@@ -14,8 +14,8 @@ targets:
       Every image no container uses, every stopped container, unused networks
       and the build cache of the default builder. Volumes stay. The next build
       or run pulls and builds again, but files a stopped container wrote
-      outside a volume, and images made here with `docker commit` or
-      `docker load`, can't come back. The size is what `docker system df`
+      outside a volume, and images made here with "docker commit" or
+      "docker load", can't come back. The size is what "docker system df"
       reports reclaimable.
     risk: unsafe
     os: [linux, macos, windows]

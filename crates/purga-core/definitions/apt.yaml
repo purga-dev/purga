@@ -11,7 +11,7 @@ targets:
   - id: archives
     label: Downloaded packages
     description: >-
-      The `.deb` files APT downloaded to install or upgrade. Installed
+      The .deb files APT downloaded to install or upgrade. Installed
       packages stay.
     risk: safe
     os: [linux]
@@ -27,8 +27,8 @@ targets:
     label: Packages nothing depends on
     description: >-
       Packages installed as dependencies that nothing installed needs any
-      more. They are uninstalled; review the list `apt-get autoremove
-      --dry-run` prints first.
+      more. They are uninstalled; review the list "apt-get autoremove
+      --dry-run" prints first.
     risk: unsafe
     os: [linux]
     elevate: true

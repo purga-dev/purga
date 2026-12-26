@@ -12,8 +12,8 @@ targets:
   - id: cache
     label: Helm cache
     description: >-
-      Charts and repository indexes Helm downloaded. The next `helm repo
-      update` or install fetches them again.
+      Charts and repository indexes Helm downloaded. The next "helm repo
+      update" or install fetches them again.
     risk: safe
     os: [linux]
     owners:

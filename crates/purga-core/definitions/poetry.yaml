@@ -13,7 +13,7 @@ targets:
     label: Poetry cache
     description: >-
       Packages Poetry downloaded and the virtual environment of every project.
-      `poetry install` fetches the packages and creates an environment again.
+      "poetry install" fetches the packages and creates an environment again.
     risk: risky
     os: [linux]
     owners:

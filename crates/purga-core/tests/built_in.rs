@@ -450,3 +450,27 @@ fn only_these_owners_hold_a_target_back() {
         ]
     );
 }
+
+/// The tree prints these texts as they are, and `purga scan` the labels, so a
+/// Markdown mark would show on screen.
+#[test]
+fn no_built_in_text_carries_a_backtick() {
+    let catalog = definitions::load(definitions::built_in_sources(), &CommandPolicy::built_in());
+
+    let marked: Vec<&str> = catalog
+        .definitions
+        .iter()
+        .flat_map(|loaded| {
+            let definition = &loaded.definition;
+            let targets = definition
+                .targets
+                .iter()
+                .flat_map(|target| [target.label.as_str(), target.description.as_str()]);
+
+            std::iter::once(definition.name.as_str()).chain(targets)
+        })
+        .filter(|text| text.contains('`'))
+        .collect();
+
+    assert_eq!(marked, Vec::<&str>::new());
+}

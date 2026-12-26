@@ -13,8 +13,8 @@ targets:
     label: Provider plugin cache
     description: >-
       Provider binaries shared between working directories. Each working
-      directory links to them, so every project needs `terraform init` again
-      before its next `plan`.
+      directory links to them, so every project needs "terraform init" again
+      before its next plan.
     risk: risky
     os: [linux]
     owners:

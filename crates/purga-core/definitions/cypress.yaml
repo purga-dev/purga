@@ -12,7 +12,7 @@ targets:
     label: Cypress binaries
     description: >-
       Cypress application binaries. Cypress refuses to run until
-      `cypress install` downloads one again.
+      "cypress install" downloads one again.
     risk: risky
     os: [linux]
     owners:
