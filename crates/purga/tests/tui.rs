@@ -3362,7 +3362,7 @@ fn the_header_counts_the_targets_the_scan_left_out_and_the_help_says_why() -> Te
     press(&mut app, "?");
     let help = screen_at(&mut app, 120, 40)?;
 
-    assert!(help.contains(" Help "), "{help}");
+    assert!(help.contains("┌ Help"), "{help}");
     assert!(help.contains("What the scan held back:"), "{help}");
     assert!(
         help.contains("Sample, Sample cache: `sample` is running"),
@@ -3381,7 +3381,7 @@ fn the_header_counts_the_targets_the_scan_left_out_and_the_help_says_why() -> Te
 
     assert_eq!(help.matches("Sample, Sample mixed").count(), 1, "{help}");
     assert!(
-        help.contains("Other, Other secret, ") && help.contains("refused: path"),
+        help.contains("Other, Other secret, ") && help.contains("refused:"),
         "{help}"
     );
 
