@@ -12,17 +12,13 @@ use serde::Serialize;
 
 use crate::definitions::{Catalog, SCHEMA_VERSION};
 use crate::detect::{self, SECONDS_PER_DAY, ScanReport};
-use crate::host::{CLEAN_TIMEOUT, Host, SUDO_PROGRAM};
+use crate::host::{CLEAN_TIMEOUT, Host};
 use crate::model::{Action, CleanupItem, Risk, SelectedItem, Selection};
 use crate::places::Places;
-use crate::validator::Validator;
+use crate::validator::{self, Validator};
 
-/// The engine's own prefix for an elevated tool or `rm`; a definition never
-/// names `sudo`.
-const ELEVATED_PREFIX: [&str; 3] = [SUDO_PROGRAM, "--non-interactive", "--"];
-
-/// `rm` without `-r`, so `sudo` never removes a directory tree.
-const ELEVATED_RM: [&str; 2] = ["rm", "--"];
+/// Why an elevated action fails when the safety file holds no `elevation`.
+const NO_ELEVATION: &str = "the safety file doesn't parse, so nothing runs elevated";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -112,10 +108,11 @@ pub fn plan<'run>(
     let canonical_places = Places {
         config: canonical(&places.config, host.home(), &home),
         state: canonical(&places.state, host.home(), &home),
-        xdg_config: places
-            .xdg_config
-            .as_ref()
-            .map(|path| canonical(path, host.home(), &home)),
+        denied: places
+            .denied
+            .iter()
+            .map(|path| canonical(path, host.home(), &home))
+            .collect(),
     };
 
     Ok(Plan {
@@ -269,7 +266,13 @@ impl Plan<'_> {
                 });
             };
 
-            return match self.host.run(&elevated_rm(path), CLEAN_TIMEOUT) {
+            let Some(command) = elevated_rm(path) else {
+                return Outcome::Failed {
+                    message: NO_ELEVATION.to_owned(),
+                };
+            };
+
+            return match self.host.run(&command, CLEAN_TIMEOUT) {
                 Ok(_) => Outcome::Cleaned { size_bytes },
                 Err(error) => Outcome::Failed {
                     message: error.to_string(),
@@ -333,11 +336,17 @@ impl Plan<'_> {
     }
 
     fn run_tool(&self, argv: &[String], elevate: bool, size_bytes: Option<u64>) -> Outcome {
-        let mut command: Vec<String> = Vec::new();
-        if elevate {
-            command.extend(ELEVATED_PREFIX.map(str::to_owned));
-        }
-        command.extend(argv.iter().cloned());
+        let command = if elevate {
+            let Some(elevation) = validator::elevation() else {
+                return Outcome::Failed {
+                    message: NO_ELEVATION.to_owned(),
+                };
+            };
+
+            elevation.prefix.iter().chain(argv).cloned().collect()
+        } else {
+            argv.to_vec()
+        };
 
         match self.host.run(&command, CLEAN_TIMEOUT) {
             Ok(_) => Outcome::Cleaned { size_bytes },
@@ -464,13 +473,17 @@ fn civil_from_days(days: u64) -> Date {
     Date { year, month, day }
 }
 
-fn elevated_rm(path: &str) -> Vec<String> {
-    ELEVATED_PREFIX
+fn elevated_rm(path: &str) -> Option<Vec<String>> {
+    let elevation = validator::elevation()?;
+    let command = elevation
+        .prefix
         .iter()
-        .chain(&ELEVATED_RM)
-        .chain([&path])
-        .map(|argument| (*argument).to_owned())
-        .collect()
+        .chain(&elevation.delete)
+        .cloned()
+        .chain([path.to_owned()])
+        .collect();
+
+    Some(command)
 }
 
 #[cfg(test)]
@@ -482,7 +495,7 @@ mod tests {
     #[test]
     fn elevated_rm_removes_one_file_without_a_prompt() {
         assert_eq!(
-            elevated_rm("/var/lib/systemd/coredump/core.1"),
+            elevated_rm("/var/lib/systemd/coredump/core.1").unwrap_or_default(),
             [
                 "sudo",
                 "--non-interactive",

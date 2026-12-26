@@ -118,6 +118,23 @@ fn flatpak_offers_real_folders_only() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn projects_enter_a_hidden_folder_only_when_it_is_a_git_checkout() -> TestResult {
+    let home = home("built-in-projects-hidden")?;
+    write(&home.join("code/.app-review/.git"), "gitdir: elsewhere")?;
+    write(&home.join("code/.app-review/.venv/x"), "x")?;
+    write(&home.join("code/.notes/api/.venv/x"), "x")?;
+
+    let report = scan(&FakeHost::new(&home));
+
+    assert_eq!(
+        offered(&report, "projects", "artifacts"),
+        [delete(home.join("code/.app-review/.venv"))]
+    );
+
+    Ok(())
+}
+
 /// `clean --yes` skips these, so a risk lowered by mistake runs on a timer.
 #[test]
 fn only_these_targets_are_unsafe_or_protected() {

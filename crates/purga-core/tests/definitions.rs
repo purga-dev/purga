@@ -463,6 +463,20 @@ fn refuses_project_name_with_a_separator() {
 }
 
 #[test]
+fn refuses_an_entered_hidden_name_that_is_not_one_component() {
+    for name in ["", "../.."] {
+        let text = selecting(&format!(
+            "{{ projects: {{ roots: [\"{{home}}\"], depth: 4, names: [.venv], enter_hidden: [\"{name}\"] }} }}"
+        ));
+
+        assert_eq!(
+            target_invalid(&text),
+            Some(TargetInvalid::Name(String::from(name)))
+        );
+    }
+}
+
+#[test]
 fn refuses_project_depth_zero() {
     let text = projects(r#"["{home}"]"#, 0, "[.venv]");
     assert_eq!(target_invalid(&text), Some(TargetInvalid::Depth(0)));

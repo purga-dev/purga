@@ -36,4 +36,7 @@ targets:
 
           - name: node_modules
             marker: package.json
+
+        # A hidden folder is a project only when it is a git checkout.
+        enter_hidden: [.git]
     clean: delete

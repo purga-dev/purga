@@ -1,32 +1,92 @@
-//! Where `purga` keeps its own files on each system.
+//! Where the base folders and `purga`'s own files are on each system, read
+//! from `folders.yaml`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
-use crate::definitions::Os;
+use serde::Deserialize;
+
+use crate::definitions::{CACHE_BASE, DATA_BASE, Os, STATE_BASE};
 use crate::host::Host;
+use crate::validator;
 
-/// The folder under each base.
-const APP_FOLDER: &str = "purga";
+const FOLDERS_FILE: &str = include_str!("../folders.yaml");
 
-const PURGA_CONFIG_DIR: &str = "PURGA_CONFIG_DIR";
-const PURGA_STATE_DIR: &str = "PURGA_STATE_DIR";
+/// A file that doesn't parse leaves every list empty, so no base is found and
+/// `purga`'s own folders become home itself; a test parses it.
+static FOLDERS: LazyLock<Folders> =
+    LazyLock::new(|| serde_saphyr::from_str(FOLDERS_FILE).unwrap_or_default());
 
-pub(crate) const XDG_CONFIG_HOME: &str = "XDG_CONFIG_HOME";
-pub(crate) const XDG_CACHE_HOME: &str = "XDG_CACHE_HOME";
-pub(crate) const XDG_DATA_HOME: &str = "XDG_DATA_HOME";
-pub(crate) const XDG_STATE_HOME: &str = "XDG_STATE_HOME";
-pub(crate) const APPDATA: &str = "APPDATA";
-pub(crate) const LOCALAPPDATA: &str = "LOCALAPPDATA";
+const VARIABLE_MARK: char = '$';
+const HOME_MARK: &str = "~/";
 
-/// The default bases under home when no variable names one.
-pub(crate) const XDG_CONFIG_DEFAULT: &str = ".config";
-pub(crate) const XDG_CACHE_DEFAULT: &str = ".cache";
-pub(crate) const XDG_DATA_DEFAULT: &str = ".local/share";
-pub(crate) const XDG_STATE_DEFAULT: &str = ".local/state";
-pub(crate) const MACOS_CACHES: &str = "Library/Caches";
-pub(crate) const MACOS_APPLICATION_SUPPORT: &str = "Library/Application Support";
-const WINDOWS_ROAMING: &str = "AppData/Roaming";
-const WINDOWS_LOCAL: &str = "AppData/Local";
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Folders {
+    bases: Bases,
+    app: String,
+    config: Own,
+    state: Own,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Bases {
+    cache: PerOs,
+    data: PerOs,
+    state: PerOs,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Own {
+    variable: String,
+    #[serde(flatten)]
+    places: PerOs,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct PerOs {
+    #[serde(default)]
+    linux: Vec<String>,
+    #[serde(default)]
+    macos: Vec<String>,
+    #[serde(default)]
+    windows: Vec<String>,
+}
+
+impl PerOs {
+    fn resolve(&self, host: &dyn Host) -> Option<PathBuf> {
+        let candidates = match host.operating_system() {
+            Os::Linux => &self.linux,
+            Os::Macos => &self.macos,
+            Os::Windows => &self.windows,
+        };
+
+        candidates.iter().find_map(|candidate| {
+            if let Some(variable) = candidate.strip_prefix(VARIABLE_MARK) {
+                return absolute_env(host, variable);
+            }
+
+            let relative = candidate.strip_prefix(HOME_MARK)?;
+
+            Some(joined(host.home(), relative))
+        })
+    }
+}
+
+/// A base folder of a definition: `{cache}`, `{data}` or `{state}`.
+pub(crate) fn base(host: &dyn Host, name: &str) -> Option<PathBuf> {
+    let bases = &FOLDERS.bases;
+    let per_os = match name {
+        CACHE_BASE => &bases.cache,
+        DATA_BASE => &bases.data,
+        STATE_BASE => &bases.state,
+        _ => return None,
+    };
+
+    per_os.resolve(host)
+}
 
 /// `purga`'s own directories, and other programs' configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,59 +95,60 @@ pub struct Places {
     pub config: PathBuf,
     /// The operations log, and the app's built-in interface.
     pub state: PathBuf,
-    /// `XDG_CONFIG_HOME` when set: other programs' configuration.
-    pub xdg_config: Option<PathBuf>,
+    /// The folders the `denied_variables` of `safety.yaml` name: other
+    /// programs' settings.
+    pub denied: Vec<PathBuf>,
 }
 
 impl Places {
-    /// A `PURGA_*` variable first, then the XDG one on every system, then
-    /// the system's own place; a relative value is ignored, as the XDG spec
-    /// says for its variables.
-    ///  https://specifications.freedesktop.org/basedir-spec/0.8/#variables
+    /// The folder a `PURGA_*` variable names, else `app` under the first
+    /// base `folders.yaml` lists for the system.
     pub fn for_host(host: &dyn Host) -> Self {
-        let config = absolute_env(host, PURGA_CONFIG_DIR)
-            .unwrap_or_else(|| config_base(host).join(APP_FOLDER));
-
-        let state = absolute_env(host, PURGA_STATE_DIR)
-            .unwrap_or_else(|| state_base(host).join(APP_FOLDER));
-
         Self {
-            config,
-            state,
-            xdg_config: absolute_env(host, XDG_CONFIG_HOME),
+            config: own(host, &FOLDERS.config),
+            state: own(host, &FOLDERS.state),
+            denied: validator::denied_variables()
+                .iter()
+                .filter_map(|variable| absolute_env(host, variable))
+                .collect(),
         }
     }
 }
 
-fn config_base(host: &dyn Host) -> PathBuf {
-    if let Some(base) = absolute_env(host, XDG_CONFIG_HOME) {
-        return base;
-    }
+fn own(host: &dyn Host, folder: &Own) -> PathBuf {
+    absolute_env(host, &folder.variable).unwrap_or_else(|| {
+        let base = folder
+            .places
+            .resolve(host)
+            .unwrap_or_else(|| host.home().to_path_buf());
 
-    let home = host.home();
-
-    match host.operating_system() {
-        Os::Linux | Os::Macos => home.join(XDG_CONFIG_DEFAULT),
-        Os::Windows => absolute_env(host, APPDATA).unwrap_or_else(|| home.join(WINDOWS_ROAMING)),
-    }
+        base.join(&FOLDERS.app)
+    })
 }
 
-fn state_base(host: &dyn Host) -> PathBuf {
-    if let Some(base) = absolute_env(host, XDG_STATE_HOME) {
-        return base;
-    }
-
-    let home = host.home();
-
-    match host.operating_system() {
-        Os::Linux => home.join(XDG_STATE_DEFAULT),
-        Os::Macos => home.join(MACOS_APPLICATION_SUPPORT),
-        Os::Windows => absolute_env(host, LOCALAPPDATA).unwrap_or_else(|| home.join(WINDOWS_LOCAL)),
-    }
-}
-
+/// A relative value is ignored, as the header of `folders.yaml` says.
 pub(crate) fn absolute_env(host: &dyn Host, variable: &str) -> Option<PathBuf> {
     host.env(variable)
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
+}
+
+/// `relative` under `base`, with `/` or `\` between folders on every system.
+pub(crate) fn joined(base: &Path, relative: &str) -> PathBuf {
+    relative
+        .split(['/', '\\'])
+        .filter(|segment| !segment.is_empty())
+        .fold(base.to_path_buf(), |path, segment| path.join(segment))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FOLDERS_FILE, Folders};
+
+    #[test]
+    fn the_folders_file_parses() {
+        let parsed: Result<Folders, _> = serde_saphyr::from_str(FOLDERS_FILE);
+
+        assert!(parsed.is_ok(), "{parsed:?}");
+    }
 }

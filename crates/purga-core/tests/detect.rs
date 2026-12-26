@@ -254,8 +254,13 @@ fn windows_bases_come_from_the_app_data_variables() -> TestResult {
     let mut host = FakeHost::new(&home);
     host.operating_system = Os::Windows;
     let cache = everywhere("      path: \"{cache}/sample\"");
+    let state = everywhere("      path: \"{state}/sample\"");
 
     assert_eq!(items(&scan(&host, &cache)), []);
+    assert_eq!(
+        items(&scan(&host, &everywhere("      path: \"{data}/sample\""))),
+        []
+    );
 
     host.env.insert(
         String::from("LOCALAPPDATA"),
@@ -275,6 +280,7 @@ fn windows_bases_come_from_the_app_data_variables() -> TestResult {
     );
 
     assert_eq!(items(&data), [delete(home.join("AppData/Roaming/sample"))]);
+    assert_eq!(items(&scan(&host, &state)), []);
 
     // Cargo runs integration tests from the package root, where `tests` exists.
     host.env
@@ -634,6 +640,33 @@ fn relative_xdg_value_is_ignored() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn every_linux_base_follows_its_xdg_variable() -> TestResult {
+    let home = home("xdg-absolute")?;
+    let bases = [
+        ("{cache}", "XDG_CACHE_HOME"),
+        ("{data}", "XDG_DATA_HOME"),
+        ("{state}", "XDG_STATE_HOME"),
+    ];
+
+    for (base, variable) in bases {
+        let moved = home.join("moved").join(variable);
+        write(&moved.join("sample/blob"), "x")?;
+        let mut host = FakeHost::new(&home);
+        host.env
+            .insert(String::from(variable), moved.display().to_string());
+
+        let report = scan(
+            &host,
+            &path_target(&format!("      path: \"{base}/sample\"")),
+        );
+
+        assert_eq!(items(&report), [delete(moved.join("sample"))], "{variable}");
+    }
+
+    Ok(())
+}
+
 const MODULE_CACHE: [&str; 3] = ["go", "env", "GOMODCACHE"];
 
 #[test]
@@ -730,7 +763,7 @@ fn environment_pointing_at_a_denied_path_is_refused() -> TestResult {
 
 fn projects_target(depth: u32) -> String {
     path_target(&format!(
-        "      projects:\n        roots: [\"{{home}}\"]\n        depth: {depth}\n        names: [.venv]\n        guarded:\n          - {{ name: target, marker: Cargo.toml }}"
+        "      projects:\n        roots: [\"{{home}}\"]\n        depth: {depth}\n        names: [.venv]\n        guarded:\n          - {{ name: target, marker: Cargo.toml }}\n        enter_hidden: [.git]"
     ))
 }
 
