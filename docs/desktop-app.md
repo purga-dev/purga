@@ -1,6 +1,6 @@
 # Desktop app
 
-`purga-app` is a window for the same scan and clean as `purga scan` and `purga clean`. It is not in the release archives yet, so build and run it from a checkout of this repository:
+`purga-app` is a window for the same scan and clean as `purga scan` and `purga clean`. It is not in the release archives yet: install it with `cargo install purga-app@0.0.1-beta.1 --locked` (on Linux, first the libraries of the `install-app` recipe in the repository's `justfile`), or build and run it from a checkout of this repository:
 
 ```sh
 cargo run --release -p purga-app
