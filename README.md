@@ -147,6 +147,10 @@ What `purga` can clean lives in YAML files, one per tool. The built-in ones cove
 - Commands are limited to the ones the built-in definitions run, so a definition of your own can't add a new one. Nor can it run one under `sudo` that no built-in definition does, or give one a lower risk than the built-in definition gives it.
 - Cleaning deletes for good: there's no undo. Every action is written to an operations log.
 
+## Principles
+
+`purga` stays small, and what it cleans is described in definition files, not in code. The rules for contributors are in [`AGENTS.md`](https://github.com/purga-dev/purga/blob/main/AGENTS.md).
+
 ## Where `purga` keeps its files
 
 The config directory holds your definitions, `config.yaml`, and your own desktop app interface in `app/`. The state directory holds the operations log, and the built-in desktop app interface in `bundled-app/`.
