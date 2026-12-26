@@ -42,8 +42,9 @@
   packageRules: [
     {
       // A `digest` update means the tag was repointed, and a `major` can drop
-      //  an input, so both wait for a person.
-      matchManagers: ["github-actions", "custom.regex"],
+      //  an input, so both wait for a person. A Rust update merges itself once
+      //  the required checks pass, and a new lint that fails them holds it.
+      matchManagers: ["github-actions", "custom.regex", "rust-toolchain"],
       // GHCR gives no release date, so the age wait would hold `zizmor`
       //  forever; it is left out, opens at once and waits for a person.
       //  https://github.com/renovatebot/renovate/blob/c1132033cb1a85ac3593cdf8c1578242947d5441/docs/usage/key-concepts/minimum-release-age.md?plain=1#L629-L630
