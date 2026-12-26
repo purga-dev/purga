@@ -90,6 +90,10 @@ pub enum Reason {
     /// Whether an owner runs cannot be told on this system.
     #[error("whether an owner runs cannot be told on this system")]
     OwnerUnknown,
+    /// The recheck right before a clean no longer finds the item; `apply`
+    /// refuses it as not offered, and the scan never gives this reason.
+    #[error("gone from the fresh listing")]
+    Gone,
     /// Something in the item changed more recently than the target allows.
     #[error("changed {changed_days_ago} days ago, the target waits {age_days}")]
     TooYoung {
@@ -178,6 +182,46 @@ pub fn scan_with(
         entities,
         not_cleaned: scanner.not_cleaned,
     }
+}
+
+/// The scan's checks for a running program, made again for one item of
+/// `target` that the scan offered; `Gone` when the fresh listing lacks it.
+pub(crate) fn busy_reason(
+    target: &Target,
+    action: &Action,
+    host: &dyn Host,
+    validator: &Validator,
+) -> Option<Reason> {
+    let scanner = Scanner {
+        host,
+        validator,
+        processes: OnceCell::new(),
+        not_cleaned: Vec::new(),
+    };
+
+    if let Some(reason) = scanner.owner_reason(&target.owners) {
+        return Some(reason);
+    }
+
+    let Selector::Children(children) = &target.select else {
+        return None;
+    };
+
+    children.busy_if_listed_by.as_ref()?;
+
+    let candidates = match scanner.children_candidates(children, &target.clean) {
+        Ok(candidates) => candidates,
+        Err(reason) => return Some(reason),
+    };
+
+    let Some(candidate) = candidates
+        .into_iter()
+        .find(|candidate| candidate.action == *action)
+    else {
+        return Some(Reason::Gone);
+    };
+
+    candidate.busy.map(|owner| Reason::OwnerRunning { owner })
 }
 
 struct Scanner<'scan> {

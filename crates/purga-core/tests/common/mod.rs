@@ -27,7 +27,11 @@ pub struct FakeHost {
     pub env: HashMap<String, String>,
     pub programs: HashMap<String, PathBuf>,
     pub processes: Option<Vec<Process>>,
-    pub tools: HashMap<Vec<String>, Result<String, ToolError>>,
+    /// Programs that start after the scan: every later `processes` call
+    /// lists them too.
+    pub started: RefCell<Vec<Process>>,
+    /// What each tool prints; a test may change it after the scan.
+    pub tools: RefCell<HashMap<Vec<String>, Result<String, ToolError>>>,
     pub now: SystemTime,
     /// Every argv `run` was called with, in order.
     pub runs: RefCell<Vec<Vec<String>>>,
@@ -45,7 +49,8 @@ impl FakeHost {
             env: HashMap::new(),
             programs: HashMap::new(),
             processes: Some(Vec::new()),
-            tools: HashMap::new(),
+            started: RefCell::new(Vec::new()),
+            tools: RefCell::new(HashMap::new()),
             now: SystemTime::now() + 30 * DAY,
             runs: RefCell::new(Vec::new()),
             sudo: Ok(()),
@@ -61,7 +66,9 @@ impl FakeHost {
     }
 
     pub fn with_tool(mut self, argv: &[&str], output: Result<&str, ToolError>) -> Self {
-        self.tools.insert(strings(argv), output.map(str::to_owned));
+        self.tools
+            .get_mut()
+            .insert(strings(argv), output.map(str::to_owned));
 
         self
     }
@@ -89,13 +96,17 @@ impl Host for FakeHost {
     }
 
     fn processes(&self) -> Option<Vec<Process>> {
-        self.processes.clone()
+        let mut processes = self.processes.clone()?;
+        processes.extend(self.started.borrow().iter().cloned());
+
+        Some(processes)
     }
 
     fn run(&self, argv: &[String], _timeout: Duration) -> Result<String, ToolError> {
         self.runs.borrow_mut().push(argv.to_vec());
 
         self.tools
+            .borrow()
             .get(argv)
             .cloned()
             .unwrap_or_else(|| Err(ToolError::Start(String::from("not faked"))))
@@ -173,16 +184,24 @@ pub fn write(path: &Path, contents: &str) -> TestResult {
 
 /// A catalog of one user definition that must load without problems.
 pub fn catalog(yaml: &str) -> Catalog {
-    let catalog = definitions::load(
-        vec![Source {
+    catalog_of(&[yaml])
+}
+
+/// A catalog of user definitions, one file each, that must load without
+/// problems.
+pub fn catalog_of(texts: &[&str]) -> Catalog {
+    let sources = texts
+        .iter()
+        .map(|text| Source {
             origin: Origin {
                 layer: Layer::User,
                 file: String::from("sample.yaml"),
             },
-            text: yaml.to_owned(),
-        }],
-        &CommandPolicy::built_in(),
-    );
+            text: (*text).to_owned(),
+        })
+        .collect();
+
+    let catalog = definitions::load(sources, &CommandPolicy::built_in());
 
     assert_eq!(catalog.problems, Vec::new());
 

@@ -9,12 +9,28 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use common::{FakeHost, Sample, TestResult, catalog, delete, home, strings, write};
+use common::{FakeHost, Sample, TestResult, catalog, catalog_of, delete, home, strings, write};
 use purga_core::apply::{self, ApplyError, ApplyReport, Mode, Outcome, Refusal};
-use purga_core::host::ToolError;
+use purga_core::host::{Process, ToolError};
 use purga_core::model::{Action, SelectedItem, Selection};
 
 const CHILDREN: &str = r#"{ children: { dir: "{cache}/sample" } }"#;
+
+const BUSY_LISTING: [&str; 3] = ["flatpak", "ps", "--columns=application"];
+
+/// A target shaped like the Flatpak cache: one `join` folder per app, held
+/// while `flatpak ps` lists the app.
+fn flatpak_like(join: &str) -> String {
+    let select = format!(
+        "\n      children:\n        dir: \"{{home}}/.var/app\"\n        join: {join}\n        busy_if_listed_by: [flatpak, ps, --columns=application]"
+    );
+
+    Sample {
+        select: &select,
+        ..Sample::default()
+    }
+    .yaml()
+}
 
 fn selected(action: Action) -> SelectedItem {
     SelectedItem {
@@ -55,6 +71,167 @@ fn state(home: &Path) -> PathBuf {
 
 fn log(home: &Path) -> Result<String, std::io::Error> {
     fs::read_to_string(state(home).join("operations.log"))
+}
+
+#[test]
+fn an_owner_started_after_the_scan_holds_the_item_back() -> TestResult {
+    let home = home("owner-started")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+    write(&home.join(".cache/other/blob"), "x")?;
+
+    let host = FakeHost::new(&home);
+    let item = home.join(".cache").join("sample");
+
+    // Two unowned targets come first, one sharing only the target id and one
+    //  only the definition id, so the check must match both.
+    let unowned = Sample {
+        id: "another",
+        select: r#"{ path: "{cache}/other" }"#,
+        ..Sample::default()
+    }
+    .yaml();
+    let first_target = Sample {
+        target_id: "first",
+        select: r#"{ path: "{cache}/other" }"#,
+        ..Sample::default()
+    }
+    .yaml();
+    let owned_target = Sample {
+        extra: "    owners:\n      - process: sample\n",
+        ..Sample::default()
+    }
+    .target();
+
+    let catalog = catalog_of(&[&unowned, &format!("{first_target}{owned_target}")]);
+    let selection = selection(vec![selected(delete(item.clone()))]);
+    let plan = apply::plan(&selection, &catalog, &host)?;
+
+    host.started.borrow_mut().push(Process {
+        name: String::from("sample"),
+        command_line: String::new(),
+    });
+
+    let dry_run = plan.run(Mode::DryRun)?;
+    let report = plan.run(Mode::Apply)?;
+
+    assert_eq!(outcomes(&dry_run), [Outcome::Planned]);
+    assert_eq!(
+        outcomes(&report),
+        [Outcome::Refused {
+            refusal: Refusal::Busy {
+                message: String::from("`sample` is running"),
+            },
+        }]
+    );
+
+    assert!(item.exists());
+
+    Ok(())
+}
+
+#[test]
+fn an_entry_the_busy_tool_lists_after_the_scan_is_held_back() -> TestResult {
+    let cases = [
+        (
+            "cache",
+            Ok("org.example.Open\n"),
+            "`org.example.Open` is running",
+        ),
+        (
+            "./cache",
+            Ok("org.example.Open\n"),
+            "`org.example.Open` is running",
+        ),
+        (
+            "cache",
+            Err(ToolError::Start(String::from("gone"))),
+            "the listing tool failed: cannot start: gone",
+        ),
+    ];
+
+    for (index, (join, later, message)) in cases.into_iter().enumerate() {
+        let home = home(&format!("listed-started-{index}"))?;
+        write(&home.join(".var/app/org.example.Idle/cache/blob"), "x")?;
+        write(&home.join(".var/app/org.example.Open/cache/blob"), "x")?;
+
+        let host = FakeHost::new(&home).with_tool(&BUSY_LISTING, Ok(""));
+        let item = home.join(".var/app/org.example.Open").join(join);
+
+        let catalog = catalog(&flatpak_like(join));
+        let selection = selection(vec![selected(delete(item.clone()))]);
+        let plan = apply::plan(&selection, &catalog, &host)?;
+
+        host.tools
+            .borrow_mut()
+            .insert(strings(&BUSY_LISTING), later.map(str::to_owned));
+
+        let dry_run = plan.run(Mode::DryRun)?;
+        let report = plan.run(Mode::Apply)?;
+
+        assert_eq!(outcomes(&dry_run), [Outcome::Planned], "{join}: {message}");
+        assert_eq!(
+            outcomes(&report),
+            [Outcome::Refused {
+                refusal: Refusal::Busy {
+                    message: String::from(message),
+                },
+            }],
+            "{join}: {message}"
+        );
+
+        assert!(item.exists(), "{join}: {message}");
+    }
+
+    Ok(())
+}
+
+#[test]
+fn an_entry_gone_from_the_fresh_listing_is_refused() -> TestResult {
+    let home = home("listed-gone")?;
+    let item = home.join(".var/app/org.example.Open/cache");
+    write(&item.join("blob"), "x")?;
+
+    let host = FakeHost::new(&home).with_tool(&BUSY_LISTING, Ok(""));
+    let catalog = catalog(&flatpak_like("cache"));
+    let selection = selection(vec![selected(delete(item.clone()))]);
+    let plan = apply::plan(&selection, &catalog, &host)?;
+
+    // A file is no folder, so the fresh listing has no `cache` there.
+    fs::remove_dir_all(&item)?;
+    write(&item, "not the scanned folder")?;
+
+    assert_eq!(
+        outcomes(&plan.run(Mode::Apply)?),
+        [Outcome::Refused {
+            refusal: Refusal::NotOffered,
+        }]
+    );
+
+    assert!(item.exists());
+
+    Ok(())
+}
+
+#[test]
+fn an_idle_entry_of_a_busy_listing_is_cleaned() -> TestResult {
+    let home = home("listed-idle")?;
+    let idle = home.join(".var/app/org.example.Idle/cache");
+    write(&idle.join("blob"), "x")?;
+    write(&home.join(".var/app/org.example.Open/cache/blob"), "x")?;
+
+    let host = FakeHost::new(&home).with_tool(&BUSY_LISTING, Ok("org.example.Open\n"));
+    let catalog = catalog(&flatpak_like("cache"));
+    let selection = selection(vec![selected(delete(idle.clone()))]);
+    let report = apply::plan(&selection, &catalog, &host)?.run(Mode::Apply)?;
+
+    assert!(
+        matches!(outcomes(&report)[..], [Outcome::Cleaned { .. }]),
+        "{report:?}"
+    );
+
+    assert!(!idle.exists());
+
+    Ok(())
 }
 
 #[test]
