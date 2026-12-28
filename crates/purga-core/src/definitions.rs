@@ -270,8 +270,10 @@ pub struct Children {
 #[serde(deny_unknown_fields)]
 pub struct Unlisted {
     pub dir: PathSpec,
-    /// A tool printing the names to keep, one per line; printing none
-    /// holds the target back.
+    /// A tool printing the names or full paths to keep, one per line, a full
+    /// path keeping the folder of its last part and every folder it lies in
+    /// once links are resolved, even before it or its link's target exists;
+    /// printing none holds the target back.
     pub listed_by: Vec<String>,
 }
 

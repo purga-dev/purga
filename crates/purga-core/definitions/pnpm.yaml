@@ -33,3 +33,44 @@ targets:
     select: none
     clean:
       run_tool: [pnpm, store, prune]
+
+  - id: old-stores
+    label: Stores of other pnpm versions
+    description: >-
+      Stores another pnpm wrote in a format the current one no longer
+      reads, nothing in them changed for 30 days. The store pnpm uses now
+      stays. Projects installed with the global virtual store link into
+      their store and need pnpm install again.
+    risk: risky
+    os: [linux]
+    age_days: 30
+    owners:
+      - command: pnpm
+      - command: pnpx
+      - command: pnx
+      - command: /pn
+      - process: pn
+    select:
+      unlisted:
+        dir: { env: PNPM_HOME, default: "{data}/pnpm", join: store }
+        listed_by: [pnpm, store, path]
+    clean: delete
+
+  - id: versions
+    label: Pinned pnpm versions
+    description: >-
+      The versions of pnpm itself that projects pinned in packageManager,
+      once none of them ran for 30 days. A project downloads its version
+      again on its next pnpm run.
+    risk: safe
+    os: [linux]
+    age_days: 30
+    owners:
+      - command: pnpm
+      - command: pnpx
+      - command: pnx
+      - command: /pn
+      - process: pn
+    select:
+      path: { env: PNPM_HOME, default: "{data}/pnpm", join: package-manager-store }
+    clean: delete
