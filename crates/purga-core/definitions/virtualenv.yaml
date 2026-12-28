@@ -1,0 +1,34 @@
+schema: 1
+id: virtualenv
+kind: toolchain
+name: virtualenv
+tags: [python, cache, dev]
+detect:
+  any:
+    - program: virtualenv
+    - path: { env: VIRTUALENV_OVERRIDE_APP_DATA, default: "{cache}/virtualenv" }
+
+targets:
+  - id: cache
+    label: virtualenv cache
+    description: >-
+      The pip, setuptools and wheel packages virtualenv unpacked for new
+      environments, and what it learned about each Python. The next new
+      environment unpacks them again. Environments made with
+      `--symlink-app-data` point into the cache and must be created again.
+    risk: safe
+    os: [linux]
+    owners:
+      - command: "bin/virtualenv"
+      - command: "-mvirtualenv "
+      - command: "-m virtualenv "
+      - command: "virtualenv.pyz"
+      - command: "bin/tox"
+      - command: "-m tox"
+      - command: "-mtox"
+      - command: "poetry "
+      - command: "hatch "
+    select:
+      path: { env: VIRTUALENV_OVERRIDE_APP_DATA, default: "{cache}/virtualenv" }
+    clean: delete
+

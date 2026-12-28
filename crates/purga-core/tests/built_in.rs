@@ -727,6 +727,63 @@ fn a_running_pnpm_alias_holds_the_old_stores_and_the_pinned_versions() -> TestRe
 }
 
 #[test]
+fn virtualenv_offers_its_cache_unless_a_new_environment_is_being_made() -> TestResult {
+    let home = home("built-in-virtualenv")?;
+    let cache = home.join(".cache/virtualenv");
+    write(&cache.join("wheel/3.13/embed/pip.whl"), "x")?;
+
+    let mut host = FakeHost::new(&home);
+    host.operating_system = Os::Linux;
+
+    assert_eq!(
+        offered(&scan(&host), "virtualenv", "cache"),
+        [delete(cache)]
+    );
+
+    for (name, command_line) in [
+        (
+            "python3",
+            "/usr/bin/python3 -mvirtualenv /home/user/.cache/pre-commit/repo/py_env-python3 -p python3",
+        ),
+        ("python3", "python3 -m virtualenv .venv"),
+        ("python3", "python3 /home/user/virtualenv.pyz .venv"),
+        ("virtualenv", "/usr/bin/python3 /usr/bin/virtualenv .venv"),
+        (
+            "python",
+            "/home/user/.cache/uv/env/bin/python /home/user/.cache/uv/env/bin/virtualenv env1",
+        ),
+        ("tox", "/home/user/.local/bin/tox"),
+        (
+            "python",
+            "/home/user/.cache/uv/env/bin/python /home/user/.cache/uv/env/bin/tox",
+        ),
+        ("python3", "python3 -m tox"),
+        ("python3", "python3 -mtox"),
+        (
+            "python",
+            "/home/user/.cache/uv/env/bin/python /home/user/.cache/uv/env/bin/poetry install",
+        ),
+        (
+            "python",
+            "/home/user/.cache/uv/env/bin/python /home/user/.cache/uv/env/bin/hatch env create",
+        ),
+    ] {
+        host.processes = Some(vec![Process {
+            name: String::from(name),
+            command_line: String::from(command_line),
+        }]);
+
+        assert_eq!(
+            offered(&scan(&host), "virtualenv", "cache"),
+            [],
+            "{command_line}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
 fn only_these_owners_hold_a_target_back() {
     let owners: Vec<String> = definitions::built_in_definitions()
         .iter()
@@ -794,6 +851,15 @@ fn only_these_owners_hold_a_target_back() {
             r#"terragrunt/global-cache Process("terragrunt")"#,
             r#"uv/cache Process("uv")"#,
             r#"uv/cache Process("uvx")"#,
+            r#"virtualenv/cache Command("bin/virtualenv")"#,
+            r#"virtualenv/cache Command("-mvirtualenv ")"#,
+            r#"virtualenv/cache Command("-m virtualenv ")"#,
+            r#"virtualenv/cache Command("virtualenv.pyz")"#,
+            r#"virtualenv/cache Command("bin/tox")"#,
+            r#"virtualenv/cache Command("-m tox")"#,
+            r#"virtualenv/cache Command("-mtox")"#,
+            r#"virtualenv/cache Command("poetry ")"#,
+            r#"virtualenv/cache Command("hatch ")"#,
             r#"yarn/cache Command("yarn")"#,
             r#"zig/cache Process("zig")"#,
         ]
