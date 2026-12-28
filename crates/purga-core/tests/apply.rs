@@ -369,6 +369,153 @@ fn deletes_a_selected_item_and_logs_it() -> TestResult {
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn deletes_an_item_holding_read_only_folders() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = home("delete-read-only")?;
+    let locked = home.join(".cache/sample/pip.dist-info");
+    write(&locked.join("RECORD"), "0123456789")?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555))?;
+
+    let item = home.join(".cache").join("sample");
+    let report = run(
+        &FakeHost::new(&home),
+        &Sample::default().yaml(),
+        &selection(vec![selected(delete(item.clone()))]),
+        Mode::Apply,
+    )?;
+
+    if locked.exists() {
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
+    }
+
+    assert!(
+        matches!(outcomes(&report)[..], [Outcome::Cleaned { .. }]),
+        "{report:?}"
+    );
+
+    assert!(!item.exists());
+
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn deleting_read_only_folders_leaves_a_linked_folder_outside_the_item() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = home("delete-read-only-link")?;
+    let item = home.join(".cache").join("sample");
+    let locked = item.join("pip.dist-info");
+    let outside = home.join("outside");
+
+    write(&locked.join("RECORD"), "0123456789")?;
+    write(&outside.join("keep"), "0123456789")?;
+    std::os::unix::fs::symlink(&outside, locked.join("link"))?;
+
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555))?;
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o555))?;
+
+    let report = run(
+        &FakeHost::new(&home),
+        &Sample::default().yaml(),
+        &selection(vec![selected(delete(item.clone()))]),
+        Mode::Apply,
+    )?;
+
+    let mode = fs::metadata(&outside)?.permissions().mode() & 0o777;
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o755))?;
+
+    assert!(
+        matches!(outcomes(&report)[..], [Outcome::Cleaned { .. }]),
+        "{report:?}"
+    );
+
+    assert!(!item.exists());
+    assert!(outside.join("keep").exists());
+    assert_eq!(mode, 0o555);
+
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_delete_gives_each_read_only_folder_its_mode_back() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = home("delete-read-only-fails")?;
+    let locked = home.join(".cache/sample/pip.dist-info");
+    let sealed = locked.join("sealed");
+
+    write(&sealed.join("RECORD"), "0123456789")?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555))?;
+
+    let item = home.join(".cache").join("sample");
+    let chosen = selection(vec![selected(delete(item))]);
+    let host = FakeHost::new(&home);
+
+    // Sealed after the scan, as another program could.
+    let mut is_sealed = false;
+    let report = apply::plan(&chosen, &catalog(&Sample::default().yaml()), &host)?.run_with(
+        Mode::Apply,
+        &mut |_, _| {
+            is_sealed = fs::set_permissions(&sealed, fs::Permissions::from_mode(0o000)).is_ok();
+
+            ControlFlow::Continue(())
+        },
+    )?;
+
+    assert!(is_sealed);
+
+    let mode = fs::symlink_metadata(&locked)?.permissions().mode() & 0o777;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o755))?;
+
+    assert!(
+        matches!(outcomes(&report)[..], [Outcome::Failed { .. }]),
+        "{report:?}"
+    );
+
+    assert_eq!(mode, 0o555);
+
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_item_its_parent_keeps_gets_its_mode_back() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = home("delete-read-only-item-kept")?;
+    let cache = home.join(".cache");
+    let item = cache.join("sample");
+
+    write(&item.join("RECORD"), "0123456789")?;
+    fs::set_permissions(&item, fs::Permissions::from_mode(0o555))?;
+    fs::set_permissions(&cache, fs::Permissions::from_mode(0o555))?;
+
+    let report = run(
+        &FakeHost::new(&home),
+        &Sample::default().yaml(),
+        &selection(vec![selected(delete(item.clone()))]),
+        Mode::Apply,
+    )?;
+
+    fs::set_permissions(&cache, fs::Permissions::from_mode(0o755))?;
+    let mode = fs::symlink_metadata(&item)?.permissions().mode() & 0o777;
+
+    assert!(
+        matches!(outcomes(&report)[..], [Outcome::Failed { .. }]),
+        "{report:?}"
+    );
+
+    assert_eq!(mode, 0o555);
+
+    Ok(())
+}
+
 #[test]
 fn the_log_follows_the_state_directory() -> TestResult {
     let home = home("state-moved")?;

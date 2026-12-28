@@ -394,11 +394,101 @@ fn refused(refusal: Refusal) -> Outcome {
 /// directory, and `remove_dir_all` does not follow links inside the tree.
 /// <https://doc.rust-lang.org/std/fs/fn.remove_dir_all.html>
 fn delete(path: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(path)?.is_dir() {
-        return fs::remove_dir_all(path);
+    if !fs::symlink_metadata(path)?.is_dir() {
+        return fs::remove_file(path);
     }
 
-    fs::remove_file(path)
+    match fs::remove_dir_all(path) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => delete_read_only(path),
+        result => result,
+    }
+}
+
+/// A read-only folder, such as a `0o555` `dist-info` a package tool
+/// unpacked, refuses to give up its files, so each folder gets owner write.
+/// The walk opens every folder through its parent's handle and never follows
+/// a link, so a folder swapped for a link mid-walk stops it, and a failed
+/// delete gives each folder it changed its old mode back. It holds one
+/// handle per level, so the open-file limit caps only the depth.
+/// Windows needs nothing: its `remove_dir_all` ignores the read-only flag.
+/// <https://github.com/rust-lang/rust/blob/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/std/src/sys/fs/windows.rs#L843-L869>
+#[cfg(unix)]
+fn delete_read_only(path: &Path) -> io::Result<()> {
+    let folder = rustix::fs::open(path, FOLDER, rustix::fs::Mode::empty())?;
+    let old_mode = empty(&folder)?;
+
+    fs::remove_dir(path).or_else(|error| restore(&folder, old_mode, error))
+}
+
+#[cfg(unix)]
+const FOLDER: rustix::fs::OFlags = rustix::fs::OFlags::DIRECTORY
+    .union(rustix::fs::OFlags::NOFOLLOW)
+    .union(rustix::fs::OFlags::RDONLY)
+    .union(rustix::fs::OFlags::CLOEXEC);
+
+/// Empties the folder and returns its old mode when it had to add owner
+/// write, which it takes back itself when emptying fails.
+#[cfg(unix)]
+fn empty(folder: &std::os::fd::OwnedFd) -> io::Result<Option<rustix::fs::Mode>> {
+    use rustix::fs::Mode;
+
+    let mode = Mode::from_raw_mode(rustix::fs::fstat(folder)?.st_mode);
+    let old_mode = (!mode.contains(Mode::WUSR)).then_some(mode);
+    if old_mode.is_some() {
+        rustix::fs::fchmod(folder, mode | Mode::WUSR)?;
+    }
+
+    empty_entries(folder).or_else(|error| restore(folder, old_mode, error))?;
+
+    Ok(old_mode)
+}
+
+#[cfg(unix)]
+fn empty_entries(folder: &std::os::fd::OwnedFd) -> io::Result<()> {
+    use rustix::fs::{AtFlags, FileType, Mode};
+
+    let mut names = Vec::new();
+    for entry in rustix::fs::Dir::read_from(folder)? {
+        let name = entry?.file_name().to_owned();
+        if name.as_bytes() != b"." && name.as_bytes() != b".." {
+            names.push(name);
+        }
+    }
+
+    for name in names {
+        let stat = rustix::fs::statat(folder, &name, AtFlags::SYMLINK_NOFOLLOW)?;
+        if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
+            rustix::fs::unlinkat(folder, &name, AtFlags::empty())?;
+            continue;
+        }
+
+        let child = rustix::fs::openat(folder, &name, FOLDER, Mode::empty())?;
+        let old_mode = empty(&child)?;
+
+        rustix::fs::unlinkat(folder, &name, AtFlags::REMOVEDIR)
+            .map_err(io::Error::from)
+            .or_else(|error| restore(&child, old_mode, error))?;
+    }
+
+    Ok(())
+}
+
+#[cfg(unix)]
+fn restore(
+    folder: &std::os::fd::OwnedFd,
+    old_mode: Option<rustix::fs::Mode>,
+    error: io::Error,
+) -> io::Result<()> {
+    if let Some(mode) = old_mode {
+        rustix::fs::fchmod(folder, mode)?;
+    }
+
+    Err(error)
+}
+
+#[cfg(not(unix))]
+fn delete_read_only(path: &Path) -> io::Result<()> {
+    fs::remove_dir_all(path)
 }
 
 fn open_log(path: &Path) -> io::Result<File> {
