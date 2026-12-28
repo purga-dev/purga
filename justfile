@@ -149,6 +149,22 @@ release-check tag:
     fi
 
 [group("release")]
+[doc("Print the notes of the latest release, one line per change, a merge only when its branch lists none")]
+release-notes:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    context="$(git cliff --latest --context)"
+    listed="$(jq -b -r '.[].commits[] | select(.merge_commit | not) | .id' <<< "$context")"
+    skipped=()
+    for merge in $(jq -b -r '.[].commits[] | select(.merge_commit) | .id' <<< "$context"); do
+        branch="$(git rev-list "$merge^1..$merge^2")"
+        if [[ -n "$listed" ]] && grep -qxF "$listed" <<< "$branch"; then
+            skipped+=(--skip-commit "$merge")
+        fi
+    done
+    git cliff --latest ${skipped[@]+"${skipped[@]}"}
+
+[group("release")]
 [doc("Create the GitHub Release of a tag from the archives in `dist/`, a pre-release when the tag has a `-`")]
 [positional-arguments]
 release-github tag:
@@ -157,7 +173,8 @@ release-github tag:
     (cd dist && sha256sum -- * > SHA256SUMS)
     prerelease=""
     if [[ "$1" == *-* ]]; then prerelease="--prerelease"; fi
-    gh release create "$1" dist/* --verify-tag --title "$1" --notes "$(git cliff --latest)" $prerelease
+    notes="$(just release-notes)"
+    gh release create "$1" dist/* --verify-tag --title "$1" --notes "$notes" $prerelease
 
 [group("release")]
 [doc("Publish `purga-core`, then `purga` and `purga-app`, skipping a crate whose version crates.io already has")]
