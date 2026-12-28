@@ -1438,9 +1438,82 @@ fn space_on_a_partly_checked_entity_checks_the_rest() -> TestResult {
     let report = detect::scan(&catalog(THREE_RISKS), &host, &Validator::for_host(&host));
     let mut app = App::new(report, Vec::new());
 
-    press(&mut app, "j k ");
+    press(&mut app, "j k y");
 
     assert_eq!(app.check(Row::Entity(0)), Check::Checked);
+
+    Ok(())
+}
+
+#[test]
+fn space_on_an_entity_asks_before_it_checks_an_unsafe_target() -> TestResult {
+    let home = home("tui-entity-unsafe")?;
+    for name in ["safe", "risky", "unsafe"] {
+        write(&home.join(format!(".cache/{name}/blob")), "0123456789")?;
+    }
+
+    let host = FakeHost::new(&home);
+    let report = detect::scan(&catalog(THREE_RISKS), &host, &Validator::for_host(&host));
+    let mut app = App::new(report, Vec::new());
+
+    press(&mut app, "jjj kkk ");
+    assert_eq!(app.screen, Screen::Browse);
+    assert_eq!(app.check(Row::Entity(0)), Check::Checked);
+
+    press(&mut app, " ");
+    assert_eq!(app.screen, Screen::Browse);
+    assert_eq!(app.check(Row::Entity(0)), Check::Unchecked);
+
+    press(&mut app, " ");
+    assert_eq!(app.screen, Screen::ConfirmUnsafe { entity: 0 });
+    assert_eq!(app.check(Row::Entity(0)), Check::Unchecked);
+
+    let asked = screen_text(&mut app)?;
+    for line in [
+        "Check \"Sample\"?",
+        "Warning, these may hold data you want:",
+        "Sample: Sample notes",
+        "y checks it, Esc goes back",
+    ] {
+        assert!(asked.contains(line), "{asked}");
+    }
+
+    assert!(!asked.contains("Sample: Sample builds"), "{asked}");
+
+    press(&mut app, "n");
+    assert_eq!(app.screen, Screen::Browse);
+    assert_eq!(app.check(Row::Entity(0)), Check::Unchecked);
+
+    press(&mut app, " y");
+    assert_eq!(app.screen, Screen::Browse);
+    assert_eq!(app.check(Row::Entity(0)), Check::Checked);
+
+    Ok(())
+}
+
+#[test]
+fn a_click_opens_the_unsafe_question_at_its_top() -> TestResult {
+    let home = home("tui-unsafe-click")?;
+    for name in ["safe", "risky", "unsafe"] {
+        write(&home.join(format!(".cache/{name}/blob")), "0123456789")?;
+    }
+
+    let host = FakeHost::new(&home);
+    let report = detect::scan(&catalog(THREE_RISKS), &host, &Validator::for_host(&host));
+    let mut app = App::new(report, Vec::new());
+
+    screen_at(&mut app, 60, 7)?;
+    press(&mut app, "A");
+
+    screen_at(&mut app, 60, 7)?;
+    press(&mut app, "j");
+    app.handle(KeyEvent::from(KeyCode::Esc));
+    assert_eq!(app.box_scroll, 1);
+
+    screen_at(&mut app, 60, 7)?;
+    mouse(&mut app, LEFT, 1, 2);
+    assert_eq!(app.screen, Screen::ConfirmUnsafe { entity: 0 });
+    assert_eq!(app.box_scroll, 0);
 
     Ok(())
 }
