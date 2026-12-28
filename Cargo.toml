@@ -21,6 +21,14 @@ serde-saphyr = { version = "2.2", default-features = false, features = ["deseria
 serde_json = "1"
 thiserror = "2"
 
+# Third-party crates build with no debug info: a cold
+#  `cargo test -p purga-app --no-run` then writes 3.3 G instead of 11 G.
+#  `"*"` matches no workspace member, so our own crates keep theirs and a
+#  backtrace still names our lines.
+#  https://github.com/rust-lang/cargo/blob/6b5fa4792519f6f5da5af5cc67d7f00ae8170532/doc/book/src/reference/profiles.md?plain=1#L603-L609
+[profile.dev.package."*"]
+debug = false
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
