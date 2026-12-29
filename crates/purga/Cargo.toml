@@ -1,6 +1,6 @@
 [package]
 name = "purga"
-description = "Safe, declarative disk cleanup from the command line"
+description = "Safe, declarative disk cleanup for apps, games and developer tools"
 keywords = ["cleanup", "disk", "cache", "cli"]
 categories = ["command-line-utilities", "filesystem"]
 version.workspace = true
