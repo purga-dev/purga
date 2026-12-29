@@ -414,9 +414,9 @@ struct Layout {
 }
 
 /// Every built-in layout types the letter xkb puts on each default letter key
-/// and on the `y` answer, and nothing where it types plain ASCII, which needs
-/// no letter of its own. The letters below are read from xkeyboard-config
-/// 2.46, not from `config.yaml`, so a pair swapped in the data fails here.
+/// and on the `y` answer, and nothing where it types plain ASCII or no letter.
+/// The letters below are read from xkeyboard-config 2.46, not from
+/// `config.yaml`, so a pair swapped in the data fails here.
 #[test]
 fn each_built_in_layout_types_its_own_letter_for_every_default_key() -> TestResult {
     let default_keys = "jkgGlhzZaAusSdr?qy";
@@ -433,6 +433,25 @@ fn each_built_in_layout_types_its_own_letter_for_every_default_key() -> TestResu
         ("Thai", "่าเฌส้ผ ฟฤีหฆกพฦๆั"),
         // `य़` is escaped: Unicode normalization splits the literal letter into `य` and a nukta.
         ("Hindi", "रकुउतपॆऎोओहेए्ी\u{95f}ौब"),
+        // Hindi, Gujarati, Tamil and Punjabi type the Bangla `।` of `G` on `>`, so it is left out.
+        ("Bangla", "কত্ দাঁঃৃৗজুূিপ ঙচ"),
+        // `ર` sits on both `j` and `J`, and `j` keeps it.
+        ("Gujarati", "રકુઉતપ  ોઓહેએ્ી ૌબ"),
+        ("Tamil", "ரகுஉதபெஎோஓஹேஏ்ீ ௌ "),
+        ("Telugu", "రకుఉతపెఎోఓహేఏ్ీ ౌబ"),
+        ("Kannada", "ರಕುಉತಪೆಎೋಓಹೇಏ್ೀ ೌಬ"),
+        ("Malayalam", "രകുഉതപെഎോഓഹേഏ്ീ ൌബ"),
+        ("Odia", "ରକୁଉତପ  ୋଓହେଏ୍ୀ ୌବ"),
+        ("Punjabi", "ਰਕੁਉਤਪ ਁੋਓਹੇਏ੍ੀ ੌਬ"),
+        ("Sinhala", "ජකගඝලහඤඥඅආඋසශදර ඍය"),
+        ("Khmer", "្កងអលហឋឍា៿ុសៃដរ ឆយ"),
+        ("Lao", "່າເ ສ້ຜ₭ັ ີຫ ກພ ົິ"),
+        ("Burmese", "ြုါွူ့ဖဇေဗကျှိမ ဆပ"),
+        ("Amharic", "ጀከገጘለሀዘዠ   ሰሠደረ ቀየ"),
+        ("Tibetan", "་གང༿ལམཟ༴འཱུས༟དར༻ཅཡ"),
+        ("Dhivehi", "ޖކގޣލހޒޡަާުސށދރ؟ްޔ"),
+        ("Japanese kana", "マノキ リクツッチ ナト シス・タン"),
+        ("Cherokee", "ᏚᎸᎦᏥᎵᎯᎬᏃᎠᏌᎤᏍᏎᏗᏛᏉᎪᏯ"),
     ];
 
     let built_in: BuiltIn = serde_saphyr::from_str(include_str!("../config.yaml"))?;
