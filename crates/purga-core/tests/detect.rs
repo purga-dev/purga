@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 mod common;
 
-use common::{DAY, FakeHost, Sample, TestResult, catalog, delete, home, strings, write};
+use common::{DAY, FakeHost, Sample, TestResult, catalog, delete, home, strings, write, yaml_list};
 use purga_core::definitions::{self, Layer, Origin, Os, PathSpec, Selector, Source, ToolPath};
 use purga_core::detect::{self, NotCleaned, Reason, ScanReport};
 use purga_core::host::{Process, ToolError};
@@ -469,7 +469,12 @@ fn long_process_name_matches_its_truncated_kernel_name() -> TestResult {
 
 const RUNNING: [&str; 3] = ["flatpak", "ps", "--columns=application"];
 
-const BUSY_CACHES: &str = "      children:\n        dir: \"{home}/.var/app\"\n        join: cache\n        busy_if_listed_by: [flatpak, ps, --columns=application]";
+fn busy_caches() -> String {
+    format!(
+        "      children:\n        dir: \"{{home}}/.var/app\"\n        join: cache\n        busy_if_listed_by: {}",
+        yaml_list(&RUNNING)
+    )
+}
 
 #[test]
 fn children_hold_back_an_entry_the_busy_tool_lists() -> TestResult {
@@ -480,7 +485,7 @@ fn children_hold_back_an_entry_the_busy_tool_lists() -> TestResult {
 
     let host = FakeHost::new(&home).with_tool(&RUNNING, Ok("org.example.Open\n"));
 
-    let report = scan(&host, &path_target(BUSY_CACHES));
+    let report = scan(&host, &path_target(&busy_caches()));
 
     assert_eq!(
         items(&report),
@@ -516,7 +521,7 @@ fn children_offer_nothing_when_the_busy_tool_fails() -> TestResult {
         Err(ToolError::Status(String::from("exit status: 1"))),
     );
 
-    let report = scan(&host, &path_target(BUSY_CACHES));
+    let report = scan(&host, &path_target(&busy_caches()));
 
     assert_eq!(items(&report), []);
     assert_eq!(
@@ -644,7 +649,10 @@ fn relative_tool_answer_is_ignored() -> TestResult {
 
     let report = scan(
         &host,
-        &path_target("      path: { tool: [go, env, GOMODCACHE], default: \"{cache}/sample\" }"),
+        &path_target(&format!(
+            "      path: {{ tool: {}, default: \"{{cache}}/sample\" }}",
+            yaml_list(&MODULE_CACHE)
+        )),
     );
 
     assert_eq!(items(&report), [delete(home.join(".cache/sample"))]);
@@ -955,8 +963,10 @@ fn versions_keep_the_one_the_launcher_runs() -> TestResult {
 }
 
 fn volumes() -> String {
+    let select = format!("{{ tool_list: {} }}", yaml_list(&LIST));
+
     Sample {
-        select: "{ tool_list: [docker, volume, ls, --filter, dangling=true, --quiet] }",
+        select: &select,
         clean: r#"{ run_tool: [docker, volume, rm, "{item}"] }"#,
         risk: "unsafe",
         ..Sample::default()
@@ -1228,7 +1238,7 @@ fn listed_paths_estimate_counts_every_absolute_path_once() -> TestResult {
 
     let sizes = estimated_sizes(
         &host,
-        "      listed_paths: [nix-store, --gc, --print-dead]\n",
+        &format!("      listed_paths: {}\n", yaml_list(&DEAD_PATHS)),
     );
 
     assert_eq!(sizes, [Some(expected)]);
@@ -1238,7 +1248,15 @@ fn listed_paths_estimate_counts_every_absolute_path_once() -> TestResult {
 
 const DOCKER_USAGE: [&str; 5] = ["docker", "system", "df", "--format", "json"];
 
-const DOCKER_SIZES: &str = "      tool_sizes:\n        tool: [docker, system, df, --format, json]\n        matching:\n          Type: [Images, Containers, Build Cache]\n        size: Reclaimable\n";
+/// A `tool_sizes` estimate over `DOCKER_USAGE`, with `matching` lines between.
+fn docker_sizes(matching: &str) -> String {
+    format!(
+        "      tool_sizes:\n        tool: {}\n{matching}        size: Reclaimable\n",
+        yaml_list(&DOCKER_USAGE)
+    )
+}
+
+const IMAGE_TYPES: &str = "        matching:\n          Type: [Images, Containers, Build Cache]\n";
 
 #[test]
 fn a_failed_estimate_leaves_the_size_unknown_and_the_item_offered() -> TestResult {
@@ -1252,7 +1270,11 @@ fn a_failed_estimate_leaves_the_size_unknown_and_the_item_offered() -> TestResul
     for output in outputs {
         let host = FakeHost::new(&home).with_tool(&DOCKER_USAGE, output.clone());
 
-        assert_eq!(estimated_sizes(&host, DOCKER_SIZES), [None], "{output:?}");
+        assert_eq!(
+            estimated_sizes(&host, &docker_sizes(IMAGE_TYPES)),
+            [None],
+            "{output:?}"
+        );
     }
 
     Ok(())
@@ -1267,10 +1289,13 @@ fn tool_sizes_estimate_needs_every_matching_field() -> TestResult {
 "#;
 
     let host = FakeHost::new(&home).with_tool(&DOCKER_USAGE, Ok(output));
-    let every_line = "      tool_sizes:\n        tool: [docker, system, df, --format, json]\n        size: Reclaimable\n";
 
-    assert_eq!(estimated_sizes(&host, DOCKER_SIZES), [Some(2_001_000)]);
-    assert_eq!(estimated_sizes(&host, every_line), [Some(2_021_000)]);
+    assert_eq!(
+        estimated_sizes(&host, &docker_sizes(IMAGE_TYPES)),
+        [Some(2_001_000)]
+    );
+
+    assert_eq!(estimated_sizes(&host, &docker_sizes("")), [Some(2_021_000)]);
 
     Ok(())
 }
