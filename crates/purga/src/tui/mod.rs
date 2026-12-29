@@ -100,7 +100,8 @@ pub fn scan(host: &dyn Host, show: &mut dyn FnMut(ScanProgress<'_>) -> io::Resul
     App::new(report, problems).with_keys(keys)
 }
 
-/// A fresh [`scan`] shown in the order `previous` was sorted by.
+/// A fresh [`scan`] shown in the order `previous` was sorted by, with its
+/// keys when `config.yaml` can't be used.
 pub fn rescan(
     host: &dyn Host,
     previous: &App,
@@ -108,6 +109,10 @@ pub fn rescan(
 ) -> App {
     let mut app = scan(host, show);
     app.order = previous.order;
+
+    if app.keys_problem.is_some() {
+        app.keys = previous.keys.clone();
+    }
 
     app
 }

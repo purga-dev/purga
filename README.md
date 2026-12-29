@@ -65,9 +65,17 @@ The mouse works too. The wheel moves the cursor, and a click on a row checks it.
 
 ### Key bindings
 
-The keys of the tree work with a Russian, Ukrainian or Belarusian layout on. A Cyrillic letter runs the action of the Latin key in its place. On the Belarusian layout, `і` runs the action of `s`, its place on the Ukrainian layout, not of `b`. The macOS Ukrainian layout swaps `и` and `і`, so there the key in the place of `s` runs the action of `b`, and the other way round.
+The keys of the tree work with any of these layouts on: Russian, Ukrainian, Belarusian, Greek, Hebrew, Georgian, Armenian, Arabic, Thai, Hindi, Bangla, Gujarati, Tamil, Telugu, Kannada, Malayalam, Odia, Punjabi (Gurmukhi), Sinhala, Khmer, Lao, Burmese, Amharic, Tibetan, Dhivehi, Japanese kana and Cherokee. A letter of one of these layouts runs the action of the Latin key in its place, and answers a question as that key would. A key that types ASCII punctuation on a layout runs nothing there, such as `q` on Greek and Hebrew, where `Esc` still quits, and `Z` on Arabic and Thai. A key that types no letter runs nothing either: `y` on Tamil, so answer yes there from a Latin layout, `z` and `Z` on Odia, `a`, `A` and `u` on Amharic, and `G` on Bangla, whose `।` other layouts type on `>`. On Japanese kana, `G`, `A` and `S` type the same letter as `g`, `a` and `s`, and so does `A` on Lao, so there they run the action of the lowercase key. On the Belarusian layout, `і` runs the action of `s`, its place on the Ukrainian layout, not of `b`. The macOS Ukrainian layout swaps `и` and `і`, so there the key in the place of `s` runs the action of `b`, and the other way round.
 
-To rebind them, write a `keys` section in `config.yaml` in the [config directory](#where-purga-keeps-its-files). An action the section names gets exactly the keys listed. Every other action keeps its defaults, minus any key the file took. `r` reads the file again, so an edit counts without restarting.
+Bulgarian, Macedonian, Serbian and Mongolian put Cyrillic letters in other places, so until you add your layout their letters run the Russian key. On them `н`, which sits on `y` in Russian, answers yes to a question. Persian, Urdu and Uyghur put Arabic letters in other places, and Nepali puts Devanagari letters elsewhere than Hindi. Other variants of a built-in layout, such as Bangla Probhat or a phonetic one, do the same. Until you add your layout, their letters run the key of the built-in one. Add your layout as a `layouts` section in `config.yaml`, each letter beside the Latin key in its place, lower and upper case. Your layouts come before the built-in ones. This one moves three letters of the Bulgarian layout, `щ` on `y` among them, so it answers yes:
+
+```yaml
+layouts:
+  - letters: "нНкКщЩ"
+    keys: "kKuUyY"
+```
+
+To rebind them, write a `keys` section in `config.yaml` in the [config directory](#where-purga-keeps-its-files). An action the section names gets exactly the keys listed. Every other action keeps its defaults, minus any key the file took. `r` reads the file again, so an edit counts without restarting. If the file can't be used then, the keys stay as they were, and the help key says why.
 
 ```yaml
 keys:
@@ -101,7 +109,7 @@ A key is one character or a name: `space`, `enter`, `esc`, `tab`, `backspace`, `
 - `help` (`?`)
 - `quit` (`q`, `esc`, `ctrl-c`), which also stops a running clean
 
-Some files aren't used: one with an unknown action or key, an empty list, one key for two actions, or an action left with no key. Then the header says so, and `?` shows why.
+Some files aren't used: one with an unknown action or key, an empty list, one key for two actions, or an action left with no key. Then the header says so, and the help key shows why.
 
 ### Apply
 

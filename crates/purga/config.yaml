@@ -9,8 +9,9 @@
 #    the ones below.
 #  - Every other action keeps the keys below, minus any key the user's file
 #    took for another action.
-#  - A user's file with any error is not used at all: these defaults hold,
-#    the header of the tree says so, and `?` says why.
+#  - A user's file with any error is not used at all: the keys of its last
+#    good read in this run hold, or these defaults, the header of the tree
+#    says so, and the help key says why.
 #
 # Changing a value here changes it for every user who did not override it,
 #  on their next upgrade and without a word to them. So a changed or removed
@@ -42,3 +43,127 @@ keys:
   rescan: [r]
   help: ["?"]
   quit: [q, esc, ctrl-c]
+
+# The letters of other keyboard layouts, each beside the QWERTY key in its
+#  place. A letter no key takes runs the action of the key in its place, and
+#  answers a question as that key would, so most keys work with these layouts
+#  on. `letters` and `keys` have the same length, lower and upper case both.
+#  A user's `layouts` are read before these, and the first layout holding a
+#  letter wins, so `і` runs the action of `s` as in Ukrainian, not of `b`.
+#
+# Bulgarian, Macedonian, Serbian, Mongolian, Persian, Urdu, Uyghur, Nepali
+#  and other variants of a built-in layout, such as Bangla Probhat or a
+#  phonetic one, put its letters in other places. Their letters read as the
+#  built-in layout until a user adds their own, and then `н`, which sits on
+#  `y` in Russian, no longer answers yes on Bulgarian.
+#
+# Taken from xkeyboard-config 2.46, each layout beside `symbols/us`:
+#  https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/tree/4225e14a2d0fca5a4f9cb8517cf12d96ea290d84/symbols
+layouts:
+  # Russian, `symbols/ru`.
+  - letters: "йЙцЦуУкКеЕнНгГшШщЩзЗхХъЪфФыЫвВаАпПрРоОлЛдДжЖэЭёЁяЯчЧсСмМиИтТьЬбБюЮ"
+    keys: "qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjJkKlL;:'\"`~zZxXcCvVbBnNmM,<.>"
+
+  # Ukrainian, `symbols/ua`.
+  - letters: "йЙцЦуУкКеЕнНгГшШщЩзЗхХїЇфФіІвВаАпПрРоОлЛдДжЖєЄʼґҐяЯчЧсСмМиИтТьЬбБюЮ"
+    keys: "qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjJkKlL;:'\"~\\|zZxXcCvVbBnNmM,<.>"
+
+  # Belarusian, `symbols/by`.
+  - letters: "йЙцЦуУкКеЕнНгГшШўЎзЗхХфФыЫвВаАпПрРоОлЛдДжЖэЭёЁяЯчЧсСмМіІтТьЬбБюЮ"
+    keys: "qQwWeErRtTyYuUiIoOpP[{aAsSdDfFgGhHjJkKlL;:'\"`~zZxXcCvVbBnNmM,<.>"
+
+  # Greek, `symbols/gr`.
+  - letters: "ςεΕρΡτΤυΥθΘιΙοΟπΠαΑσΣδΔφΦγΓηΗξΞκΚλΛζΖχΧψΨωΩβΒνΝμΜ"
+    keys: "weErRtTyYuUiIoOpPaAsSdDfFgGhHjJkKlLzZxXcCvVbBnNmM"
+
+  # Hebrew, `symbols/il`.
+  - letters: "קראטוןםפשדגכעיחלךףזסבהנמצתץ"
+    keys: "ertyuiopasdfghjkl;zxcvbnm,."
+
+  # Georgian, `symbols/ge`.
+  - letters: "ქწჭერღტთყუიოპასშდფგჰჯჟკლზძხცჩვბნმ"
+    keys: "qwWerRtTyuiopasSdfghjJklzZxcCvbnm"
+
+  # Armenian, `symbols/am`.
+  - letters: "ֆՖձՁևօՕէԷղՂճՃփՓբԲսՍմՄոՈւՒկԿըԸթԹծԾցՑջՋվՎգԳեԵաԱնՆիԻտՏհՀպՊրՐժԺդԴչՉյՅզԶլԼքՔխԽշՇռՌ"
+    keys: "1!2@&0)-_=+qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjJkKlL;:'\"zZxXcCvVbBnNmM,<.>/?"
+
+  # Arabic, `symbols/ara`.
+  - letters: "ضَصًثُقٌفﻹغإعهخحجدشِسٍيبلﻷاأتـنمكطذّئءْؤرﻻﻵىآةوزظ؟"
+    keys: "qQwWeErRtTyYuiop[]aAsSdfgGhHjJkl;'`~zxXcvbBnNm,./?"
+
+  # Thai, `symbols/th`.
+  - letters: "ๅภถุูึคตจขชๆไำฎพฑะธัํี๊รณนฯยญบฐลฟฤหฆกฏดโเฌ้็่๋าษสศวซงฃฅผปแฉอฮิฺื์ทมฒใฬฝฦ"
+    keys: "1456^7890-=qweErRtTyYuUiIoOpP[{]aAsSdDfFgGhHjJkKlL;:'\\|zxcCvVbBnNm,<.>/?"
+
+  # Hindi (InScript), `symbols/in`.
+  - letters: "ऍॅःृऋौऔैऐाआीईूऊबभहङगघदधजझडढ़ञोओेए्अिइुउपफरऱकखतथचछटठॊऒॉऑॆऎंँमणनऩवऴलळसशषयय़"
+    keys: "!@_=+qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjJkKlL;:'\"`~\\|zZxXcCvVbBnNmM</?"
+
+  # Bangla, `symbols/bd`.
+  - letters: "ঙংযয়ডঢপফটঠচছজঝহঞগঘড়ঢ়ৃৗুূিীবভ্াঅকখতথদধঁঃোৌেৈরলনণসষমশ"
+    keys: "qQwWeErRtTyYuUiIoOpPaAsSdDfFghHjJkKlLzZxXcCvVbBnNmM"
+
+  # Gujarati, `symbols/in`, variant `guj`.
+  - letters: "ઍૅઃઋૃૌઔૈઐાઆીઈૂઊબભહઙગઘદધજઝડઢ઼ઞોઓેએ્અિઇુઉપફરકખતથચછટઠૉઑંઁમણનવલળસશષય"
+    keys: "!@_=+qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjkKlL;:'\"\\|xXcCvbnNmM</"
+
+  # Tamil (InScript), `symbols/in`, variant `tam`.
+  - letters: "ஃௌஔைஐாஆீஈூஊஹஙஜஞோஓேஏ்அிஇுஉபரறகதசடொஒெஎஂமணநனவழலளஸஶஷய"
+    keys: "_qQwWeErRtTuUp]aAsSdDfFgGhjJkl;'`~zZxcCvVbBnNmM</"
+
+  # Telugu, `symbols/in`, variant `tel`.
+  - letters: "ఃృఋౌఔైఐాఆీఈూఊబభహఙగఘదధజఝడఢఞోఓేఏ్అిఇుఉపఫరఱకఖతథచఛటఠొఒెఎంఁమణనవలళసశషయ"
+    keys: "-=+qQwWeErRtTyYuUiIoOpP[{]aAsSdDfFgGhHjJkKlL;:'\"`~zZxXcCvbnNmM</"
+
+  # Kannada, `symbols/in`, variant `kan`.
+  - letters: "ಃೃಋೌಔೈಐಾಆೀಈೂಊಬಭಹಙಗಘದಧಜಝಡಢ಼ಞೋಓೇಏ್ಅಿಇುಉಪಫರಱಕಖತಥಚಛಟಠೊಒೆಎಂಮಣನವಲಳಸಶಷಯ"
+    keys: "-=+qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjJkKlL;:'\"`~zZxcCvbnNmM</"
+
+  # Malayalam, `symbols/in`, variant `mal`.
+  - letters: "ഃൃഋൌഔൈഐാആീഈൂഊബഭഹങഗഘദധജഝഡഢഞോഓേഏ്അിഇുഉപഫരറകഖതഥചഛടഠൊഒെഎംമണനവഴലളസശഷയ"
+    keys: "_=+qQwWeErRtTyYuUiIoOpP[{}aAsSdDfFgGhHjJkKlL;:'\"`~zZxcCvbBnNmM</"
+
+  # Odia, `symbols/in`, variant `ori`.
+  - letters: "ଃୃଋୌଔୈଐାଆୀଈୂଊବଭହଙଗଘଦଧଜଝଡଢ଼ଞୋଓେଏ୍ଅିଇୁଉପଫରକଖତଥଚଛଟଠଂଁମଣନଵଲଳସଶଷଯ"
+    keys: "-=+qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjkKlL;:'\"xXcCvbnNmM</"
+
+  # Punjabi (Gurmukhi), `symbols/in`, variant `guru`.
+  - letters: "ੱੴਃੌਔੈਐਾਆੀਈੂਊਬਭਹਙਗਘਦਧਜਝਡਢ਼ਞੋਓੇਏ੍ਅਿਇੁਉਪਫਰੜਕਖਤਥਚਛਟਠਁਂੰਮਣਨਵਲਲ਼ਸਸ਼ਯ"
+    keys: "#$-qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjJkKlL;:'\"ZxXcCvbnNmM/"
+
+  # Sinhala, `symbols/lk`.
+  - letters: "ඍඎඇඈඑඒරතථය්උඌඉඊඔඕපඵඅආසශදධෆගඝහඃජඣකඛලළඤඥඳඬචඡවබභනණමඹ"
+    keys: "qQwWeErtTyYuUiIoOpPaAsSdDfgGhHjJkKlLzZxXcCvbBnNmM"
+
+  # Khmer, `symbols/kh`.
+  - letters: "ៗ៍័៏ឥ៌ឲឆឈឹឺេែរឬតទយួុូិីោៅផភៀឿឪឧា៿សៃដឌថធងអហះ្ញកគលឡើ់៉ឮឭឋឍខឃចជវបពនណមំ៊"
+    keys: "@^&*-_=qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjJkKlL;'\"\\|zZxXcCvbBnNmM/"
+
+  # Lao, `symbols/la`.
+  - letters: "ຢຟໂຖຸ໌ູຼຄຕຈຂຊໍົໄຳພະິີຣຮນຍຽບລັຫກດເ້໊່໋າສວງໜໝຜ₭ປແຯອຶືທໆມໃຝ"
+    keys: "12345%6^7890-=qwertyuiIopP[]asdfghHjJkl;'\\|zZxcCvbnmM,./"
+
+  # Burmese, `symbols/mm`.
+  - letters: "ဍၒဋရဆဈတဝနဣမအဤပကဥငသဿစဏဟဧဩဪေဗျှိီ်္ါွ့ံြဲုဒူဓးဂဎဖဇထဌခဃလဠဘယညဉာဦ"
+    keys: "!@#&qQwWeErtTyuUioOpP[{]}aAsSdDfFgGhHjJkKlL;:~zZxXcCvVbBnNmM"
+
+  # Amharic, `symbols/et`.
+  - letters: "ቀቐወረተጠየፐጰፀጸጨኀሰሠደዸፈገጘሀሐጀከኸለዘዠአዐቸሸቨበነኘመ"
+    keys: "qQwrtTypP[{]}sSdDfgGhHjkKlzZxXcvVbnNm"
+
+  # Tibetan, `symbols/cn`, variant `tib`.
+  - letters: "ཧཝཅཆེརྼཏཊཡྻིོུ༘༙ཕཙཚའཱས༟དཌབ༾ང༿མ་གལཞཨཛཟ༴ཤཥཀཀྵཁ྇པ྆ནཎཐཋཇཉ༻"
+    keys: "-=qwerRtTyYuUiIop[]aAsSdDfFgGhjkl;`\\zZxXcCvVbBnN,<./?"
+
+  # Dhivehi, `symbols/mv`.
+  - letters: "ްޤއޢެޭރޜތޓޔޠުޫިީޮޯޕަާސށދޑފﷲގޣހޙޖޛކޚލޅޒޡޘޗޝވޥބޞނޏމޟ؟"
+    keys: "qQwWeErRtTyYuUiIoOpaAsSdDfFgGhHjJkKlLzZXcCvVbBnNmM?"
+
+  # Japanese (Kana), `symbols/jp`, variant `kana`.
+  - letters: "ヌフアァウゥエェオォヤャユュヨョワヲホヘタテイィスカンナニラセチトシハキクマノリレケムツッサソヒコミモネルメ・"
+    keys: "123#4$5%6^7&8*9(0)-=qweErtyuiopasdfghjkl;'\\zZxcvbnm,./?"
+
+  # Cherokee, `symbols/us`, variant `chr`.
+  - letters: "ᎱᏇᏧᏙᎰᏦᎹᏜᏝᏋᏡᏖᎺᏒᏄᎿᎼᏳᎽᎪᏆᎳᏫᎡᏣᏛᏏᏔᏘᏯᏲᎤᎭᎢᏱᎣᏬᏁᏪᏕᏑᎶᏤᎠᏌᏍᏎᏗᏐᎩᏈᎦᏥᎯᎲᏚᎫᎸᎧᎵᎮᏨᏠᏊᏩᏮᎬᏃᏴᏭᏓᏟᎥᏞᎨᏰᎾᎻᏅᎷᏢᎴᏂᏉ"
+    keys: "!@#4$5%6^7&8*90-_=+qQwWeErRtTyYuUiIoOpP[{]}aAsSdDfFgGhHjJkKlL;:~\\|zZxXcCvVbBnNmM<>/?"

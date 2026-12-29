@@ -254,7 +254,10 @@ fn header_line(app: &App) -> Line<'static> {
 
     if app.keys_problem.is_some() {
         spans.push(Span::styled(
-            "  config.yaml not used, ? says why",
+            format!(
+                "  config.yaml not used, {} says why",
+                first_label(&app.keys, Action::Help)
+            ),
             Style::new().fg(Color::Yellow),
         ));
     }
@@ -410,7 +413,7 @@ fn help_text(app: &App) -> String {
         .keys_problem
         .as_ref()
         .map_or_else(String::new, |problem| {
-            format!("config.yaml not used, the defaults hold: {problem}\n\n")
+            format!("config.yaml not used, its last good keys or the defaults hold: {problem}\n\n")
         });
 
     let held = held_back_lines(&app.report);

@@ -1617,6 +1617,10 @@ fn space_on_an_entity_asks_before_it_checks_an_unsafe_target() -> TestResult {
     assert_eq!(app.screen, Screen::Browse);
     assert_eq!(app.check(Row::Entity(0)), Check::Checked);
 
+    press(&mut app, "  н");
+    assert_eq!(app.screen, Screen::Browse);
+    assert_eq!(app.check(Row::Entity(0)), Check::Checked);
+
     Ok(())
 }
 
@@ -2554,16 +2558,64 @@ fn a_rebound_key_runs_its_action_and_is_listed() -> TestResult {
 #[test]
 fn a_rescan_reads_config_yaml_again() -> TestResult {
     let Scanned { host, .. } = scanned("tui-keys-file")?;
-    assert_eq!(
-        press(&mut tui::scan(&host, &mut |_| Ok(())), "q"),
-        Request::Quit
-    );
+    let mut first = tui::scan(&host, &mut |_| Ok(()));
+    assert_eq!(press(&mut first, "q"), Request::Quit);
 
     write(&config_file(&host), "keys:\n  quit: [x]\n")?;
-    let mut app = tui::scan(&host, &mut |_| Ok(()));
+    let mut app = tui::rescan(&host, &first, &mut |_| Ok(()));
 
     assert!(matches!(press(&mut app, "q"), Request::Nothing));
     assert!(matches!(press(&mut app, "x"), Request::Quit));
+
+    Ok(())
+}
+
+/// The README's Bulgarian layout puts `щ` on `y` and `н` on `k`, so a
+/// refused file must not hand `н` back its built-in yes.
+#[test]
+fn a_rescan_with_a_refused_config_file_keeps_the_last_keys() -> TestResult {
+    let Scanned { host, .. } = scanned("tui-keys-kept")?;
+    write(
+        &config_file(&host),
+        "layouts:\n  - letters: \"нНкКщЩ\"\n    keys: \"kKuUyY\"\n",
+    )?;
+
+    let read = tui::scan(&host, &mut |_| Ok(()));
+    write(&config_file(&host), "keys:\n  jump: [x]\n")?;
+
+    let mut refused = tui::rescan(&host, &read, &mut |_| Ok(()));
+    assert!(!matches!(press(&mut refused, "adн"), Request::Apply(_)));
+
+    let mut refused = tui::rescan(&host, &read, &mut |_| Ok(()));
+    assert!(matches!(press(&mut refused, "adщ"), Request::Apply(_)));
+
+    let mut refused = tui::rescan(&host, &read, &mut |_| Ok(()));
+    press(&mut refused, "?");
+    let help = screen_text(&mut refused)?;
+    assert!(
+        help.contains(
+            "config.yaml not used, its last good keys or the defaults hold: \"jump\" is not an action"
+        ),
+        "{help}"
+    );
+
+    Ok(())
+}
+
+#[test]
+fn a_refused_reload_names_the_help_key_it_kept() -> TestResult {
+    let Scanned { host, .. } = scanned("tui-keys-refused-help")?;
+    write(&config_file(&host), "keys:\n  help: [h]\n")?;
+    let read = tui::scan(&host, &mut |_| Ok(()));
+
+    write(&config_file(&host), "keys:\n  jump: [x]\n")?;
+    let mut refused = tui::rescan(&host, &read, &mut |_| Ok(()));
+
+    let browse = screen_text(&mut refused)?;
+    assert!(
+        browse.contains("config.yaml not used, h says why"),
+        "{browse}"
+    );
 
     Ok(())
 }
@@ -2583,7 +2635,9 @@ fn a_refused_config_file_is_named_in_the_header_and_explained_in_the_help() -> T
     press(&mut app, "?");
     let help = screen_text(&mut app)?;
     assert!(
-        help.contains("config.yaml not used, the defaults hold: \"jump\" is not an action"),
+        help.contains(
+            "config.yaml not used, its last good keys or the defaults hold: \"jump\" is not an action"
+        ),
         "{help}"
     );
 
