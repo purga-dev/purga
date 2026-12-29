@@ -1,0 +1,4 @@
+// With no config in the repository, Biome takes one from a folder above the
+//  checkout or from the user's own config folder, which can turn rules off.
+//  https://github.com/biomejs/website/blob/438f9b39743fd7832335970c46dd452077659a6f/src/content/docs/en/configuration/configure-biome.mdx?plain=1#L54-L65
+{}

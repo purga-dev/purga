@@ -90,11 +90,23 @@ test-msrv:
     rustup toolchain install "$msrv" --profile minimal
     cargo "+$msrv" test --workspace --exclude purga-app --locked
 
+# The `tsc` options copy the `jsconfig.json` that `gpui-shell` writes for the
+#  editor, kept in sync by hand. It writes none beside a contributor's own
+#  `tsconfig.json`, where `tsc --project` stops with `TS5058`. `--ignoreConfig`
+#  lets a contributor's `tsconfig.json` at the root sit beside the files named
+#  here, where `tsc` otherwise stops with `TS5112`.
+#  https://github.com/longbridge/gpui-kit/blob/69b14e8f8481e4e675b179c38dfff33e29b304f5/crates/shell/src/typings.rs#L119-L150
 [group("test")]
-[doc("Lint and test the desktop app, which the other recipes leave out since it builds `gpui`")]
+[doc("Lint and test the desktop app, which the other recipes leave out since it builds `gpui`, then type-check and lint its script")]
 app:
     cargo clippy -p purga-app --all-targets --locked -- --deny warnings
     cargo test -p purga-app --locked
+    cargo run -p purga-app --example declarations --locked -- crates/purga-app/app
+    npm ci --include=dev --ignore-scripts --no-audit --no-fund
+    node_modules/.bin/tsc --ignoreConfig --noEmit --skipLibCheck --allowJs --checkJs \
+        --strict --strictNullChecks false --target ES2022 --module ES2022 --moduleResolution bundler --lib ES2022 \
+        crates/purga-app/app/main.js crates/purga-app/app/gpui-kit.d.ts
+    node_modules/.bin/biome lint --error-on-warnings crates/purga-app/app/main.js
 
 [group("test")]
 [doc("Run the benchmarks and print their times")]

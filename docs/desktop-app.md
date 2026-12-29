@@ -24,11 +24,11 @@ The app loads `app/main.js` from the config directory (see [Where `purga` keeps 
 `purga-app` also runs `gpui-shell`'s own commands when given arguments:
 
 - `purga-app dev -d <folder>` reloads the window each time you save the script.
-- `purga-app check -d <folder>` loads the script once in a hidden window, which some desktops still show for a moment, so it finds a syntax error or a wrong import. It does not check types: only an editor does that, with the files below.
+- `purga-app check -d <folder>` loads the script once in a hidden window, which some desktops still show for a moment, so it finds a syntax error or a wrong import. It does not check types: an editor does that, with the files below.
 
 Both commands run the folder's `main.js` with the same `scan` and `apply`, so it can clean without asking. They also give it whatever a `gpui-shell.json` in that folder asks for, such as access to files or running programs ([`grant_local_access`](https://docs.rs/crate/gpui-shell/1.1.0/source/src/host.rs#1089)). Read both files before you run someone else's interface with them.
 
-Loading or checking a folder writes `gpui-kit.d.ts` and `jsconfig.json` into it, so an editor can complete and type-check the script. The app runs JavaScript only: write the interface in TypeScript if you like, but compile it to `main.js` first.
+Loading or checking a folder writes `gpui-kit.d.ts` into it, and a `jsconfig.json` when the folder has none, so an editor can complete and type-check the script. The `purga` module there declares the shape of what `scan` and `apply` return. `just app` writes them beside the built-in `main.js` the same way without opening a window, then checks it with `tsc` and lints it with Biome. The app runs JavaScript only: write the interface in TypeScript if you like, but compile it to `main.js` first.
 
 ## Plans
 
