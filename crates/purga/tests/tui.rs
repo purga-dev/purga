@@ -135,8 +135,8 @@ fn screen_at(app: &mut App, width: u16, height: u16) -> Result<String, Box<dyn s
         .join("\n"))
 }
 
-/// The color and modifiers of the first cell of `text` on the first screen
-/// line holding `line`.
+/// The color and modifiers every cell of `text` shares on the first screen
+/// line holding `line`, or `None` when the cells differ.
 fn style_of(
     app: &mut App,
     line: &str,
@@ -166,8 +166,18 @@ fn style_of(
                     == text
             })
         })
-        .and_then(|cells| cells.first())
-        .map(|cell| Style::new().fg(cell.fg).add_modifier(cell.modifier)))
+        .and_then(|cells| {
+            let styles: Vec<Style> = cells
+                .iter()
+                .map(|cell| Style::new().fg(cell.fg).add_modifier(cell.modifier))
+                .collect();
+
+            styles
+                .iter()
+                .all(|style| Some(style) == styles.first())
+                .then(|| styles.first().copied())
+                .flatten()
+        }))
 }
 
 #[test]
@@ -1423,6 +1433,125 @@ fn a_rescan_keeps_the_order() -> TestResult {
 
     let screen = screen_at(&mut app, 140, 20)?;
     assert!(screen.contains("Risk ▲"), "{screen}");
+
+    Ok(())
+}
+
+#[test]
+fn the_details_draw_a_code_span_in_cyan_without_its_backticks() -> TestResult {
+    let home = home("tui-code-spans")?;
+    for name in ["safe", "risky", "unsafe"] {
+        write(&home.join(format!(".cache/{name}/blob")), "0123456789")?;
+    }
+
+    let host = FakeHost::new(&home);
+    let described = |description: &str| {
+        let yaml = THREE_RISKS.replace(
+            "description: Files the sample tool downloads again.",
+            &format!("description: \"{description}\""),
+        );
+
+        let mut app = App::new(
+            detect::scan(&catalog(&yaml), &host, &Validator::for_host(&host)),
+            Vec::new(),
+        );
+
+        press(&mut app, "j");
+
+        app
+    };
+
+    let mut app = described("Kept under `~/.var/app`. Run `flatpak uninstall` first.");
+    let shown = screen_text(&mut app)?;
+    assert!(
+        shown.contains("Kept under ~/.var/app. Run flatpak uninstall first."),
+        "{shown}"
+    );
+
+    assert_eq!(
+        style_of(&mut app, "Kept under", "~/.var/app")?,
+        Some(Style::new().fg(Color::Cyan))
+    );
+
+    assert_eq!(
+        style_of(&mut app, "Kept under", "Kept under")?,
+        Some(Style::new().fg(Color::Reset))
+    );
+
+    assert_eq!(
+        style_of(&mut app, "Kept under", ". Run")?,
+        Some(Style::new().fg(Color::Reset))
+    );
+
+    assert_eq!(
+        style_of(&mut app, "Kept under", " first.")?,
+        Some(Style::new().fg(Color::Reset))
+    );
+
+    let mut app = described("A lone ` stays.");
+    let shown = screen_text(&mut app)?;
+    assert!(shown.contains("A lone ` stays."), "{shown}");
+
+    let mut app = described("Use `cache`, a lone ` stays.");
+    let shown = screen_text(&mut app)?;
+    assert!(shown.contains("Use cache, a lone ` stays."), "{shown}");
+
+    assert_eq!(
+        style_of(&mut app, "Use cache", "cache")?,
+        Some(Style::new().fg(Color::Cyan))
+    );
+
+    let mut app = described("Run `flatpak\\nuninstall` first.");
+    let shown = screen_text(&mut app)?;
+    assert!(shown.contains("│Run flatpak "), "{shown}");
+    assert!(shown.contains("│uninstall first."), "{shown}");
+
+    assert_eq!(
+        style_of(&mut app, "Run flatpak", "flatpak")?,
+        Some(Style::new().fg(Color::Cyan))
+    );
+
+    assert_eq!(
+        style_of(&mut app, "uninstall first.", "uninstall")?,
+        Some(Style::new().fg(Color::Cyan))
+    );
+
+    let mut app = described("Keep `a``b` here.");
+    let shown = screen_text(&mut app)?;
+    assert!(shown.contains("Keep a``b here."), "{shown}");
+
+    let mut app = described("Keep ``x` here.");
+    let shown = screen_text(&mut app)?;
+    assert!(shown.contains("Keep ``x` here."), "{shown}");
+
+    let mut app = described("Keep ``a`b`` here.");
+    let shown = screen_text(&mut app)?;
+    assert!(shown.contains("Keep a`b here."), "{shown}");
+
+    assert_eq!(
+        style_of(&mut app, "Keep a`b", "a`b")?,
+        Some(Style::new().fg(Color::Cyan))
+    );
+
+    let ended = screen_at(&mut described("Files.\\n"), 100, 20)?;
+    assert_eq!(ended, screen_at(&mut described("Files."), 100, 20)?);
+
+    let spanned = screen_at(&mut described("Run `cargo`"), 100, 20)?;
+    for trailing in ["Run `cargo\\n`", "Run `cargo\\n `"] {
+        assert_eq!(
+            screen_at(&mut described(trailing), 100, 20)?,
+            spanned,
+            "{trailing}"
+        );
+    }
+
+    for trailing in ["Files.\\n\\n", "Files.\\n ", "Files.\\r\\n"] {
+        assert_eq!(
+            screen_at(&mut described(trailing), 100, 20)?,
+            ended,
+            "{trailing}"
+        );
+    }
 
     Ok(())
 }

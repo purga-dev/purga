@@ -1,5 +1,6 @@
 //! Drawing [`App`] into a frame.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use purga_core::apply::{ItemOutcome, Outcome};
@@ -9,7 +10,7 @@ use purga_core::model::Risk;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
+use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Cell, Clear, Gauge, Paragraph, Row as TableRow, Table, Wrap};
 
 use super::app::{App, Check, CleanRun, Row, Screen, SortKey};
@@ -514,10 +515,10 @@ fn draw_table(frame: &mut Frame, app: &mut App, area: Rect) {
 }
 
 /// What the row under the cursor is and what its risk means.
-fn details_text(app: &App) -> String {
+fn details_text(app: &App) -> Text<'static> {
     let rows = app.rows();
     let Some(row) = app.table.selected().and_then(|cursor| rows.get(cursor)) else {
-        return String::new();
+        return Text::default();
     };
 
     match *row {
@@ -539,31 +540,143 @@ fn details_text(app: &App) -> String {
                     source(&report.origin),
                     report.tags.join(", ")
                 )
-            }),
+            })
+            .into(),
         Row::Target(entity, target) => {
             app.target(entity, target)
-                .map_or_else(String::new, |report| {
+                .map_or_else(Text::default, |report| {
                     let elevate = if report.elevate { ", needs sudo" } else { "" };
-
-                    format!(
-                        "Risk: {} ({}){elevate}\n{}",
+                    let risk = format!(
+                        "Risk: {} ({}){elevate}",
                         report.risk.name(),
-                        risk_meaning(report.risk),
-                        report.description
-                    )
+                        risk_meaning(report.risk)
+                    );
+
+                    let description = report.description.replace("\r\n", "\n");
+                    let mut lines = vec![Line::from(risk)];
+                    lines.extend(code_spans(description.trim_end()));
+
+                    Text::from(lines)
                 })
         }
-        Row::Item(entity, target, item) => {
-            app.item((entity, target, item))
-                .map_or_else(String::new, |report| {
-                    format!(
-                        "Risk: {} ({})\n{} {}",
-                        report.risk.name(),
-                        risk_meaning(report.risk),
-                        report.action.verb(),
-                        report.action.subject()
-                    )
-                })
+        Row::Item(entity, target, item) => app
+            .item((entity, target, item))
+            .map_or_else(String::new, |report| {
+                format!(
+                    "Risk: {} ({})\n{} {}",
+                    report.risk.name(),
+                    risk_meaning(report.risk),
+                    report.action.verb(),
+                    report.action.subject()
+                )
+            })
+            .into(),
+    }
+}
+
+/// The lines of a description, each `code` span drawn in cyan without its
+/// backticks. As in Markdown, a span opens and closes with backtick runs of
+/// one length, and a run with no closing match stays as written.
+fn code_spans(description: &str) -> Vec<Line<'static>> {
+    let runs = backtick_runs(description);
+    let closers = next_runs_of_equal_length(&runs);
+
+    let mut lines = vec![Line::default()];
+    let mut written = 0;
+    let mut index = 0;
+
+    while let Some(opening) = runs.get(index) {
+        let Some((close, closing)) = closers
+            .get(index)
+            .copied()
+            .flatten()
+            .and_then(|close| runs.get(close).map(|closing| (close, closing)))
+        else {
+            index += 1;
+            continue;
+        };
+
+        push_text(
+            &mut lines,
+            &description[written..opening.start],
+            Style::new(),
+        );
+
+        push_text(
+            &mut lines,
+            &description[opening.start + opening.length..closing.start],
+            Style::new().fg(Color::Cyan),
+        );
+
+        written = closing.start + closing.length;
+        index = close + 1;
+    }
+
+    push_text(&mut lines, &description[written..], Style::new());
+
+    while lines
+        .last()
+        .is_some_and(|line| line.spans.iter().all(|span| span.content.trim().is_empty()))
+    {
+        lines.pop();
+    }
+
+    lines
+}
+
+/// A run of backticks in a description.
+struct BacktickRun {
+    start: usize,
+    length: usize,
+}
+
+/// Every backtick run of `text`, found in one pass.
+fn backtick_runs(text: &str) -> Vec<BacktickRun> {
+    let mut runs = Vec::new();
+    let mut offset = 0;
+
+    while let Some(found) = text[offset..].find('`') {
+        let start = offset + found;
+        let length = backtick_run(&text[start..]);
+        runs.push(BacktickRun { start, length });
+        offset = start + length;
+    }
+
+    runs
+}
+
+/// For each run, the index of the next run of the same length, so pairing
+/// never rescans the text after an unmatched run.
+fn next_runs_of_equal_length(runs: &[BacktickRun]) -> Vec<Option<usize>> {
+    let mut later = HashMap::new();
+    let mut next: Vec<Option<usize>> = runs
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(index, run)| later.insert(run.length, index))
+        .collect();
+
+    next.reverse();
+
+    next
+}
+
+/// How many backticks `text` starts with.
+fn backtick_run(text: &str) -> usize {
+    text.len() - text.trim_start_matches('`').len()
+}
+
+/// Adds `text` to the last line, starting a new line at each line break.
+fn push_text(lines: &mut Vec<Line<'static>>, text: &str, style: Style) {
+    for (index, part) in text.split('\n').enumerate() {
+        if index > 0 {
+            lines.push(Line::default());
+        }
+
+        if let Some(line) = lines.last_mut()
+            && !part.is_empty()
+        {
+            line.push_span(Span::styled(part.to_owned(), style));
         }
     }
 }
