@@ -130,6 +130,17 @@ pub fn strings(arguments: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// `argv` as a YAML flow list, so a test definition and the fake host share
+/// one spelling of a tool command.
+pub fn yaml_list(argv: &[&str]) -> String {
+    let items: Vec<String> = argv
+        .iter()
+        .map(|argument| format!("{argument:?}"))
+        .collect();
+
+    format!("[{}]", items.join(", "))
+}
+
 pub fn delete(path: PathBuf) -> Action {
     Action::Delete { path }
 }

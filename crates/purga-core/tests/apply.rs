@@ -9,7 +9,9 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use common::{FakeHost, Sample, TestResult, catalog, catalog_of, delete, home, strings, write};
+use common::{
+    FakeHost, Sample, TestResult, catalog, catalog_of, delete, home, strings, write, yaml_list,
+};
 use purga_core::apply::{self, ApplyError, ApplyReport, Mode, Outcome, Refusal};
 use purga_core::host::{Process, ToolError};
 use purga_core::model::{Action, SelectedItem, Selection};
@@ -28,7 +30,8 @@ fn flatpak_like(join: &str) -> String {
     };
 
     let select = format!(
-        "\n      children:\n        dir: \"{{home}}/.var/app\"{join}\n        busy_if_listed_by: [flatpak, ps, --columns=application]"
+        "\n      children:\n        dir: \"{{home}}/.var/app\"{join}\n        busy_if_listed_by: {}",
+        yaml_list(&BUSY_LISTING)
     );
 
     Sample {
@@ -256,7 +259,9 @@ fn an_idle_entry_the_recheck_reaches_through_another_path_is_cleaned() -> TestRe
             .with_tool(&query, Ok(answer.to_str().ok_or("the path is not UTF-8")?));
 
         let select = format!(
-            "\n      children:\n        dir: {{ tool: [go, env, GOMODCACHE], default: \"{{home}}/apps\" }}\n        join: {join}\n        busy_if_listed_by: [flatpak, ps, --columns=application]"
+            "\n      children:\n        dir: {{ tool: {}, default: \"{{home}}/apps\" }}\n        join: {join}\n        busy_if_listed_by: {}",
+            yaml_list(&query),
+            yaml_list(&BUSY_LISTING)
         );
 
         let catalog = catalog(
@@ -568,20 +573,22 @@ fn an_elevated_tool_gets_the_engine_prefix() -> TestResult {
 fn a_failed_tool_is_reported() -> TestResult {
     let home = home("tool-failed")?;
 
+    let tool = ["uv", "cache", "clean"];
     let host = FakeHost::new(&home).with_tool(
-        &["uv", "cache", "clean"],
+        &tool,
         Err(ToolError::Status(String::from("exit status: 2"))),
     );
 
+    let clean = format!("{{ run_tool: {} }}", yaml_list(&tool));
     let yaml = Sample {
         select: "none",
-        clean: "{ run_tool: [uv, cache, clean] }",
+        clean: &clean,
         ..Sample::default()
     }
     .yaml();
 
     let prune = Action::RunTool {
-        argv: strings(&["uv", "cache", "clean"]),
+        argv: strings(&tool),
     };
 
     let report = run(&host, &yaml, &selection(vec![selected(prune)]), Mode::Apply)?;

@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 
-use common::{FakeHost, Sample, TestResult, home, write};
+use common::{FakeHost, Sample, TestResult, home, write, yaml_list};
 use gpui::{
     Entity, Modifiers, ParentElement, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
     point, px,
@@ -38,17 +38,25 @@ impl gpui::Render for Root {
     }
 }
 
+const DOCKER_USAGE: [&str; 5] = ["docker", "system", "df", "--format", "json"];
+
 fn host(home: &Path) -> FakeHost {
-    let mut host = FakeHost::new(home).with_tool(
-        &["docker", "system", "df", "--format", "json"],
-        Ok(r#"{"Reclaimable":"1.31072MB"}"#),
-    );
+    let mut host =
+        FakeHost::new(home).with_tool(&DOCKER_USAGE, Ok(r#"{"Reclaimable":"1.31072MB"}"#));
+
     host.processes = Some(vec![Process {
         name: String::from("holder"),
         command_line: String::from("holder"),
     }]);
 
     host
+}
+
+fn docker_estimate() -> String {
+    format!(
+        "    estimate:\n      tool_sizes:\n        tool: {}\n        size: Reclaimable\n",
+        yaml_list(&DOCKER_USAGE)
+    )
 }
 
 fn definitions(home: &Path) -> TestResult {
@@ -108,7 +116,7 @@ fn definitions(home: &Path) -> TestResult {
             elevate: true,
             select: "none",
             clean: "{ run_tool: [apt-get, clean] }",
-            extra: "    estimate:\n      tool_sizes:\n        tool: [docker, system, df, --format, json]\n        size: Reclaimable\n",
+            extra: &docker_estimate(),
             ..Sample::default()
         }
         .yaml(),
