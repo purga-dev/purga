@@ -8,16 +8,6 @@ ignore = [
     #  --precise 0.10.0` fails with "`rsa` does not have that feature". The attack
     #  needs a private key in use, and `purga-app` holds none.
     { id = "RUSTSEC-2023-0071", reason = "no private key in purga-app, and no fixed rsa fits quickjs-jit-stdlib" },
-
-    # `zbus` is fixed from 6.9.0 only, and `gpui_platform_linux` 0.3.0 pulls 5.19.0
-    #  through `ashpd` 0.13 and `accesskit_unix`, whose latest 0.24.2 still asks
-    #  for 5. Any local user can then cut the app off from the system bus (sleep
-    #  and wake events), and a process of the same user from the portal (file
-    #  chooser, color scheme) and screen readers; none of these reaches the code
-    #  that deletes files.
-    #  https://github.com/rustsec/advisory-db/blob/a2b2d223778c83426a56eee2f20ae3eb3127c50e/crates/zbus/RUSTSEC-2026-0724.md?plain=1#L14
-    #  https://github.com/AccessKit/accesskit/blob/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/adapters/unix/Cargo.toml#L25
-    { id = "RUSTSEC-2026-0724", reason = "zbus 5 has no fix, and accesskit_unix, ashpd 0.13 and gpui_platform_linux are still on it" },
 ]
 
 [licenses]
