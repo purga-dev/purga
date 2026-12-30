@@ -10,3 +10,6 @@
 
 # TypeScript and Biome, installed from `package-lock.json` by `just app`
 /node_modules
+
+# Docs site built by `just docs-build`
+/site

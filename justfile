@@ -6,6 +6,10 @@ set shell := ["bash", "-uc"]
 #  https://doc.rust-lang.org/std/process/struct.Command.html#method.new
 set windows-shell := ["sh", "-uc"]
 
+# `uv` refuses an empty boolean, so both are `true` on CI and `false` locally.
+export UV_NO_SYNC := if env("CI", "") != "" { "true" } else { "false" }
+export UV_LOCKED := if env("CI", "") != "" { "true" } else { "false" }
+
 version := `sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml`
 
 # `cargo-codspeed` asks for the same major version as the
@@ -22,7 +26,8 @@ default:
 install-bench:
     cargo install cargo-codspeed --version {{ codspeed-version }} --locked
 
-# `gpui` links the window system and font libraries on Linux.
+# `gpui` links the window system and font libraries on Linux. `docs/desktop-app.md`
+#  lists the same packages for users without a checkout.
 [group("setup")]
 [doc("Install the libraries the desktop app builds against on Debian or Ubuntu, with `sudo`")]
 install-app:
@@ -33,6 +38,11 @@ install-app:
 [doc("Install `cargo-deny`, which `just deny` runs")]
 install-deny:
     cargo install cargo-deny --version 0.22.3 --locked
+
+[group("setup")]
+[doc("Install the tools that build the docs site")]
+install-docs:
+    uv sync --locked --only-group docs
 
 [group("check")]
 [doc("Check formatting, lints and doc links, writing nothing")]
@@ -73,7 +83,12 @@ format:
 
 [group("check")]
 [doc("Run every check")]
-ci: lint lint-workflows deny links test test-msrv app
+ci: lint lint-workflows deny links test test-msrv app docs-build
+
+[group("check")]
+[doc("Build the docs site into `site/`, failing on a broken link or snippet")]
+docs-build: install-docs
+    uv run zensical build --clean
 
 [group("test")]
 [doc("Run the test suite")]
@@ -157,6 +172,18 @@ release-check tag:
     set -euo pipefail
     if [[ "$1" != "v{{ version }}" ]]; then
         echo "release-check: tag $1 does not name version {{ version }} from Cargo.toml; bump the version or move the tag" >&2
+        exit 1
+    fi
+
+[group("release")]
+[doc("Check that the tag is the newest version tag, so a rerun of an older release never replaces the docs site")]
+[positional-arguments]
+release-newest tag:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    newest="$(git -c versionsort.suffix=- tag --list 'v*' --sort=-v:refname | sed -n 1p)"
+    if [[ "$1" != "$newest" ]]; then
+        echo "release-newest: tag $1 is not the newest release tag $newest, so the docs site stays on $newest" >&2
         exit 1
     fi
 
