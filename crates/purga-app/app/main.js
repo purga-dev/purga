@@ -3,16 +3,30 @@
 //  return the JSON of `purga scan --json` and `purga apply`.
 
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, Button, Checkbox } from "gpui-base";
-import { TitleBar } from "gpui-component";
+import { v_flex, h_flex, Checkbox } from "gpui-base";
+import { Button, Tag, TitleBar } from "gpui-component";
 import { scan, apply } from "purga";
-/** @import { AsyncContext, ClickEvent, Context, Element, NativeElement } from "gpui-kit" */
-/** @import { Action, HeldBack, ItemOutcome, Target } from "purga" */
+/** @import { AsyncContext, Context, Element, FocusHandle, KeyEvent, NativeElement } from "gpui-kit" */
+/** @import { Action, Entity, HeldBack, ItemOutcome, Target } from "purga" */
 
-/** @typedef {Target & { key: string, entity: string }} Row A target with items, keyed `entity/target` and carrying its entity's name. */
-/** @typedef {{ problem: boolean, text: string }} Line One line of what the last clean did. */
+/** @typedef {Target & { key: string, entity: string, kind: Entity["kind"] }} Row A target with items, keyed `entity/target`, with its entity's name and kind. */
+/** @typedef {{ cleaned: string[], freed: (number | null)[], problems: string[] }} Outcome What the last clean did. */
 
 const SELECTION_SCHEMA = 1;
+
+/** How many paths of one row the question shows before folding the rest under "and N more". */
+const SHOWN_ITEMS = 3;
+
+/** What `total` says of items whose size no one knows. */
+const UNKNOWN = "size unknown";
+
+/** The sections of the list, in the order they show. */
+const SECTIONS = [
+  { kind: "application", title: "Apps and games" },
+  { kind: "service", title: "Background services" },
+  { kind: "toolchain", title: "Developer tools" },
+  { kind: "system", title: "System" },
+];
 
 export default class Purga extends View {
   /**
@@ -31,15 +45,22 @@ export default class Purga extends View {
 
     /** @type {Row[]} */
     this.targets = [];
+    /** @type {Map<string, string>} */
+    this.names = new Map();
     /** @type {string[]} */
     this.warnings = [];
     /** @type {string[]} */
     this.heldBack = [];
-    /** @type {Line[]} */
-    this.results = [];
+    /** @type {Outcome | null} */
+    this.outcome = null;
 
     /** @type {Set<string>} */
     this.checked = new Set();
+    /** @type {Set<string>} */
+    this.unfolded = new Set();
+
+    /** @type {FocusHandle} */
+    this.keyboard = cx.focus_handle();
     this.rescan(cx);
   }
 
@@ -56,18 +77,30 @@ export default class Purga extends View {
     cx.spawn(async (cx) => {
       try {
         const { report, warnings } = await scan();
-        this.targets = report.entities.flatMap((entity) =>
-          entity.targets
-            .filter((target) => target.items.length > 0)
-            .map((target) => ({ ...target, key: `${entity.id}/${target.id}`, entity: entity.name })),
+        this.names = new Map(
+          report.entities.flatMap((entity) => entity.targets.map((target) => [`${entity.id}/${target.id}`, title(entity.name, target.label)])),
         );
 
+        this.targets = report.entities
+          .flatMap((entity) =>
+            entity.targets
+              .filter((target) => target.items.length > 0)
+              .map((target) => ({
+                ...target,
+                key: `${entity.id}/${target.id}`,
+                entity: entity.name,
+                kind: entity.kind,
+              })),
+          )
+          .sort((left, right) => known(right) - known(left));
+
         this.warnings = warnings;
-        this.heldBack = heldBack(report.not_cleaned);
-        this.checked = new Set([...this.checked].filter((key) => this.targets.some((target) => target.key === key)));
+        this.heldBack = heldBack(report.not_cleaned, this.names);
+        this.checked = new Set([...this.checked].filter((key) => this.cleanable().some((target) => target.key === key)));
+
         this.phase = "ready";
       } catch (error) {
-        this.error = String(error);
+        this.error = error instanceof Error ? error.message : String(error);
         this.phase = "failed";
       }
       cx.notify();
@@ -89,19 +122,38 @@ export default class Purga extends View {
   }
 
   /**
-   * The checked rows the window may clean. A row that lost its checkbox on a
-   * new scan stays out of the clean.
+   * Opens or closes the folded part `fold`.
+   * @param {string} fold
+   * @param {Context} cx
+   * @returns {void}
+   */
+  unfold(fold, cx) {
+    if (this.unfolded.has(fold)) this.unfolded.delete(fold);
+    else this.unfolded.add(fold);
+    cx.notify();
+  }
+
+  /**
+   * The rows the window may clean.
+   * @returns {Row[]}
+   */
+  cleanable() {
+    return this.targets.filter((target) => !terminalReason(target));
+  }
+
+  /**
+   * The checked rows the window may clean.
    * @returns {Row[]}
    */
   chosen() {
-    return this.targets.filter((target) => this.checked.has(target.key) && !terminalReason(target));
+    return this.cleanable().filter((target) => this.checked.has(target.key));
   }
 
   /**
    * Asks before the clean, or goes back from the question. The question is
    * drawn by this view, not a dialog: a clean started from a dialog belongs to
    * the dialog's view, and `gpui-shell` never returns its result once that view
-   * is closed.
+   * is closed. Escape answers "Keep them".
    * https://docs.rs/crate/gpui-shell/1.1.0/source/src/engine/quickjs/scheduler.rs#909
    * @param {"ready" | "confirming"} phase
    * @param {Context} cx
@@ -109,6 +161,7 @@ export default class Purga extends View {
    */
   confirm(phase, cx) {
     this.phase = phase;
+    if (phase === "confirming") this.keyboard.focus();
     cx.notify();
   }
 
@@ -122,11 +175,16 @@ export default class Purga extends View {
     const selection = {
       schema: SELECTION_SCHEMA,
       items: this.chosen().flatMap((target) =>
-        target.items.map((item) => ({ entity_id: item.entity_id, target_id: item.target_id, action: item.action })),
+        target.items.map((item) => ({
+          entity_id: item.entity_id,
+          target_id: item.target_id,
+          action: item.action,
+        })),
       ),
     };
 
     this.phase = "cleaning";
+    this.outcome = null;
     cx.notify();
 
     cx.spawn(async (cx) => {
@@ -134,18 +192,22 @@ export default class Purga extends View {
         // As text: `gpui-shell` refuses an array of over 10,000 items.
         //  https://docs.rs/crate/gpui-shell/1.1.0/source/src/engine/quickjs/host_modules.rs#88
         const { outcomes, error } = await apply(JSON.stringify(selection));
-        this.results = results(outcomes, error);
+        this.outcome = summary(outcomes, error, this.names);
         this.checked.clear();
       } catch (error) {
-        this.results = [{ problem: true, text: String(error) }];
+        this.outcome = {
+          cleaned: [],
+          freed: [],
+          problems: [error instanceof Error ? error.message : String(error)],
+        };
       }
       this.rescan(cx);
     });
   }
 
   /**
-   * The window: the title bar, the scroll area and the buttons, drawn from the
-   * state alone on each `cx.notify()`.
+   * The window: the title bar, the headline, the list and the action bar,
+   * drawn from the state alone on each `cx.notify()`.
    * @param {Context} cx
    * @returns {Element}
    */
@@ -154,135 +216,284 @@ export default class Purga extends View {
       .size_full()
       .bg(cx.theme().colors.background)
       .text_color(cx.theme().colors.foreground)
+      .track_focus(this.keyboard)
+      .on_key_down((/** @type {KeyEvent} */ event, cx) => {
+        if (this.phase === "confirming" && event.keystroke === "escape") this.confirm("ready", cx);
+      })
       .child(new TitleBar().child(div().text_size(13).child("purga")))
-      .child(v_flex().flex_1().min_h_0().p(24).gap(16).child(this.body(cx)).child(this.footer(cx)));
+      .child(v_flex().id(this.phase === "confirming" ? "question" : "list").flex_1().min_h_0().overflow_y_scroll().px(24).py(20).gap(16).children(this.body(cx)))
+      .when(this.phase !== "scanning" && this.phase !== "cleaning", (window) => window.child(this.bar(cx)));
   }
 
   /**
-   * The scroll area for the current phase, so the scan, the question and what
-   * the clean did all show in one place.
+   * The headline, then what the current phase shows under it.
    * @param {Context} cx
-   * @returns {NativeElement}
+   * @returns {Element[]}
    */
   body(cx) {
-    if (this.phase === "scanning") return centered("Looking for what can be cleaned…", cx);
-    if (this.phase === "cleaning") return centered("Cleaning…", cx);
-    // What the last clean did stays on screen when the scan after it fails.
-    if (this.phase === "failed") return scrolled("failed", [...this.outcomes(cx), problem(`The scan failed: ${this.error}`, cx)].map(note), cx);
+    if (this.phase === "scanning" || this.phase === "cleaning") {
+      const doing = this.phase === "scanning" ? "Looking for what can be cleaned…" : "Cleaning…";
 
-    if (this.phase === "confirming") {
-      const chosen = this.chosen();
-      const question = `Delete ${chosen.length === 1 ? "this" : `these ${chosen.length}`} for good (${size(chosen)})?`;
-
-      // Each path or command is listed, as `purga clean` prints each one
-      //  before it asks: one row can cover a hundred folders.
-      const lines = chosen.flatMap((target) => [
-        note(text(`${target.entity}: ${target.label}, ${count(target.items.length)}`, cx)),
-        ...target.items.map((item) => note(muted(subject(item.action), cx))),
-      ]);
-
-      return scrolled("confirm", [note(text(question, cx)), ...lines], cx);
+      return [headline(doing), ...this.outcomeAlerts(cx)];
     }
 
-    const notes = [
-      ...this.warnings.map((warning) => problem(warning, cx)),
-      ...this.outcomes(cx),
-      ...this.heldBack.map((line) => muted(line, cx)),
-    ].map(note);
-
-    if (this.targets.length === 0) {
-      const nothing = this.heldBack.length === 0 ? "Nothing to clean right now." : "Nothing can be cleaned right now.";
-      return scrolled("targets", [...notes, note(text(nothing, cx))], cx);
+    if (this.phase === "failed") {
+      return [
+        ...this.outcomeAlerts(cx),
+        notice("The scan failed", "purga could not finish looking through your folders.", true, cx),
+        this.fold("error", "Show details", [muted(this.error, cx)]),
+      ];
     }
 
-    return scrolled("targets", [...notes, ...this.targets.map((target) => this.row(target, cx))], cx);
+    if (this.phase === "confirming") return this.question(cx);
+
+    const cleanable = this.cleanable();
+    const amount = size(cleanable);
+    const top =
+      cleanable.length > 0
+        ? headline(amount === UNKNOWN ? "Some space can be cleaned" : `${amount} can be cleaned`)
+        : headline(this.heldBack.length === 0 && this.targets.length === 0 ? "Nothing to clean right now" : "Nothing can be cleaned here right now");
+
+    return [top, ...this.outcomeAlerts(cx), ...this.sections(cx), ...this.warningAlert(cx), ...this.folds(cx)];
   }
 
   /**
-   * What the last clean did, a problem in red, so it stays on screen through
-   * the scan that follows.
+   * What the last clean freed, and every item it could not clean, in red.
    * @param {Context} cx
-   * @returns {NativeElement[]}
+   * @returns {Element[]}
    */
-  outcomes(cx) {
-    return this.results.map((result) => (result.problem ? problem(result.text, cx) : muted(result.text, cx)));
+  outcomeAlerts(cx) {
+    if (!this.outcome) return [];
+
+    const { cleaned, freed, problems } = this.outcome;
+    const alerts = problems.map((problem) => notice("Not cleaned", problem, true, cx));
+
+    if (cleaned.length === 0) return alerts;
+
+    const amount = total(freed);
+
+    return [notice(amount === UNKNOWN ? "Cleaned" : `Freed ${amount}`, cleaned.join(", "), false, cx), ...alerts];
   }
 
   /**
-   * One target: a checkbox row, or a row without one that says how to clean
-   * it in a terminal, so the user sees why it has no checkbox.
+   * One alert for the definition files the scan skipped, their errors folded
+   * under it.
+   * @param {Context} cx
+   * @returns {Element[]}
+   */
+  warningAlert(cx) {
+    if (this.warnings.length === 0) return [];
+
+    const skipped =
+      this.warnings.length === 1
+        ? "A cleaning rule file has a mistake."
+        : `${this.warnings.length} cleaning rule files have mistakes.`;
+
+    return [
+      notice("Some cleaning rules could not be loaded", skipped, true, cx),
+      this.fold(
+        "warnings",
+        "Show the mistakes",
+        this.warnings.map((warning) => muted(warning, cx)),
+      ),
+    ];
+  }
+
+  /**
+   * The rows the window can clean, one section per kind, largest first.
+   * @param {Context} cx
+   * @returns {Element[]}
+   */
+  sections(cx) {
+    const cleanable = this.cleanable();
+    return SECTIONS.flatMap(({ kind, title }) => {
+      const rows = cleanable.filter((target) => target.kind === kind);
+      if (rows.length === 0) return [];
+
+      return [
+        v_flex()
+          .gap(4)
+          .child(label(title, cx))
+          .children(rows.map((target) => this.row(target, cx))),
+      ];
+    });
+  }
+
+  /**
+   * One row: the whole row is the checkbox, so a press anywhere on it checks it.
    * @param {Row} target
    * @param {Context} cx
    * @returns {Element}
    */
   row(target, cx) {
+    const name = title(target.entity, target.label);
     const checked = this.checked.has(target.key);
-    const details = [size([target]), target.risk === "safe" ? "" : target.risk].filter(Boolean).join(", ");
-    const name = v_flex()
-      .flex_1()
-      .gap(2)
-      .child(text(`${target.entity}: ${target.label}`, cx))
-      .child(muted(target.description, cx));
-
-    const terminalOnly = terminalReason(target);
-    if (terminalOnly) {
-      return h_flex().items_center().gap(12).px(12).py(8).child(div().w(14).flex_none()).child(name).child(muted(`${details}: ${terminalOnly}`, cx));
-    }
+    const details = v_flex().flex_1().min_w_0().gap(2).child(named(target, name)).child(muted(target.description, cx));
 
     return Checkbox.new(`target-${target.key}`)
       .checked(checked)
-      .flex()
-      .items_center()
-      .gap(12)
-      .px(12)
-      .py(8)
-      .hover((style) => style.bg(cx.theme().colors.muted))
+      .accessibility_label(name)
       .on_change((checked, cx) => this.toggle(target.key, checked, cx))
+      .w_full()
+      .px(12)
+      .py(10)
+      .rounded(6)
+      .hover((style) => style.bg(cx.theme().colors.muted))
       .child(
-        div()
-          .w(14)
-          .h(14)
-          .flex_none()
-          .border(1)
-          .border_color(cx.theme().colors.foreground)
-          .when(checked, (box) => box.bg(cx.theme().colors.foreground)),
-      )
-      .child(name)
-      .child(muted(details, cx));
+        h_flex()
+          .w_full()
+          .gap(12)
+          .child(tick(checked, cx))
+          .child(details)
+          .child(
+            div()
+              .flex_none()
+              .text_size(13)
+              .child(size([target])),
+          ),
+      );
   }
 
   /**
-   * The buttons: "Scan again" and "Clean", or the answers to the question.
-   * "Delete for good" sits at the other end from "Clean", so the second click
-   * of a double click lands on "Keep them".
+   * The rows only a terminal can clean, and what the scan held back, each
+   * folded: neither takes a press here.
    * @param {Context} cx
-   * @returns {NativeElement}
+   * @returns {Element[]}
    */
-  footer(cx) {
-    if (this.phase === "confirming") {
-      return h_flex()
-        .justify_between()
-        .child(button("delete", "Delete for good", (_event, cx) => this.clean(cx), cx, true))
-        .child(button("keep", "Keep them", (_event, cx) => this.confirm("ready", cx), cx));
+  folds(cx) {
+    const terminal = this.targets.filter((target) => terminalReason(target));
+    const folds = [];
+    if (terminal.length > 0) {
+      const why = muted("They need your password or extra care, so purga leaves them to the command line.", cx);
+
+      const lines = terminal.map((target) => line(title(target.entity, target.label), `${size([target])}, ${terminalReason(target)}`, cx));
+
+      folds.push(this.fold("terminal", `${terminal.length} ${terminal.length === 1 ? "needs" : "need"} the command line, ${size(terminal)}`, [why, ...lines]));
     }
 
+    if (this.heldBack.length > 0) {
+      const lines = this.heldBack.map((held) => muted(held, cx));
+      folds.push(this.fold("held", `${this.heldBack.length} left alone for now`, lines));
+    }
+
+    return folds;
+  }
+
+  /**
+   * A part that opens on a press of its title.
+   * @param {string} id
+   * @param {string} caption
+   * @param {Element[]} lines
+   * @returns {Element}
+   */
+  fold(id, caption, lines) {
+    const open = this.unfolded.has(id);
+    return v_flex()
+      .child(
+        h_flex()
+          .pl(4)
+          .child(
+            Button.new(`fold-${id}`)
+              .ghost()
+              .size("small")
+              .label(`${open ? "▾" : "▸"} ${caption}`)
+              .on_click((_event, cx) => this.unfold(id, cx)),
+          ),
+      )
+      .when(open, (fold) => fold.child(v_flex().gap(6).pl(24).pt(4).children(lines)));
+  }
+
+  /**
+   * The question before a clean: what goes, the first paths and commands of
+   * each row shown and the rest folded, as `purga clean` prints each one before it asks.
+   * @param {Context} cx
+   * @returns {Element[]}
+   */
+  question(cx) {
     const chosen = this.chosen();
-    const busy = this.phase === "scanning" || this.phase === "cleaning";
+    const lines = chosen.map((target) =>
+      v_flex()
+        .gap(4)
+        .child(
+          h_flex()
+            .gap(16)
+            .items_start()
+            .child(named(target, title(target.entity, target.label)).flex_1().min_w_0())
+            .child(text(size([target])).flex_none()),
+        )
+        .children(target.items.slice(0, SHOWN_ITEMS).map((item) => muted(subject(item.action), cx)))
+        .when(target.items.length > SHOWN_ITEMS, (row) =>
+          row.child(
+            this.fold(
+              `more-${target.key}`,
+              `and ${target.items.length - SHOWN_ITEMS} more`,
+              target.items.slice(SHOWN_ITEMS).map((item) => muted(subject(item.action), cx)),
+            ),
+          ),
+        ),
+    );
+
+    const amount = size(chosen);
+
+    return [headline(amount === UNKNOWN ? "Delete these for good?" : `Delete ${amount} for good?`), ...lines];
+  }
+
+  /**
+   * The bar under the list: what is selected, and the one action for the phase.
+   * "Keep them" takes the place of "Clean selected" and "Delete for good" sits
+   * at the other end, so the second press of a double press never deletes.
+   * @param {Context} cx
+   * @returns {Element}
+   */
+  bar(cx) {
+    const chosen = this.chosen();
+    const summary = chosen.length === 0 ? "Nothing selected" : `${count(chosen.length, "selected")}, ${size(chosen)}`;
+    /** @type {Element} */
+    let left = this.phase === "ready" && this.cleanable().length > 0 ? muted(summary, cx).flex_1().min_w_0() : div();
+
+    const again = (/** @type {unknown} */ _event, /** @type {Context} */ cx) => {
+      this.outcome = null;
+      this.rescan(cx);
+    };
+
+    /** @type {Element[]} */
+    let buttons = [];
+    if (this.phase === "confirming") {
+      left = Button.new("delete")
+        .primary()
+        .label("Delete for good")
+        .on_click((_event, cx) => this.clean(cx));
+
+      buttons = [
+        Button.new("keep")
+          .outline()
+          .label("Keep them")
+          .on_click((_event, cx) => this.confirm("ready", cx)),
+      ];
+    } else if (this.phase === "ready" && this.cleanable().length > 0) {
+      buttons = [
+        Button.new("scan").outline().label("Scan again").on_click(again),
+        Button.new("clean")
+          .primary()
+          .label("Clean selected")
+          .disabled(chosen.length === 0)
+          .on_click((_event, cx) => this.confirm("confirming", cx)),
+      ];
+    } else if (this.phase === "ready" || this.phase === "failed") {
+      buttons = [Button.new("scan").primary().label("Scan again").on_click(again)];
+    }
 
     return h_flex()
-      .justify_end()
-      .gap(8)
-      .child(button("scan", "Scan again", (_event, cx) => this.rescan(cx), cx, false, busy))
-      .child(
-        button(
-          "clean",
-          chosen.length === 0 ? "Clean" : `Clean (${size(chosen)})`,
-          (_event, cx) => this.confirm("confirming", cx),
-          cx,
-          true,
-          this.phase !== "ready" || chosen.length === 0,
-        ),
-      );
+      .flex_none()
+      .items_center()
+      .justify_between()
+      .gap(12)
+      .px(24)
+      .py(12)
+      .border_t(1)
+      .border_color(cx.theme().colors.border)
+      .child(left)
+      .child(h_flex().flex_none().gap(8).children(buttons));
   }
 }
 
@@ -295,8 +506,8 @@ export default class Purga extends View {
  * @returns {string}
  */
 function terminalReason(target) {
-  if (target.risk === "unsafe" || target.risk === "protected") return "clean it with purga apply in a terminal";
-  if (target.elevate) return "needs sudo, so clean it with purga clean in a terminal";
+  if (target.risk === "unsafe" || target.risk === "protected") return "needs extra care: clean it with purga apply";
+  if (target.elevate) return "needs your password: clean it with purga clean";
   return "";
 }
 
@@ -305,52 +516,81 @@ function terminalReason(target) {
  * Rust puts in `text`: without it a cache whose program is open would vanish
  * with no reason.
  * @param {HeldBack[]} notCleaned
+ * @param {Map<string, string>} names
  * @returns {string[]}
  */
-function heldBack(notCleaned) {
+function heldBack(notCleaned, names) {
   /** @type {Map<string, { key: string, whole: boolean, why: string, items: number }>} */
   const lines = new Map();
   for (const held of notCleaned) {
-    const line = { key: `${held.entity_id}/${held.target_id}`, whole: held.item == null, why: held.reason.text, items: 0 };
+    const line = {
+      key: `${held.entity_id}/${held.target_id}`,
+      whole: held.item == null,
+      why: held.reason.text,
+      items: 0,
+    };
+
     const group = JSON.stringify([line.key, line.whole, line.why]);
     if (!lines.has(group)) lines.set(group, line);
     lines.get(group).items += 1;
   }
 
-  return [...lines.values()].map(({ key, whole, why, items }) => `${key}: ${whole ? "" : `${count(items)} `}held back, ${why}`);
+  return [...lines.values()].map(
+    ({ key, whole, why, items }) => `${names.get(key) ?? key}${whole ? "" : `, ${count(items, items === 1 ? "item" : "items")}`}: ${why}`,
+  );
 }
 
 /**
- * One line per cleaned target with what it freed, then one per item that was
- * not cleaned, with its path or command, then the error that stopped the
- * clean, if one did.
+ * What a clean did: the rows it cleaned and what they freed, then one line per
+ * item it did not clean, with its path or command, then the error that
+ * stopped it, if one did.
  * @param {ItemOutcome[]} outcomes
  * @param {string | null} error
- * @returns {Line[]}
+ * @param {Map<string, string>} names
+ * @returns {Outcome}
  */
-function results(outcomes, error) {
-  /** @type {Map<string, (number | null)[]>} */
-  const freed = new Map();
+function summary(outcomes, error, names) {
+  /** @type {Set<string>} */
+  const cleaned = new Set();
+  /** @type {(number | null)[]} */
+  const freed = [];
   /** @type {string[]} */
   const problems = [];
   for (const { entity_id, target_id, action, outcome } of outcomes) {
     const key = `${entity_id}/${target_id}`;
+    const name = names.get(key) ?? key;
     // Added in place: a copy per item made a clean of 10,000 items in a debug
     //  build, or 30,000 in a release build, outlast the 5 seconds `gpui-shell`
     //  gives a script task.
     //  https://docs.rs/crate/gpui-shell/1.1.0/source/src/engine/quickjs/sandbox.rs#778
     if (outcome.outcome === "cleaned") {
-      if (!freed.has(key)) freed.set(key, []);
-      freed.get(key).push(outcome.size_bytes);
-    } else if (outcome.outcome === "failed") problems.push(`${key}: ${subject(action)}: ${outcome.message}`);
-    else problems.push(`${key}: ${subject(action)}: not cleaned, ${outcome.refusal.text}`);
+      cleaned.add(name);
+      freed.push(outcome.size_bytes);
+    } else if (outcome.outcome === "failed") problems.push(`${name}: ${subject(action)}: ${outcome.message}`);
+    else problems.push(`${name}: ${subject(action)}: ${outcome.refusal.text}`);
   }
   if (error) problems.push(error);
 
-  return [
-    ...[...freed].map(([key, sizes]) => ({ problem: false, text: `${key}: cleaned (${total(sizes)})` })),
-    ...problems.map((text) => ({ problem: true, text })),
-  ];
+  return { cleaned: [...cleaned], freed, problems };
+}
+
+/**
+ * A row's name: the program, then what of it, once when they are the same.
+ * @param {string} entity
+ * @param {string} target
+ * @returns {string}
+ */
+function title(entity, target) {
+  return entity === target ? entity : `${entity}: ${target}`;
+}
+
+/**
+ * The known size of a target's items, for sorting.
+ * @param {Target} target
+ * @returns {number}
+ */
+function known(target) {
+  return target.items.reduce((all, item) => all + (item.size_bytes ?? 0), 0);
 }
 
 /**
@@ -363,12 +603,13 @@ function subject(action) {
 }
 
 /**
- * "1 item" or "N items".
- * @param {number} items
+ * "N <noun>", as in "2 selected".
+ * @param {number} number
+ * @param {string} noun
  * @returns {string}
  */
-function count(items) {
-  return items === 1 ? "1 item" : `${items} items`;
+function count(number, noun) {
+  return `${number} ${noun}`;
 }
 
 /**
@@ -387,14 +628,15 @@ function size(targets) {
  */
 function total(sizes) {
   const known = sizes.filter((value) => value != null);
-  if (sizes.length > 0 && known.length === 0) return "size unknown";
+  if (sizes.length > 0 && known.length === 0) return UNKNOWN;
 
   const sum = bytes(known.reduce((all, value) => all + value, 0));
   return known.length < sizes.length ? `at least ${sum}` : sum;
 }
 
 /**
- * A byte count in the largest unit that keeps it at 1 or more, as `purga` prints it.
+ * A byte count in the largest unit that keeps it at 1 or more, as `purga` prints it,
+ * joined by a no-break space so a narrow bar never puts the unit alone on a line.
  * @param {number} count
  * @returns {string}
  */
@@ -405,26 +647,100 @@ function bytes(count) {
     count /= 1024;
     unit += 1;
   }
-  if (unit === 0) return `${count} ${units[unit]}`;
+  if (unit === 0) return `${count}\u00a0${units[unit]}`;
 
   // `toFixed` rounds a tie up, and `purga`'s `{:.1}` rounds it to even, so 1.25
   //  shows "1.3" where `purga` prints "1.2". Only x.25 and x.75 are exact ties,
   //  and x.75 rounds up both ways. https://tc39.es/ecma262/#sec-number.prototype.tofixed
   //  https://github.com/rust-lang/rust/issues/70336
   const tenths = count % 1 === 0.25 ? `${Math.floor(count)}.2` : count.toFixed(1);
-  return `${tenths} ${units[unit]}`;
+
+  return `${tenths}\u00a0${units[unit]}`;
 }
 
 /**
- * Body text.
+ * The name of a target, tagged when it has to download or build again after a clean.
+ * @param {Target} target
+ * @param {string} name
+ * @returns {NativeElement}
+ */
+const named = (target, name) =>
+  h_flex()
+    .flex_wrap()
+    .gap(8)
+    .items_center()
+    .child(text(name).min_w_0())
+    .when(target.risk === "risky", (row) =>
+      row.child(Tag.new().variant("secondary").size("small").flex_none().child("Has to download or build again")),
+    );
+
+/**
+ * The box of a row: the base checkbox draws none. Its border is the muted
+ * text colour, as the theme's border colour is too light to see on white.
+ * @param {boolean} checked
+ * @param {Context} cx
+ * @returns {NativeElement}
+ */
+const tick = (checked, cx) => {
+  const colors = cx.theme().colors;
+  return h_flex()
+    .flex_none()
+    .size(18)
+    .justify_center()
+    .rounded(4)
+    .border_1()
+    .border_color(checked ? colors.primary : colors.muted_foreground)
+    .bg(checked ? colors.primary : colors.background)
+    .text_color(colors.primary_foreground)
+    .text_size(12)
+    .child(checked ? "✓" : "");
+};
+
+/**
+ * A boxed message: a red border when something went wrong, a plain one
+ * otherwise. The text keeps the body colour, as the theme's status colours
+ * are too light to read on white.
+ * @param {string} heading
+ * @param {string} message
+ * @param {boolean} wrong
+ * @param {Context} cx
+ * @returns {NativeElement}
+ */
+const notice = (heading, message, wrong, cx) =>
+  v_flex()
+    .gap(4)
+    .px(16)
+    .py(12)
+    .rounded(8)
+    .border_1()
+    .border_color(wrong ? cx.theme().colors.destructive : cx.theme().colors.border)
+    .child(div().text_size(14).font_weight(600).child(heading))
+    .child(div().text_size(13).child(message));
+
+/**
+ * The line at the top that says where the user is.
+ * @param {string} value
+ * @returns {NativeElement}
+ */
+const headline = (value) => div().text_size(20).font_weight(600).child(value);
+
+/**
+ * A section's title.
  * @param {string} value
  * @param {Context} cx
  * @returns {NativeElement}
  */
-const text = (value, cx) => div().text_size(13).text_color(cx.theme().colors.foreground).child(value);
+const label = (value, cx) => div().px(12).pt(8).pb(2).text_size(12).font_weight(600).text_color(cx.theme().colors.muted_foreground).child(value);
 
 /**
- * Text that matters less: a size, a path, a line held back.
+ * Body text.
+ * @param {string} value
+ * @returns {NativeElement}
+ */
+const text = (value) => div().text_size(14).child(value);
+
+/**
+ * Text that matters less: a description, a path, a line left alone.
  * @param {string} value
  * @param {Context} cx
  * @returns {NativeElement}
@@ -432,63 +748,10 @@ const text = (value, cx) => div().text_size(13).text_color(cx.theme().colors.for
 const muted = (value, cx) => div().text_size(12).text_color(cx.theme().colors.muted_foreground).child(value);
 
 /**
- * A problem, in red.
- * @param {string} value
+ * A name and what to know about it, on one line of a fold.
+ * @param {string} name
+ * @param {string} about
  * @param {Context} cx
  * @returns {NativeElement}
  */
-const problem = (value, cx) => div().text_size(12).text_color(cx.theme().colors.destructive).child(value);
-
-/**
- * A line of the scroll area, padded like a row.
- * @param {NativeElement} line
- * @returns {NativeElement}
- */
-const note = (line) => div().px(12).py(6).child(line);
-
-/**
- * One line in the middle of the window, while it scans or cleans.
- * @param {string} value
- * @param {Context} cx
- * @returns {NativeElement}
- */
-const centered = (value, cx) => v_flex().flex_1().items_center().justify_center().gap(12).child(text(value, cx));
-
-/**
- * The one scroll area: every line and row goes in it, so the buttons below
- * stay in the window however many there are.
- * @param {string} id
- * @param {Element[]} children
- * @param {Context} cx
- * @returns {NativeElement}
- */
-const scrolled = (id, children, cx) =>
-  v_flex().id(id).flex_1().min_h_0().overflow_y_scroll().border(1).border_color(cx.theme().colors.border).children(children);
-
-/**
- * A button; `primary` fills it, and a disabled one is faded and takes no click.
- * @param {string} id
- * @param {string} caption
- * @param {(event: ClickEvent, cx: Context) => void} onClick
- * @param {Context} cx
- * @param {boolean} [primary]
- * @param {boolean} [disabled]
- * @returns {Element}
- */
-function button(id, caption, onClick, cx, primary = false, disabled = false) {
-  const colors = cx.theme().colors;
-  return Button.new(id)
-    .disabled(disabled)
-    .flex()
-    .items_center()
-    .h(28)
-    .px(12)
-    .border(1)
-    .border_color(primary ? colors.foreground : colors.border)
-    .bg(primary ? colors.foreground : colors.background)
-    .text_color(primary ? colors.background : colors.foreground)
-    .text_size(12)
-    .when(disabled, (el) => el.opacity(0.4))
-    .when(!disabled, (el) => el.on_click(onClick))
-    .child(caption);
-}
+const line = (name, about, cx) => v_flex().gap(2).child(div().text_size(13).child(name)).child(muted(about, cx));
