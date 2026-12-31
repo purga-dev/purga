@@ -3546,7 +3546,7 @@ targets:
     risk: safe
     os: [linux]
     select:
-      path: { env: OTHER_CACHE, default: \"{cache}/other\" }
+      path: { env: OTHER_CACHE, default: \"{cache}/other\", markers: [id_sample] }
     clean: delete
 ";
 

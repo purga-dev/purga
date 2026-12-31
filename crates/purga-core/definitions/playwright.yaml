@@ -18,5 +18,5 @@ targets:
     owners:
       - command: ms-playwright
     select:
-      path: { env: PLAYWRIGHT_BROWSERS_PATH, default: "{cache}/ms-playwright" }
+      path: { env: PLAYWRIGHT_BROWSERS_PATH, default: "{cache}/ms-playwright", markers: [.links] }
     clean: delete

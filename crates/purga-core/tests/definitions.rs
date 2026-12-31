@@ -434,6 +434,94 @@ fn refuses_children_join_that_leaves_the_entry() {
 }
 
 #[test]
+fn refuses_join_that_names_the_folder_itself() {
+    for join in [".", "./.", ".\\."] {
+        for select in [
+            format!(
+                "{{ path: {{ env: SAMPLE_HOME, default: \"{{home}}/.sample\", join: '{join}' }} }}"
+            ),
+            format!("{{ children: {{ dir: \"{{cache}}/sample\", join: '{join}' }} }}"),
+        ] {
+            assert_eq!(
+                target_invalid(&selecting(&select)),
+                Some(TargetInvalid::Path(PathInvalid::Join(join.to_owned()))),
+                "{select}"
+            );
+        }
+    }
+
+    let inside =
+        selecting(r#"{ path: { env: SAMPLE_HOME, default: "{home}/.sample", join: ./cache } }"#);
+
+    let catalog = load_one(&inside);
+
+    assert!(catalog.problems.is_empty(), "{:?}", catalog.problems);
+}
+
+#[test]
+fn refuses_environment_folder_without_markers() {
+    let text = selecting(r#"{ path: { env: SAMPLE_HOME, default: "{home}/.sample" } }"#);
+
+    assert_eq!(
+        target_invalid(&text),
+        Some(TargetInvalid::Path(PathInvalid::MarkersMissing(
+            String::from("SAMPLE_HOME")
+        )))
+    );
+}
+
+#[test]
+fn refuses_marker_that_leaves_the_folder() {
+    for marker in ["../.ssh", "/etc", "{home}", "a//b", ".", "./x", "*", "x/*"] {
+        let text = selecting(&format!(
+            "{{ path: {{ env: SAMPLE_HOME, default: \"{{home}}/.sample\", markers: ['{marker}'] }} }}"
+        ));
+
+        assert_eq!(
+            target_invalid(&text),
+            Some(TargetInvalid::Path(PathInvalid::Marker(marker.to_owned()))),
+            "{marker}"
+        );
+    }
+}
+
+#[test]
+fn refuses_environment_dir_without_join() {
+    let text =
+        selecting(r#"{ children: { dir: { env: SAMPLE_HOME, default: "{home}/.sample" } } }"#);
+
+    assert_eq!(
+        target_invalid(&text),
+        Some(TargetInvalid::Path(PathInvalid::DirWithoutJoin(
+            String::from("SAMPLE_HOME")
+        )))
+    );
+}
+
+#[test]
+fn refuses_markers_where_nothing_reads_them() {
+    let joined = selecting(
+        r#"{ path: { env: SAMPLE_HOME, default: "{home}/.sample", join: cache, markers: [db] } }"#,
+    );
+
+    assert_eq!(
+        target_invalid(&joined),
+        Some(TargetInvalid::Path(PathInvalid::MarkersUnused))
+    );
+
+    let probe = Sample {
+        detect: r#"{ any: [{ path: { env: SAMPLE_HOME, default: "{home}/.sample", markers: [db] } }] }"#,
+        ..Sample::default()
+    }
+    .yaml();
+
+    assert_eq!(
+        invalid(&probe),
+        Some(Invalid::Detect(PathInvalid::MarkersUnused))
+    );
+}
+
+#[test]
 fn refuses_lowercase_environment_name() {
     let text = selecting(r#"{ path: { env: sample_home, default: "{home}/.sample" } }"#);
     assert_eq!(

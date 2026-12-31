@@ -22,6 +22,6 @@ targets:
       - process: uv
       - process: uvx
     select:
-      path: { env: UV_CACHE_DIR, default: "{cache}/uv" }
+      path: { env: UV_CACHE_DIR, default: "{cache}/uv", markers: [CACHEDIR.TAG] }
     clean:
       run_tool: [uv, cache, clean]

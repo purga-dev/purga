@@ -784,6 +784,78 @@ fn virtualenv_offers_its_cache_unless_a_new_environment_is_being_made() -> TestR
 }
 
 #[test]
+fn a_folder_a_variable_names_is_offered_only_with_what_the_tool_writes_there() -> TestResult {
+    let home = home("built-in-env-markers")?;
+
+    for (variable, entity, target, folder, loose, written) in [
+        (
+            "VIRTUALENV_OVERRIDE_APP_DATA",
+            "virtualenv",
+            "cache",
+            "virtualenv-wheels",
+            "wheel/notes.txt",
+            "wheel/house/pip.whl",
+        ),
+        (
+            "VIRTUALENV_OVERRIDE_APP_DATA",
+            "virtualenv",
+            "cache",
+            "virtualenv-interpreters",
+            "py_notes.txt",
+            "py_info/5/interpreter.json",
+        ),
+        (
+            "CYPRESS_CACHE_FOLDER",
+            "cypress",
+            "cache",
+            "cypress",
+            "cypress-14.0.0/Cypress/notes.txt",
+            "14.0.0/Cypress/resources/app/package.json",
+        ),
+        (
+            "UV_CACHE_DIR",
+            "uv",
+            "cache",
+            "uv",
+            "CACHEDIR.TAG.bak",
+            "CACHEDIR.TAG",
+        ),
+        (
+            "PRE_COMMIT_HOME",
+            "pre-commit",
+            "environments",
+            "pre-commit",
+            "db.db-journal",
+            "db.db",
+        ),
+        (
+            "PLAYWRIGHT_BROWSERS_PATH",
+            "playwright",
+            "cache",
+            "playwright",
+            "links/notes.txt",
+            ".links/project",
+        ),
+    ] {
+        let folder = home.join(folder);
+        write(&folder.join(loose), "x")?;
+
+        let mut host = FakeHost::new(&home);
+        host.operating_system = Os::Linux;
+        host.env
+            .insert(String::from(variable), folder.display().to_string());
+
+        assert_eq!(offered(&scan(&host), entity, target), [], "{loose}");
+
+        write(&folder.join(written), "x")?;
+
+        assert_ne!(offered(&scan(&host), entity, target), [], "{written}");
+    }
+
+    Ok(())
+}
+
+#[test]
 fn only_these_owners_hold_a_target_back() {
     let owners: Vec<String> = definitions::built_in_definitions()
         .iter()

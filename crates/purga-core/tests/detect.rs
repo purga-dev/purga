@@ -688,6 +688,61 @@ fn environment_path_wins_when_absolute() -> TestResult {
 }
 
 #[test]
+fn environment_folder_without_a_marker_is_held_back() -> TestResult {
+    let home = home("env-unmarked")?;
+    write(&home.join("work/notes.txt"), "keep")?;
+    write(&home.join("tool/1.2.3/Sample/bin"), "x")?;
+    write(&home.join(".cache/sample/blob"), "x")?;
+
+    let yaml = path_target(
+        "      path: { env: SAMPLE_CACHE, default: \"{cache}/sample\", markers: [state.db, \"*/Sample\"] }",
+    );
+
+    let mut host = FakeHost::new(&home);
+    host.env.insert(
+        String::from("SAMPLE_CACHE"),
+        home.join("work").display().to_string(),
+    );
+
+    let report = scan(&host, &yaml);
+
+    assert_eq!(items(&report), []);
+    assert_eq!(
+        serde_json::to_value(reasons(&report))?,
+        json!([{
+            "reason": "unmarked",
+            "env": "SAMPLE_CACHE",
+            "folder": home.join("work"),
+            "markers": ["state.db", "*/Sample"],
+        }])
+    );
+
+    host.env.insert(
+        String::from("SAMPLE_CACHE"),
+        home.join("tool").display().to_string(),
+    );
+
+    assert_eq!(items(&scan(&host, &yaml)), [delete(home.join("tool"))]);
+
+    host.env
+        .insert(String::from("SAMPLE_CACHE"), String::from("work"));
+
+    assert_eq!(
+        items(&scan(&host, &yaml)),
+        [delete(home.join(".cache/sample"))]
+    );
+
+    host.env.remove("SAMPLE_CACHE");
+
+    assert_eq!(
+        items(&scan(&host, &yaml)),
+        [delete(home.join(".cache/sample"))]
+    );
+
+    Ok(())
+}
+
+#[test]
 fn relative_xdg_value_is_ignored() -> TestResult {
     let home = home("xdg-relative")?;
     write(&home.join(".cache/sample/blob"), "x")?;
@@ -785,7 +840,9 @@ fn environment_pointing_at_a_denied_path_is_refused() -> TestResult {
 
     let report = scan(
         &host,
-        &path_target("      path: { env: SAMPLE_CACHE, default: \"{cache}/sample\" }"),
+        &path_target(
+            "      path: { env: SAMPLE_CACHE, default: \"{cache}/sample\", markers: [id_sample] }",
+        ),
     );
 
     assert_eq!(items(&report), []);

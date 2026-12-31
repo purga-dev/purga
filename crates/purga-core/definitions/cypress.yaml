@@ -18,5 +18,5 @@ targets:
     owners:
       - process: Cypress
     select:
-      path: { env: CYPRESS_CACHE_FOLDER, default: "{cache}/Cypress" }
+      path: { env: CYPRESS_CACHE_FOLDER, default: "{cache}/Cypress", markers: ["*/Cypress/resources/app/package.json"] }
     clean: delete

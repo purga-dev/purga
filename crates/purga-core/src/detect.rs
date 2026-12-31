@@ -113,6 +113,14 @@ pub enum Reason {
     /// version it runs is unknown.
     #[error("`{launcher}` is missing or outside the versions, so the version in use is unknown")]
     LauncherUnknown { launcher: String },
+    /// The folder an environment variable names holds nothing the tool
+    /// writes, so the variable may point at somebody else's files.
+    #[error("`{env}` names `{}`, which holds none of {markers:?}", folder.display())]
+    Unmarked {
+        env: String,
+        folder: PathBuf,
+        markers: Vec<String>,
+    },
 }
 
 /// The definition a scan is about to read, and how far it is.
@@ -364,12 +372,7 @@ impl Scanner<'_> {
     fn candidates(&self, target: &Target) -> Result<Vec<Candidate>, Reason> {
         match &target.select {
             Selector::NoItems => Ok(tool_candidate(&target.clean).into_iter().collect()),
-            Selector::Path(spec) => Ok(self
-                .resolve(spec)
-                .filter(|path| path.symlink_metadata().is_ok())
-                .map(|path| path_candidate(path, &target.clean))
-                .into_iter()
-                .collect()),
+            Selector::Path(spec) => self.path_candidates(spec, &target.clean),
             Selector::Children(children) => self.children_candidates(children, &target.clean),
             Selector::Versions(versions) => self.version_candidates(versions, &target.clean),
             Selector::Projects(projects) => Ok(self
@@ -698,6 +701,46 @@ impl Scanner<'_> {
         }
     }
 
+    fn path_candidates(&self, spec: &PathSpec, clean: &Clean) -> Result<Vec<Candidate>, Reason> {
+        let Some(path) = self
+            .resolve(spec)
+            .filter(|path| path.symlink_metadata().is_ok())
+        else {
+            return Ok(Vec::new());
+        };
+
+        self.check_markers(spec, &path)?;
+
+        Ok(vec![path_candidate(path, clean)])
+    }
+
+    /// Hold back a folder an environment variable names when it holds none
+    /// of the entries the tool writes.
+    fn check_markers(&self, spec: &PathSpec, folder: &Path) -> Result<(), Reason> {
+        let PathSpec::Env(env_path) = spec else {
+            return Ok(());
+        };
+
+        if env_path.markers.is_empty() {
+            return Ok(());
+        }
+
+        let overridden = self
+            .host
+            .env(&env_path.env)
+            .is_some_and(|value| Path::new(&value).is_absolute());
+
+        if !overridden || env_path.markers.iter().any(|marker| holds(folder, marker)) {
+            return Ok(());
+        }
+
+        Err(Reason::Unmarked {
+            env: env_path.env.clone(),
+            folder: folder.to_path_buf(),
+            markers: env_path.markers.clone(),
+        })
+    }
+
     /// The path a spec names on this host; `None` when a base cannot be
     /// resolved.
     fn resolve(&self, spec: &PathSpec) -> Option<PathBuf> {
@@ -828,6 +871,31 @@ fn joined(base: PathBuf, join: Option<&str>) -> PathBuf {
     join.split(['/', '\\'])
         .filter(|segment| !segment.is_empty())
         .fold(base, |path, segment| path.join(segment))
+}
+
+/// Whether `folder` holds `marker`, where a `*` component matches any one
+/// name.
+fn holds(folder: &Path, marker: &str) -> bool {
+    let (component, rest) = marker.split_once(['/', '\\']).unwrap_or((marker, ""));
+
+    let paths: Vec<PathBuf> = if component == "*" {
+        std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .collect()
+    } else {
+        vec![folder.join(component)]
+    };
+
+    paths.iter().any(|path| {
+        if rest.is_empty() {
+            path.symlink_metadata().is_ok()
+        } else {
+            holds(path, rest)
+        }
+    })
 }
 
 /// `/proc/<pid>/comm` holds at most 15 bytes, so a longer name matches its
