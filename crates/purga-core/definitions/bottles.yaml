@@ -1,0 +1,46 @@
+schema: 1
+id: bottles
+kind: application
+name: Bottles
+tags: [wine, games, cache]
+detect:
+  any:
+    - path: "{data}/bottles/temp"
+    - path: "{home}/.var/app/com.usebottles.bottles/data/bottles/temp"
+
+targets:
+  # Bottles empties this folder itself only when its setting, off by default,
+  #  says so, and keeps the scripts of running programs there.
+  #  https://github.com/bottlesdevs/Bottles/blob/55d6798b56c3f18f47e4ac724f60ef1a250f1623/bottles/backend/managers/manager.py#L601-L611
+  #  https://github.com/bottlesdevs/Bottles/blob/55d6798b56c3f18f47e4ac724f60ef1a250f1623/data/com.usebottles.bottles.gschema.xml#L101-L102
+  #  https://github.com/bottlesdevs/Bottles/blob/55d6798b56c3f18f47e4ac724f60ef1a250f1623/bottles/backend/wine/winecommand.py#L1061-L1070
+  - id: temp
+    label: Temporary files
+    description: &description >-
+      Downloads and scripts Bottles keeps while it installs runners and
+      programs. It downloads them again when it needs them. Your bottles and
+      their programs stay.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: bottles
+      - process: bottles-cli
+    select:
+      children:
+        dir: "{data}/bottles/temp"
+    clean: delete
+
+  # Flatpak gives each app its own data folder, `~/.var/app/<id>/data`.
+  #  https://github.com/flatpak/flatpak-docs/blob/5a6b0c1df0921e503b75b2f6e4bdf335404c0989/docs/conventions.rst?plain=1#L377-L380
+  - id: flatpak-temp
+    label: Temporary files of the Flatpak copy
+    description: *description
+    risk: safe
+    os: [linux]
+    owners:
+      - process: bottles
+      - process: bottles-cli
+    select:
+      children:
+        dir: "{home}/.var/app/com.usebottles.bottles/data/bottles/temp"
+    clean: delete

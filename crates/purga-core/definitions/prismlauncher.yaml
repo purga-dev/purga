@@ -1,0 +1,42 @@
+schema: 1
+id: prismlauncher
+kind: application
+name: Prism Launcher
+tags: [games, minecraft]
+detect:
+  any:
+    - path: "{data}/PrismLauncher/cache"
+    - path: "{home}/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/cache"
+
+targets:
+  # Downloaded modpacks, mods, Java runtimes and the news feed. Instances,
+  #  worlds, libraries and assets sit beside it and stay.
+  #  https://github.com/PrismLauncher/PrismLauncher/blob/40dc36e340238f6966c5f343d2ecd05712079fbc/launcher/Application.cpp#L1021-L1038
+  - id: cache
+    label: Downloaded modpacks, mods and Java
+    description: &description >-
+      Modpacks, mods, Java runtimes and news Prism Launcher downloaded. Your
+      instances and worlds stay. Installing a modpack or Java again downloads
+      it again.
+    risk: risky
+    os: [linux]
+    owners:
+      - process: prismlauncher
+    select:
+      children:
+        dir: "{data}/PrismLauncher/cache"
+    clean: delete
+
+  # Flatpak gives each app its own data folder, `~/.var/app/<id>/data`.
+  #  https://github.com/flatpak/flatpak-docs/blob/5a6b0c1df0921e503b75b2f6e4bdf335404c0989/docs/conventions.rst?plain=1#L377-L380
+  - id: flatpak-cache
+    label: Downloaded modpacks, mods and Java of the Flatpak copy
+    description: *description
+    risk: risky
+    os: [linux]
+    owners:
+      - process: prismlauncher
+    select:
+      children:
+        dir: "{home}/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/cache"
+    clean: delete

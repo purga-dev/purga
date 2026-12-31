@@ -1,0 +1,46 @@
+schema: 1
+id: dolphin-emu
+kind: application
+name: Dolphin Emulator
+
+# No `cache` tag: after a clean every game stutters while Dolphin compiles its
+#  shaders again, so `purga clean --yes cache` on a weekly schedule leaves it alone.
+tags: [games]
+detect:
+  any:
+    - path: "{cache}/dolphin-emu/Shaders"
+    - path: "{home}/.dolphin-emu/Cache/Shaders"
+
+targets:
+  # Dolphin keeps its cache in `~/.cache/dolphin-emu`, or in `~/.dolphin-emu`
+  #  when that older folder exists.
+  #  https://github.com/dolphin-emu/dolphin/blob/c0e9ed325a686c258f027355a357ca069d0a6229/Source/Core/UICommon/UICommon.cpp#L452-L475
+  #  https://github.com/dolphin-emu/dolphin/blob/c0e9ed325a686c258f027355a357ca069d0a6229/Source/Core/Common/FileUtil.cpp#L843-L853
+  #  https://github.com/dolphin-emu/dolphin/blob/c0e9ed325a686c258f027355a357ca069d0a6229/Source/Core/Common/FileUtil.cpp#L939-L945
+  - id: shaders
+    label: Shader cache
+    description: &description >-
+      Shaders Dolphin compiled for the games it ran. Each game compiles them
+      again on its next start, which can stutter for a while.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: dolphin-emu
+      - process: dolphin-emu-nogui
+    select:
+      children:
+        dir: "{cache}/dolphin-emu/Shaders"
+    clean: delete
+
+  - id: old-shaders
+    label: Shader cache in the older folder
+    description: *description
+    risk: safe
+    os: [linux]
+    owners:
+      - process: dolphin-emu
+      - process: dolphin-emu-nogui
+    select:
+      children:
+        dir: "{home}/.dolphin-emu/Cache/Shaders"
+    clean: delete

@@ -1,0 +1,54 @@
+schema: 1
+id: lutris
+kind: application
+name: Lutris
+
+# No `cache` tag: after a clean every game stutters while it compiles its
+#  shaders again, so `purga clean --yes cache` on a weekly schedule leaves it alone.
+tags: [games]
+detect:
+  any:
+    - path: "{cache}/lutris"
+
+# An install keeping the `python3` shebang runs as `python3`, so its command
+#  line names the launcher.
+#  https://github.com/lutris/lutris/blob/95235b7e81cb26c79249682444c0d24769f2df9b/bin/lutris#L1
+#  https://github.com/lutris/lutris/blob/95235b7e81cb26c79249682444c0d24769f2df9b/meson.build#L35-L39
+
+# The rest of `lutris` and every game's prefix in `~/.local/share/lutris` stay.
+#  https://github.com/lutris/lutris/blob/95235b7e81cb26c79249682444c0d24769f2df9b/lutris/settings.py#L33-L40
+targets:
+  # Lutris points the NVIDIA driver at one folder per runner.
+  #  https://github.com/lutris/lutris/blob/95235b7e81cb26c79249682444c0d24769f2df9b/lutris/runners/runner.py#L312-L325
+  - id: shaders
+    label: Shader cache
+    description: >-
+      Shaders the graphics driver compiled for games started from Lutris. Each
+      game compiles them again on its next start, which can stutter for a while.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: lutris
+      - command: bin/lutris
+    select:
+      children:
+        dir: "{cache}/lutris/shaders"
+    clean: delete
+
+  # Lutris deletes a game's downloads after it installs, and keeps them after a
+  #  failed or cancelled install so a retry needs no download.
+  #  https://github.com/lutris/lutris/blob/95235b7e81cb26c79249682444c0d24769f2df9b/lutris/installer/interpreter.py#L467-L476
+  - id: installer
+    label: Downloads of unfinished installs
+    description: >-
+      Game files Lutris downloaded for an install that failed or was cancelled.
+      Trying that install again downloads them again.
+    risk: risky
+    os: [linux]
+    owners:
+      - process: lutris
+      - command: bin/lutris
+    select:
+      children:
+        dir: "{cache}/lutris/installer"
+    clean: delete
