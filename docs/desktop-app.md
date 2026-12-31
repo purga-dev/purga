@@ -30,10 +30,11 @@
 ## Use
 
 1. It scans when it opens.
-2. Check the rows you want gone and press "Clean".
-3. The window lists every folder and command they cover and asks again, since a deleted file does not come back.
+2. Click the rows you want gone, anywhere on the row, and press "Clean selected". A row marked "Has to download or build again" comes back only that way, so read its line before you check it.
+3. The window says how much they take up, lists the first folders and commands of each row with the rest under "and ... more", and asks "Delete ... for good?", since a deleted file does not come back. "Delete for good", at the left of the bottom bar, cleans them; "Keep them", where "Clean selected" was, goes back to the list.
+4. It then says how much it freed, and what it could not clean and why.
 
-A row that needs `sudo`, or an `unsafe` or `protected` row, has no checkbox. The row says to clean it with `purga clean` or `purga apply` in a terminal, as those need a password prompt or a selection file.
+Rows that need `sudo`, and `unsafe` or `protected` rows, are folded under "2 need the command line, 18.0 GiB", with their count and size: each line says to clean it with `purga clean` or `purga apply`, as those need a password prompt or a selection file. What the scan left alone for now, such as a folder a running program holds, is folded the same way with its reason.
 
 ## Change the interface
 
