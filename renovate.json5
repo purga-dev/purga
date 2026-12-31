@@ -46,11 +46,18 @@
       //  the required checks pass, and a new lint that fails them holds it.
       matchManagers: ["github-actions", "custom.regex", "rust-toolchain", "npm"],
       // GHCR gives no release date, so the age wait would hold `zizmor`
-      //  forever; it is left out, opens at once and waits for a person.
+      //  forever; the next rule merges its patch and minor updates without
+      //  the wait.
       //  https://github.com/renovatebot/renovate/blob/c1132033cb1a85ac3593cdf8c1578242947d5441/docs/usage/key-concepts/minimum-release-age.md?plain=1#L629-L630
       matchPackageNames: ["!ghcr.io/zizmorcore/zizmor"],
       matchUpdateTypes: ["pin", "pinDigest", "patch", "minor"],
       minimumReleaseAge: "3 days",
+      automerge: true,
+    },
+
+    {
+      matchPackageNames: ["ghcr.io/zizmorcore/zizmor"],
+      matchUpdateTypes: ["patch", "minor"],
       automerge: true,
     },
 
