@@ -998,6 +998,9 @@ const OWNERS: &[&str] = &[
     r#"thunderbird/cache Process("thunderbird")"#,
     r#"thunderbird/cache Process("thunderbird-bin")"#,
     r#"thunderbird/cache Process(".thunderbird-wrapped")"#,
+    r#"unity/package-cache Process("Unity")"#,
+    r#"unity/linux-package-cache Process("Unity")"#,
+    r#"unity/windows-package-cache Process("Unity")"#,
     r#"uv/cache Process("uv")"#,
     r#"uv/cache Process("uvx")"#,
     r#"virtualenv/cache Command("bin/virtualenv")"#,
@@ -1804,6 +1807,63 @@ fn telegram_caches_are_offered_account_by_account_unless_telegram_runs() -> Test
         }]);
 
         assert_eq!(offered(&scan(&host), "telegram", target), [], "{target}");
+    }
+
+    Ok(())
+}
+
+#[test]
+fn unity_offers_its_package_cache_unless_the_editor_runs() -> TestResult {
+    let home = home("built-in-unity")?;
+    let local = home.join("AppData/Local");
+
+    let mut linux = FakeHost::new(&home);
+    linux.operating_system = Os::Linux;
+    linux.env.insert(
+        String::from("XDG_CACHE_HOME"),
+        home.join("xdg-cache").display().to_string(),
+    );
+
+    let mut macos = FakeHost::new(&home);
+    macos.operating_system = Os::Macos;
+
+    let mut windows = FakeHost::new(&home);
+    windows.operating_system = Os::Windows;
+    windows
+        .env
+        .insert(String::from("LOCALAPPDATA"), local.display().to_string());
+
+    for (mut host, target, upm) in [
+        (linux, "linux-package-cache", home.join(".cache/Unity/upm")),
+        (
+            macos,
+            "package-cache",
+            home.join("Library/Caches/Unity/upm"),
+        ),
+        (
+            windows,
+            "windows-package-cache",
+            local.join("Unity/cache/upm"),
+        ),
+    ] {
+        write(&upm.join("db/data.mdb"), "x")?;
+        write(&upm.join("git-lfs/object"), "x")?;
+
+        let idle = scan(&host);
+
+        assert_eq!(
+            offered(&idle, "unity", target),
+            [delete(upm.join("db")), delete(upm.join("git-lfs"))]
+        );
+
+        host.processes = Some(vec![Process {
+            name: String::from("Unity"),
+            command_line: String::from("Unity -projectPath game"),
+        }]);
+
+        let editing = scan(&host);
+
+        assert_eq!(offered(&editing, "unity", target), []);
     }
 
     Ok(())

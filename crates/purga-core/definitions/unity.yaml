@@ -1,0 +1,56 @@
+schema: 1
+id: unity
+kind: application
+name: Unity
+tags: [games, dev, cache]
+detect:
+  any:
+    - path: "{home}/.cache/Unity/upm"
+    - path: "{cache}/Unity/upm"
+    - path: "{cache}/Unity/cache/upm"
+
+targets:
+  # Unity's manual names this folder on macOS, `cache/upm` under the same base
+  #  on Windows, and `$HOME/.cache/Unity/upm` on Linux. It says a package
+  #  dropped from it stays in every project that uses it and is downloaded
+  #  again when a new project adds it.
+  #  The editor program is `Unity` on each system.
+  #  https://docs.unity.com/en-us/engine/6000.0/manual/packages-list/package-manager-caches/upm-cache
+  #  https://docs.unity.com/en-us/engine/6000.0/manual/unity-editor/command-line-arguments/editor
+  - id: package-cache
+    label: Package cache
+    description: &package-cache >-
+      Packages the Unity editor downloaded for your projects. Projects keep
+      their own copy, and the editor downloads a package again the next time
+      a new project adds it. A cache moved in the editor's preferences isn't
+      found here.
+    risk: safe
+    os: [macos]
+    owners: &editor
+      - process: Unity
+    select:
+      children:
+        dir: "{cache}/Unity/upm"
+    clean: delete
+
+  - id: linux-package-cache
+    label: Package cache
+    description: *package-cache
+    risk: safe
+    os: [linux]
+    owners: *editor
+    select:
+      children:
+        dir: "{home}/.cache/Unity/upm"
+    clean: delete
+
+  - id: windows-package-cache
+    label: Package cache
+    description: *package-cache
+    risk: safe
+    os: [windows]
+    owners: *editor
+    select:
+      children:
+        dir: "{cache}/Unity/cache/upm"
+    clean: delete
