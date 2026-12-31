@@ -165,13 +165,18 @@ dist target:
     rm -rf "$name"
 
 [group("release")]
-[doc("Check that the tag names the version in `Cargo.toml`")]
+[doc("Check that the tag names the version in `Cargo.toml` and that `docs/changelog.md` has its section")]
 [positional-arguments]
 release-check tag:
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ "$1" != "v{{ version }}" ]]; then
         echo "release-check: tag $1 does not name version {{ version }} from Cargo.toml; bump the version or move the tag" >&2
+        exit 1
+    fi
+
+    if ! awk -v heading='## [{{ version }}] ' 'index($0, heading) == 1 { found = 1 } END { exit !found }' docs/changelog.md; then
+        echo "release-check: docs/changelog.md has no section for {{ version }}, so run just changelog and commit it" >&2
         exit 1
     fi
 
@@ -190,9 +195,26 @@ release-newest tag:
 [group("release")]
 [doc("Print the notes of the latest release, one line per change, a merge only when its branch lists none")]
 release-notes:
+    @just _cliff --latest
+
+[group("release")]
+[doc("Write `docs/changelog.md`, the notes of every release up to the version in `Cargo.toml`, for the release commit")]
+changelog:
     #!/usr/bin/env bash
     set -euo pipefail
-    context="$(git cliff --latest --context)"
+    notes="$(just _cliff --tag v{{ version }})"
+    printf '# Changelog\n\n%s\n' "$notes" > docs/changelog.md
+
+    if ! awk -v heading='## [{{ version }}] ' 'index($0, heading) == 1 { found = 1 } END { exit !found }' docs/changelog.md; then
+        echo "changelog: no change for {{ version }} is listed, as cliff.toml skips chore, style and test commits, so the release needs another commit" >&2
+        exit 1
+    fi
+
+[positional-arguments]
+_cliff *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    context="$(git cliff --context "$@")"
     listed="$(jq -b -r '.[].commits[] | select(.merge_commit | not) | .id' <<< "$context")"
     skipped=()
     for merge in $(jq -b -r '.[].commits[] | select(.merge_commit) | .id' <<< "$context"); do
@@ -201,7 +223,7 @@ release-notes:
             skipped+=(--skip-commit "$merge")
         fi
     done
-    git cliff --latest ${skipped[@]+"${skipped[@]}"}
+    git cliff "$@" ${skipped[@]+"${skipped[@]}"}
 
 [group("release")]
 [doc("Create the GitHub Release of a tag from the archives in `dist/`, a pre-release when the tag has a `-`")]

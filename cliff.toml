@@ -1,7 +1,8 @@
 # Release notes from Conventional Commits: https://git-cliff.org/docs/configuration
 
 # A pull request merged with a merge commit lands over its own commits. `just release-notes`
-#  leaves out a merge whose branch already lists a change, so each change is listed once.
+#  and `just changelog` leave out a merge whose branch already lists a change, so each change
+#  is listed once.
 
 [changelog]
 body = """
@@ -19,6 +20,7 @@ body = """
 """
 
 [git]
+tag_pattern = "^v[0-9]"
 commit_parsers = [
     { message = "^feat", group = "<!-- 0 -->Features" },
     { message = "^fix", group = "<!-- 1 -->Fixes" },

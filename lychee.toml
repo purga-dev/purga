@@ -1,5 +1,7 @@
 # A pull request that adds a file and links it through `main` would fail on
 #  its own link, since the file reaches `main` only when the request merges,
 #  for example `[404] https://github.com/purga-dev/purga/tree/main/docs/new`.
-#  The docs site is the same: a release tag publishes it.
-exclude = ['^https://github\.com/purga-dev/purga/(blob|tree)/', '^https://purga-dev\.github\.io/purga/']
+#  The docs site is the same: a release tag publishes it. The commit links of
+#  `docs/changelog.md` come from `git` history and add one request per change
+#  of every release.
+exclude = ['^https://github\.com/purga-dev/purga/(blob|tree|commit)/', '^https://purga-dev\.github\.io/purga/']

@@ -20,7 +20,7 @@ jobs:
 
       - uses: $/.github/actions/setup-just
 
-      - name: Check the tag against `Cargo.toml`
+      - name: Check the tag against `Cargo.toml` and `docs/changelog.md`
         run: just release-check "$GITHUB_REF_NAME"
 
   build:

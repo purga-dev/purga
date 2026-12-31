@@ -72,6 +72,8 @@ nav:
       - definitions.md
       - files.md
 
+  - Changelog: changelog.md
+
 markdown_extensions:
   - admonition
   - md_in_html
