@@ -63,7 +63,7 @@ rustdoc:
 [doc("Lint the workflows with `actionlint` and audit them with `zizmor`, from their images")]
 lint-workflows:
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
-    docker run --rm --volume "$PWD:/repo:ro" --workdir /repo ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 --offline .github
+    docker run --rm --volume "$PWD:/repo:ro" --workdir /repo ghcr.io/zizmorcore/zizmor:1.34.0@sha256:7f345fd799c6c70a228d2e32e36cd5cf679fd622bc4431bc9cd8a8c02cda27c3 --offline .github
 
 [group("check")]
 [doc("Check dependency advisories, licenses, bans and sources")]
