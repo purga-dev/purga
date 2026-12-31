@@ -29,6 +29,6 @@ targets:
       - command: "poetry "
       - command: "hatch "
     select:
-      path: { env: VIRTUALENV_OVERRIDE_APP_DATA, default: "{cache}/virtualenv" }
+      path: { env: VIRTUALENV_OVERRIDE_APP_DATA, default: "{cache}/virtualenv", markers: [py_info, wheel/house] }
     clean: delete
 

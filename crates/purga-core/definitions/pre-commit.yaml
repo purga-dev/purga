@@ -20,5 +20,5 @@ targets:
     owners:
       - process: pre-commit
     select:
-      path: { env: PRE_COMMIT_HOME, default: "{cache}/pre-commit" }
+      path: { env: PRE_COMMIT_HOME, default: "{cache}/pre-commit", markers: [db.db] }
     clean: delete

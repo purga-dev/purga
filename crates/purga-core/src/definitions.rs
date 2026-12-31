@@ -110,6 +110,10 @@ pub struct EnvPath {
     /// A relative path appended to the answer.
     #[serde(default)]
     pub join: Option<String>,
+    /// Entries the tool writes; a folder the variable names is offered only
+    /// when it holds one. A `*` component matches any one name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -380,10 +384,24 @@ pub enum PathInvalid {
     Traversal(String),
     #[error("template `{0}` has a placeholder after its base")]
     Placeholder(String),
-    #[error("join `{0}` must be a relative path with no `..` and no placeholder")]
+    #[error("join `{0}` must name a folder inside, with no `..` and no placeholder")]
     Join(String),
     #[error("environment variable name `{0}` is not `[A-Z0-9_]+`")]
     Env(String),
+    #[error(
+        "a `path` from `{0}` with no `join` needs `markers`, entries the tool writes there, as in `path: {{ env: {0}, default: ..., markers: [cache.db] }}`"
+    )]
+    MarkersMissing(String),
+    #[error(
+        "marker `{0}` must be a relative path with no `..`, no `.`, no placeholder and no last `*`"
+    )]
+    Marker(String),
+    #[error(
+        "`markers` is read only on a target's `path` from an environment variable with no `join`"
+    )]
+    MarkersUnused,
+    #[error("a `dir` from `{0}` needs a `join` naming the folder the tool writes inside it")]
+    DirWithoutJoin(String),
 }
 
 /// Which layer a definition was read from, lowest precedence first.
@@ -538,6 +556,7 @@ fn check_probe(probe: &Probe) -> Result<(), Invalid> {
         Probe::Program(program) if !is_component(program) => Err(Invalid::Program(program.clone())),
         Probe::Program(_) => Ok(()),
         Probe::Path(PathSpec::Tool(_)) => Err(Invalid::ProbeRunsTool),
+        Probe::Path(spec) if has_markers(spec) => Err(Invalid::Detect(PathInvalid::MarkersUnused)),
         Probe::Path(spec) => check_path_spec(spec).map_err(Invalid::Detect),
     }
 }
@@ -612,6 +631,43 @@ impl Target {
         specs
     }
 
+    /// A `path` from a variable with no `join` names the folder itself, so it
+    /// needs markers; nowhere else are they read.
+    fn check_markers(&self) -> Result<(), PathInvalid> {
+        if let Selector::Path(PathSpec::Env(env_path)) = &self.select
+            && env_path.join.is_none()
+        {
+            if env_path.markers.is_empty() {
+                return Err(PathInvalid::MarkersMissing(env_path.env.clone()));
+            }
+
+            for marker in &env_path.markers {
+                check_marker(marker)?;
+            }
+
+            return Ok(());
+        }
+
+        let dir = match &self.select {
+            Selector::Children(children) => Some(&children.dir),
+            Selector::Unlisted(unlisted) => Some(&unlisted.dir),
+            Selector::Versions(versions) => Some(&versions.dir),
+            _ => None,
+        };
+
+        if let Some(PathSpec::Env(env_path)) = dir
+            && env_path.join.is_none()
+        {
+            return Err(PathInvalid::DirWithoutJoin(env_path.env.clone()));
+        }
+
+        if self.path_specs().into_iter().any(has_markers) {
+            return Err(PathInvalid::MarkersUnused);
+        }
+
+        Ok(())
+    }
+
     fn check(&self, commands: &CommandPolicy) -> Result<(), TargetInvalid> {
         if !is_kebab(&self.id) {
             return Err(TargetInvalid::Name(self.id.clone()));
@@ -638,6 +694,8 @@ impl Target {
         for spec in self.path_specs() {
             check_path_spec(spec).map_err(TargetInvalid::Path)?;
         }
+
+        self.check_markers().map_err(TargetInvalid::Path)?;
 
         for TargetCommand { role, argv } in self.commands() {
             let filled = fill_item(argv, ITEM_STAND_IN);
@@ -813,15 +871,32 @@ fn check_path_spec(spec: &PathSpec) -> Result<(), PathInvalid> {
     }
 }
 
+fn has_markers(spec: &PathSpec) -> bool {
+    matches!(spec, PathSpec::Env(env_path) if !env_path.markers.is_empty())
+}
+
+/// A marker names an entry below the folder; one that `.` or a last `*`
+/// would match in any folder is refused, as it would offer every folder.
+fn check_marker(marker: &str) -> Result<(), PathInvalid> {
+    let matches_anything = marker.split(['/', '\\']).any(|segment| segment == ".")
+        || marker.rsplit(['/', '\\']).next() == Some("*");
+
+    if matches_anything || check_join(Some(marker)).is_err() {
+        return Err(PathInvalid::Marker(marker.to_owned()));
+    }
+
+    Ok(())
+}
+
 fn check_join(join: Option<&str>) -> Result<(), PathInvalid> {
     let Some(join) = join else {
         return Ok(());
     };
 
+    let segments = || join.split(['/', '\\']);
     let valid = !join.contains(['{', '}', ':', '\0'])
-        && join
-            .split(['/', '\\'])
-            .all(|segment| !segment.is_empty() && segment != "..");
+        && segments().all(|segment| !segment.is_empty() && segment != "..")
+        && !segments().all(|segment| segment == ".");
 
     if !valid {
         return Err(PathInvalid::Join(join.to_owned()));
