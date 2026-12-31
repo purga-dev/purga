@@ -6844,6 +6844,7 @@ version = "0.0.1-beta.1"
 dependencies = [
  "codspeed-divan-compat",
  "include_dir",
+ "rustix",
  "serde",
  "serde-saphyr 2.2.0",
  "serde_json",
