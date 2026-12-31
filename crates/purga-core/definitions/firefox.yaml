@@ -1,0 +1,47 @@
+schema: 1
+id: firefox
+kind: application
+name: Firefox
+tags: [browser, cache]
+detect:
+  any:
+    - path: "{cache}/mozilla/firefox"
+
+targets:
+  # Firefox keeps the local half of each profile under the cache folder, which
+  #  Mozilla says can be lost without consequences.
+  #  https://github.com/mozilla-firefox/firefox/blob/e98bc733c15b7b6ca977d39f3c22e1f0e88676e5/toolkit/xre/nsXREDirProvider.cpp#L1188-L1192
+  #  https://github.com/mozilla-firefox/firefox/blob/e98bc733c15b7b6ca977d39f3c22e1f0e88676e5/toolkit/xre/nsXREDirProvider.cpp#L1656-L1672
+  #  https://github.com/mozilla-firefox/firefox/blob/e98bc733c15b7b6ca977d39f3c22e1f0e88676e5/browser/moz.configure#L13
+  #  https://github.com/mozilla-firefox/firefox/blob/e98bc733c15b7b6ca977d39f3c22e1f0e88676e5/build/moz.configure/init.configure#L1275-L1281
+  - id: cache
+    label: Browser cache
+    description: >-
+      Pages, images and scripts Firefox keeps to open sites faster. Sites open
+      a little slower until it fills again. Passwords, history and open tabs
+      stay.
+    risk: safe
+    os: [linux]
+
+    # Debian's ESR build runs as `firefox-esr`. nixpkgs starts Firefox through
+    #  a wrapper that runs a link named `.firefox-wrapped`, or
+    #  `.firefox-devedition-wrapped` for Developer Edition, which uses this
+    #  cache folder too. A restart runs the file the link points to, which for
+    #  Developer Edition is `firefox-devedition`. Linux shows each name cut to
+    #  15 bytes.
+    #  https://packages.debian.org/bookworm/amd64/firefox-esr/filelist
+    #  https://github.com/NixOS/nixpkgs/blob/0a961f2ba865a8881a7689536f72d7a37a9b0c9b/pkgs/build-support/setup-hooks/make-wrapper.sh#L233
+    #  https://github.com/NixOS/nixpkgs/blob/0a961f2ba865a8881a7689536f72d7a37a9b0c9b/pkgs/applications/networking/browsers/firefox/packages/firefox-devedition.nix#L11-L12
+    #  https://github.com/mozilla-firefox/firefox/blob/e98bc733c15b7b6ca977d39f3c22e1f0e88676e5/toolkit/xre/nsAppRunner.cpp#L2719-L2744
+    #  https://github.com/mozilla-firefox/firefox/blob/e98bc733c15b7b6ca977d39f3c22e1f0e88676e5/xpcom/build/BinaryPath.h#L150-L158
+    owners:
+      - process: firefox
+      - process: firefox-bin
+      - process: firefox-esr
+      - process: .firefox-wrapped
+      - process: .firefox-devedition-wrapped
+      - process: firefox-devedition
+    select:
+      children:
+        dir: "{cache}/mozilla/firefox"
+    clean: delete

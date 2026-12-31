@@ -906,6 +906,10 @@ const OWNERS: &[&str] = &[
     r#"bottles/temp Process("bottles-cli")"#,
     r#"bottles/flatpak-temp Process("bottles")"#,
     r#"bottles/flatpak-temp Process("bottles-cli")"#,
+    r#"brave/cache Process("brave")"#,
+    r#"brave/beta-cache Process("brave")"#,
+    r#"brave/nightly-cache Process("brave")"#,
+    r#"brave/dev-cache Process("brave")"#,
     r#"cargo/registry-cache Process("cargo")"#,
     r#"cargo/registry-src Process("cargo")"#,
     r#"cargo/git-checkouts Process("cargo")"#,
@@ -923,6 +927,12 @@ const OWNERS: &[&str] = &[
     r#"epic-games-launcher/windows-web-cache Command("EpicGamesLauncher")"#,
     r#"epic-games-launcher/windows-web-cache-4147 Command("EpicGamesLauncher")"#,
     r#"epic-games-launcher/windows-web-cache-4430 Command("EpicGamesLauncher")"#,
+    r#"firefox/cache Process("firefox")"#,
+    r#"firefox/cache Process("firefox-bin")"#,
+    r#"firefox/cache Process("firefox-esr")"#,
+    r#"firefox/cache Process(".firefox-wrapped")"#,
+    r#"firefox/cache Process(".firefox-devedition-wrapped")"#,
+    r#"firefox/cache Process("firefox-devedition")"#,
     r#"google-chrome/cache Process("chrome")"#,
     r#"helm/cache Process("helm")"#,
     r#"homebrew/cache Command("Homebrew/brew.sh")"#,
@@ -1620,6 +1630,82 @@ fn game_caches_leave_what_sits_beside_them() -> TestResult {
     }]);
 
     assert_eq!(offered(&scan(&host), "lutris", "shaders"), []);
+
+    Ok(())
+}
+
+#[test]
+fn browser_caches_are_offered_profile_by_profile_unless_the_browser_runs() -> TestResult {
+    for (entity, target, folder, process) in [
+        (
+            "brave",
+            "cache",
+            ".cache/BraveSoftware/Brave-Browser",
+            "brave",
+        ),
+        (
+            "brave",
+            "beta-cache",
+            ".cache/BraveSoftware/Brave-Browser-Beta",
+            "brave",
+        ),
+        (
+            "brave",
+            "nightly-cache",
+            ".cache/BraveSoftware/Brave-Browser-Nightly",
+            "brave",
+        ),
+        (
+            "brave",
+            "dev-cache",
+            ".cache/BraveSoftware/Brave-Browser-Dev",
+            "brave",
+        ),
+        ("firefox", "cache", ".cache/mozilla/firefox", "firefox"),
+        ("firefox", "cache", ".cache/mozilla/firefox", "firefox-esr"),
+        (
+            "firefox",
+            "cache",
+            ".cache/mozilla/firefox",
+            ".firefox-wrappe",
+        ),
+        (
+            "firefox",
+            "cache",
+            ".cache/mozilla/firefox",
+            ".firefox-devedi",
+        ),
+        (
+            "firefox",
+            "cache",
+            ".cache/mozilla/firefox",
+            "firefox-devedit",
+        ),
+    ] {
+        let home = home(&format!("built-in-browser-{entity}-{target}-{process}"))?;
+        let profile = home.join(folder).join("profile");
+        write(&profile.join("cache2/blob"), "x")?;
+
+        let mut host = FakeHost::new(&home);
+        host.operating_system = Os::Linux;
+
+        assert_eq!(
+            offered(&scan(&host), entity, target),
+            [delete(profile)],
+            "{entity}/{target}"
+        );
+
+        host.processes = Some(vec![Process {
+            name: String::from(process),
+            command_line: String::new(),
+        }]);
+
+        assert_eq!(
+            offered(&scan(&host), entity, target),
+            [],
+            "{entity}/{target}"
+        );
+    }
 
     Ok(())
 }

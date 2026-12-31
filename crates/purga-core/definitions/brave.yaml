@@ -1,0 +1,63 @@
+schema: 1
+id: brave
+kind: application
+name: Brave
+tags: [browser, cache]
+detect:
+  any:
+    - path: "{cache}/BraveSoftware"
+
+targets:
+  # One cache folder per release channel, named like the profile folder in
+  #  `~/.config/BraveSoftware` and holding one folder per profile.
+  #  https://github.com/brave/brave-core/blob/ac209e5eb20289c07a253558e94a27434cbe8602/chromium_src/chrome/common/chrome_paths_linux.cc#L18-L32
+  #  https://github.com/brave/brave-core/blob/ac209e5eb20289c07a253558e94a27434cbe8602/common/brave_channel_info_posix.cc#L25-L38
+  #  https://github.com/chromium/chromium/blob/7f412373b1ea4c81015118c28c4186f38c8ddc6f/docs/user_data_dir.md?plain=1#L207-L222
+  #  https://github.com/brave/brave-core/blob/ac209e5eb20289c07a253558e94a27434cbe8602/chromium_src/chrome/installer/linux/common/brave-browser/chromium-browser.info#L11-L12
+  - id: cache
+    label: Browser cache
+    description: &web-cache >-
+      Pages, images and scripts Brave keeps to open sites faster. Sites open a
+      little slower until it fills again. Passwords, history and open tabs
+      stay.
+    risk: safe
+    os: [linux]
+    owners: &browser
+      - process: brave
+    select:
+      children:
+        dir: "{cache}/BraveSoftware/Brave-Browser"
+    clean: delete
+
+  - id: beta-cache
+    label: Browser cache of Brave Beta
+    description: *web-cache
+    risk: safe
+    os: [linux]
+    owners: *browser
+    select:
+      children:
+        dir: "{cache}/BraveSoftware/Brave-Browser-Beta"
+    clean: delete
+
+  - id: nightly-cache
+    label: Browser cache of Brave Nightly
+    description: *web-cache
+    risk: safe
+    os: [linux]
+    owners: *browser
+    select:
+      children:
+        dir: "{cache}/BraveSoftware/Brave-Browser-Nightly"
+    clean: delete
+
+  - id: dev-cache
+    label: Browser cache of Brave Dev
+    description: *web-cache
+    risk: safe
+    os: [linux]
+    owners: *browser
+    select:
+      children:
+        dir: "{cache}/BraveSoftware/Brave-Browser-Dev"
+    clean: delete
