@@ -7,10 +7,11 @@ mod common;
 use std::fs;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use common::{
-    FakeHost, Sample, TestResult, catalog, catalog_of, delete, home, strings, write, yaml_list,
+    FakeHost, Sample, TestResult, WAITING, catalog, catalog_of, delete, home, strings, write,
+    yaml_list,
 };
 use purga_core::apply::{self, ApplyError, ApplyReport, Mode, Outcome, Refusal};
 use purga_core::host::{Process, ToolError};
@@ -1189,6 +1190,52 @@ fn an_elevated_delete_runs_rm_through_sudo() -> TestResult {
 
     assert_eq!(*host.runs.borrow(), [strings(&command)]);
     assert!(dump.exists());
+
+    Ok(())
+}
+
+/// Two runs of one test binary share the target folder, so the second run
+/// of a test must wait for the first instead of removing its fixture.
+#[test]
+fn a_second_run_of_a_test_leaves_the_running_fixture_alone() -> TestResult {
+    const CHILD: &str = "PURGA_TEST_FIXTURE_CHILD";
+
+    if std::env::var_os(CHILD).is_some() {
+        home("held-by-a-running-test")?;
+
+        return Ok(());
+    }
+
+    let home = home("held-by-a-running-test")?;
+    write(&home.join("marker"), "")?;
+
+    let waiting = Path::new(env!("CARGO_TARGET_TMPDIR")).join("apply-child-waiting");
+    if waiting.exists() {
+        fs::remove_file(&waiting)?;
+    }
+
+    let mut child = std::process::Command::new(std::env::current_exe()?)
+        .args([
+            "a_second_run_of_a_test_leaves_the_running_fixture_alone",
+            "--exact",
+        ])
+        .env(CHILD, "")
+        .env(WAITING, &waiting)
+        .stdout(std::process::Stdio::null())
+        .spawn()?;
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !waiting.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let waited = waiting.exists();
+    child.kill()?;
+    child.wait()?;
+
+    assert!(waited, "the second run never waited for the first");
+
+    assert!(home.join("marker").exists());
 
     Ok(())
 }
