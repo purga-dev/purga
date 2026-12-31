@@ -7,8 +7,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::error::Error;
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use purga_core::definitions::{self, Catalog, Layer, Origin, Os, Source};
@@ -19,6 +20,10 @@ use purga_core::validator::CommandPolicy;
 pub type TestResult = Result<(), Box<dyn Error>>;
 
 pub const DAY: Duration = Duration::from_secs(86_400);
+
+/// The variable naming a file `home` writes when another run holds the
+/// fixtures, just before it waits for them.
+pub const WAITING: &str = "PURGA_TEST_FIXTURE_WAITING";
 
 pub struct FakeHost {
     pub operating_system: Os,
@@ -148,9 +153,10 @@ pub fn delete(path: PathBuf) -> Action {
 /// A fresh home directory for one test, under Cargo's per-target scratch
 /// directory and the test binary's name.
 pub fn home(test: &str) -> Result<PathBuf, Box<dyn Error>> {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(env!("CARGO_CRATE_NAME"))
-        .join(test);
+    let binary = Path::new(env!("CARGO_TARGET_TMPDIR")).join(env!("CARGO_CRATE_NAME"));
+    hold(&binary)?;
+
+    let root = binary.join(test);
 
     if root.exists() {
         #[cfg(unix)]
@@ -163,6 +169,48 @@ pub fn home(test: &str) -> Result<PathBuf, Box<dyn Error>> {
     fs::create_dir_all(&home)?;
 
     Ok(home)
+}
+
+/// Locks the test binary's folder for the rest of this process, since two
+/// runs of one test binary share it and the second would remove the fixtures
+/// the first is using. One lock a binary, so two runs never each hold a lock
+/// the other waits for.
+fn hold(binary: &Path) -> std::io::Result<()> {
+    static HELD: Mutex<Option<File>> = Mutex::new(None);
+
+    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    if held.is_some() {
+        return Ok(());
+    }
+
+    let mut lock_path = binary.as_os_str().to_owned();
+    lock_path.push(".lock");
+
+    if let Some(parent) = binary.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock_path)?;
+
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            if let Some(waiting) = std::env::var_os(WAITING) {
+                fs::write(waiting, "")?;
+            }
+
+            lock.lock()?;
+        }
+        Err(TryLockError::Error(error)) => return Err(error),
+    }
+
+    *held = Some(lock);
+
+    Ok(())
 }
 
 /// Opens every folder under `path` again, since a run stopped while a test
