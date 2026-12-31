@@ -167,7 +167,42 @@ fn only_these_targets_are_unsafe_or_protected() {
             "docker/unused Unsafe",
             "flatpak/leftovers Protected",
             "jetbrains/cache Unsafe",
+            "kdenlive/proxy Unsafe",
             "trash/home-trash Unsafe",
+            "winetricks/cache Unsafe",
+        ]
+    );
+}
+
+/// `purga clean cache` takes every definition tagged `cache`, so a tag added
+/// by mistake puts a slow or lossy target into the weekly run.
+#[test]
+fn only_these_definitions_stay_out_of_the_cache_tag() {
+    let built_in = definitions::built_in_definitions();
+    let mut untagged: Vec<&str> = built_in
+        .iter()
+        .filter(|definition| !definition.tags.iter().any(|tag| tag == "cache"))
+        .map(|definition| definition.id.as_str())
+        .collect();
+
+    untagged.sort_unstable();
+
+    assert_eq!(
+        untagged,
+        [
+            "adobe-media-cache",
+            "apt",
+            "claude-code",
+            "coredump",
+            "docker",
+            "flatpak",
+            "journald",
+            "kdenlive",
+            "mesa",
+            "nix",
+            "nvidia",
+            "projects",
+            "trash",
         ]
     );
 }
@@ -883,6 +918,8 @@ fn only_these_owners_hold_a_target_back() {
             r#"cargo/registry-cache Process("cargo")"#,
             r#"cargo/registry-src Process("cargo")"#,
             r#"cargo/git-checkouts Process("cargo")"#,
+            r#"chromium/cache Process("chromium")"#,
+            r#"chromium/cache Process("chromium-browser")"#,
             r#"cocoapods/cache Command("bin/pod ")"#,
             r#"cocoapods/cache Command("ruby -S pod ")"#,
             r#"cypress/cache Process("Cypress")"#,
@@ -891,10 +928,17 @@ fn only_these_owners_hold_a_target_back() {
             r#"epic-games-launcher/windows-web-cache Command("EpicGamesLauncher")"#,
             r#"epic-games-launcher/windows-web-cache-4147 Command("EpicGamesLauncher")"#,
             r#"epic-games-launcher/windows-web-cache-4430 Command("EpicGamesLauncher")"#,
+            r#"google-chrome/cache Process("chrome")"#,
             r#"helm/cache Process("helm")"#,
             r#"homebrew/cache Command("Homebrew/brew.sh")"#,
             r#"homebrew/cache Command("Homebrew/brew.rb")"#,
             r#"jetbrains/cache Command("JetBrains")"#,
+            r#"kdenlive/proxy Process("kdenlive")"#,
+            r#"kdenlive/proxy Process("kdenlive_render")"#,
+            r#"kicad/models Process("kicad")"#,
+            r#"kicad/models Process("pcbnew")"#,
+            r#"kicad/models Process("kicad-cli")"#,
+            r#"kicad/models Process("eeschema")"#,
             r#"mise/cache Process("mise")"#,
             r#"nix/eval-cache Process("nix")"#,
             r#"node-gyp/cache Command("node-gyp")"#,
@@ -936,6 +980,11 @@ fn only_these_owners_hold_a_target_back() {
             r#"virtualenv/cache Command("-mtox")"#,
             r#"virtualenv/cache Command("poetry ")"#,
             r#"virtualenv/cache Command("hatch ")"#,
+            r#"vscode-cpptools/cache Process("cpptools")"#,
+            r#"wine/add-ons Process("wineserver")"#,
+            r#"wine/add-ons Process("wineserver32")"#,
+            r#"wine/add-ons Process("wineserver64")"#,
+            r#"winetricks/cache Process("winetricks")"#,
             r#"xcode/derived-data Process("Xcode")"#,
             r#"xcode/derived-data Process("xcodebuild")"#,
             r#"yarn/cache Command("yarn")"#,
@@ -1288,6 +1337,134 @@ fn homebrew_offers_its_download_cache_unless_brew_runs() -> TestResult {
             delete(cache.join("downloads")),
         ]
     );
+
+    Ok(())
+}
+
+#[test]
+fn linux_app_caches_are_offered_where_each_app_keeps_them() -> TestResult {
+    let home = home("built-in-linux-apps")?;
+    let cache = home.join(".cache");
+
+    let mut host = FakeHost::new(&home);
+    host.operating_system = Os::Linux;
+
+    for (entity, target, folder) in [
+        ("google-chrome", "cache", "google-chrome"),
+        ("chromium", "cache", "chromium"),
+        ("wine", "add-ons", "wine"),
+        ("winetricks", "cache", "winetricks"),
+        ("vscode-cpptools", "cache", "vscode-cpptools"),
+    ] {
+        write(&cache.join(folder).join("blob"), "x")?;
+
+        assert_eq!(
+            offered(&scan(&host), entity, target),
+            [delete(cache.join(folder))],
+            "{entity}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn chromium_keeps_its_cache_while_it_runs_under_either_name() -> TestResult {
+    let home = home("built-in-chromium-running")?;
+    let cache = home.join(".cache/chromium");
+    write(&cache.join("blob"), "x")?;
+
+    let mut host = FakeHost::new(&home);
+    host.operating_system = Os::Linux;
+
+    assert_eq!(offered(&scan(&host), "chromium", "cache"), [delete(cache)]);
+
+    // The kernel keeps 15 bytes of `chromium-browser`, the name some distributions ship.
+    for name in ["chromium", "chromium-browse"] {
+        host.processes = Some(vec![Process {
+            name: String::from(name),
+            command_line: String::new(),
+        }]);
+
+        assert_eq!(offered(&scan(&host), "chromium", "cache"), [], "{name}");
+    }
+
+    Ok(())
+}
+
+#[test]
+fn mesa_offers_each_shader_cache_entry_alone() -> TestResult {
+    let home = home("built-in-mesa")?;
+    let cache = home.join(".cache");
+
+    let mut host = FakeHost::new(&home);
+    host.operating_system = Os::Linux;
+
+    for (target, folder) in [
+        ("cache", "mesa_shader_cache"),
+        ("database", "mesa_shader_cache_db"),
+        ("single-file", "mesa_shader_cache_sf"),
+    ] {
+        let entry = cache.join(folder).join("a1");
+        write(&entry.join("blob"), "x")?;
+
+        assert_eq!(offered(&scan(&host), "mesa", target), [delete(entry)]);
+    }
+
+    Ok(())
+}
+
+#[test]
+fn kicad_offers_only_the_3d_model_cache_of_each_version() -> TestResult {
+    let home = home("built-in-kicad")?;
+    let kicad = home.join(".cache/kicad");
+    write(&kicad.join("9.0/3d/model.3dc"), "x")?;
+    write(&kicad.join("8.0/3d/model.3dc"), "x")?;
+
+    // The rest of a version's folder holds downloaded add-on lists, which stay.
+    write(&kicad.join("9.0/pcm/repository.json"), "x")?;
+
+    let mut host = FakeHost::new(&home);
+    host.operating_system = Os::Linux;
+
+    let mut models = offered(&scan(&host), "kicad", "models");
+    models.sort_by_key(|action| format!("{action:?}"));
+    assert_eq!(
+        models,
+        [delete(kicad.join("8.0/3d")), delete(kicad.join("9.0/3d"))]
+    );
+
+    host.processes = Some(vec![Process {
+        name: String::from("pcbnew"),
+        command_line: String::from("/usr/bin/pcbnew board.kicad_pcb"),
+    }]);
+
+    assert_eq!(offered(&scan(&host), "kicad", "models"), []);
+
+    Ok(())
+}
+
+#[test]
+fn kdenlive_offers_each_proxy_clip_unless_kdenlive_runs() -> TestResult {
+    let home = home("built-in-kdenlive")?;
+    let kdenlive = home.join(".cache/kdenlive");
+    let clip = kdenlive.join("proxy/clip.mkv");
+    write(&clip, "x")?;
+
+    // Titles and LUTs share the folder and stay.
+    write(&kdenlive.join("titles/title.kdenlivetitle"), "x")?;
+
+    let mut host = FakeHost::new(&home);
+    host.operating_system = Os::Linux;
+
+    assert_eq!(offered(&scan(&host), "kdenlive", "proxy"), [delete(clip)]);
+
+    host.processes = Some(vec![Process {
+        name: String::from("kdenlive"),
+        command_line: String::from("/usr/bin/kdenlive"),
+    }]);
+
+    assert_eq!(offered(&scan(&host), "kdenlive", "proxy"), []);
 
     Ok(())
 }

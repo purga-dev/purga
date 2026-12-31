@@ -1,0 +1,32 @@
+schema: 1
+id: wine
+kind: application
+name: Wine
+tags: [wine, games, cache]
+detect:
+  any:
+    - path: "{cache}/wine"
+
+targets:
+  # Where Wine keeps the Mono and Gecko installers it downloads, and the dialog
+  #  that downloads them again only once the user presses Install.
+  #  https://github.com/wine-mirror/wine/blob/4b6832c74120862389b8a273a68a00efd1fbc288/dlls/appwiz.cpl/addons.c#L327-L362
+  #  https://github.com/wine-mirror/wine/blob/4b6832c74120862389b8a273a68a00efd1fbc288/dlls/appwiz.cpl/addons.c#L750-L754
+  - id: add-ons
+    label: Downloaded add-on installers
+    description: >-
+      The Mono and Gecko installers Wine downloaded for new Windows prefixes.
+      When the next new prefix needs them, Wine asks before it downloads them
+      again.
+    risk: risky
+    os: [linux]
+
+    # Debian names the server `wineserver32` or `wineserver64`.
+    #  https://salsa.debian.org/wine-team/wine/-/blob/217e2e3c498d4b66350991c1bc806445e7fa6991/debian/rules#L187
+    owners:
+      - process: wineserver
+      - process: wineserver32
+      - process: wineserver64
+    select:
+      path: "{cache}/wine"
+    clean: delete

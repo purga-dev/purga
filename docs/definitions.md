@@ -2,7 +2,7 @@
 
 What `purga` can clean lives in YAML files, one per app or tool. The built-in ones cover:
 
-- Apps and games: the NVIDIA shader caches, the Epic Games Launcher and the Adobe media cache.
+- Apps and games, such as the Chrome and Chromium browsers, the Mesa and NVIDIA shader caches, Wine, Kdenlive, the Epic Games Launcher and the Adobe media cache.
 - Package caches, such as `npm`, `pip`, `uv`, `cargo`, `go`, Homebrew and CocoaPods, and the build data of Xcode.
 - Docker, Flatpak, Nix, the systemd journal, core dumps, project build directories and more.
 
