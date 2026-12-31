@@ -1,0 +1,55 @@
+schema: 1
+id: edge
+kind: application
+name: Microsoft Edge
+tags: [browser, cache]
+detect:
+  any:
+    - path: "{cache}/microsoft-edge"
+    - path: "{cache}/microsoft-edge-beta"
+    - path: "{cache}/microsoft-edge-dev"
+
+targets:
+  # One cache folder per release channel, named like the profile folder in
+  #  `~/.config` and holding one folder per profile.
+  #  https://learn.microsoft.com/en-us/microsoft-edge/web-ai/devtools-mcp-server#user-data-directory-for-each-edge-channel
+  #  https://github.com/chromium/chromium/blob/7f412373b1ea4c81015118c28c4186f38c8ddc6f/docs/user_data_dir.md?plain=1#L207-L222
+  - id: cache
+    label: Browser cache
+    description: &web-cache >-
+      Pages, images and scripts Edge keeps to open sites faster. Sites open a
+      little slower until it fills again. Passwords, history and open tabs
+      stay.
+    risk: safe
+    os: [linux]
+
+    # The browser runs as `msedge`.
+    #  https://github.com/flathub/com.microsoft.Edge/blob/7c43c76827fa4e2904cd0719982aa42fab8a50b2/cobalt.ini#L2
+    owners: &browser
+      - process: msedge
+    select:
+      children:
+        dir: "{cache}/microsoft-edge"
+    clean: delete
+
+  - id: beta-cache
+    label: Browser cache of Edge Beta
+    description: *web-cache
+    risk: safe
+    os: [linux]
+    owners: *browser
+    select:
+      children:
+        dir: "{cache}/microsoft-edge-beta"
+    clean: delete
+
+  - id: dev-cache
+    label: Browser cache of Edge Dev
+    description: *web-cache
+    risk: safe
+    os: [linux]
+    owners: *browser
+    select:
+      children:
+        dir: "{cache}/microsoft-edge-dev"
+    clean: delete
