@@ -1,0 +1,23 @@
+schema: 1
+id: vscode-cpptools
+kind: toolchain
+name: C/C++ extension for Visual Studio Code
+tags: [cpp, cache, dev]
+detect:
+  any:
+    - path: "{cache}/vscode-cpptools"
+
+targets:
+  # https://github.com/microsoft/vscode-cpptools/blob/5eb1cfab60e584978bb7bb6ea5f31fa38d829900/Extension/package.nls.json#L607
+  - id: cache
+    label: IntelliSense cache
+    description: >-
+      Precompiled headers the extension made for code completion. It makes them
+      again when a C or C++ file opens.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: cpptools
+    select:
+      path: "{cache}/vscode-cpptools"
+    clean: delete

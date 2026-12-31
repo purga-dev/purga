@@ -1,0 +1,27 @@
+schema: 1
+id: chromium
+kind: application
+name: Chromium
+tags: [browser, cache]
+detect:
+  any:
+    - path: "{cache}/chromium"
+
+targets:
+  # The browser's cache folder, apart from the profile in `~/.config`.
+  #  https://github.com/chromium/chromium/blob/7f412373b1ea4c81015118c28c4186f38c8ddc6f/docs/user_data_dir.md?plain=1#L69-L78
+  #  https://github.com/chromium/chromium/blob/7f412373b1ea4c81015118c28c4186f38c8ddc6f/docs/user_data_dir.md?plain=1#L207-L216
+  - id: cache
+    label: Browser cache
+    description: >-
+      Pages, images and scripts Chromium keeps to open sites faster. Sites open
+      a little slower until it fills again. Passwords, history and open tabs
+      stay.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: chromium
+      - process: chromium-browser
+    select:
+      path: "{cache}/chromium"
+    clean: delete

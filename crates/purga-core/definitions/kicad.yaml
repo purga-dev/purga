@@ -1,0 +1,34 @@
+schema: 1
+id: kicad
+kind: application
+name: KiCad
+tags: [kicad, cache]
+detect:
+  any:
+    - path: "{cache}/kicad"
+
+targets:
+  # One folder per KiCad version, each with its 3D model cache. The rest of
+  #  that folder holds downloaded add-on lists and Python, so it stays.
+  #  https://github.com/KiCad/kicad-source-mirror/blob/f21d8cb466e1b93db1de97d8629c91865d6eb773/common/paths.cpp#L439-L456
+  #  https://github.com/KiCad/kicad-source-mirror/blob/f21d8cb466e1b93db1de97d8629c91865d6eb773/3d-viewer/3d_cache/3d_cache.cpp#L491-L492
+  #  The schematic editor run on its own opens the footprint picker, and its 3D
+  #  view, inside its own process.
+  #  https://github.com/KiCad/kicad-source-mirror/blob/f21d8cb466e1b93db1de97d8629c91865d6eb773/eeschema/sch_edit_frame.cpp#L1744-L1748
+  - id: models
+    label: 3D model cache
+    description: >-
+      3D models of parts KiCad converted for its 3D view. It converts them again
+      the next time a board shows in 3D.
+    risk: safe
+    os: [linux]
+    owners:
+      - process: kicad
+      - process: pcbnew
+      - process: kicad-cli
+      - process: eeschema
+    select:
+      children:
+        dir: "{cache}/kicad"
+        join: 3d
+    clean: delete

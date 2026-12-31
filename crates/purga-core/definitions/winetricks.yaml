@@ -1,0 +1,29 @@
+schema: 1
+id: winetricks
+kind: application
+name: Winetricks
+tags: [wine, games, cache]
+detect:
+  any:
+    - program: winetricks
+    - path: "{cache}/winetricks"
+
+targets:
+  # Where Winetricks keeps its downloads, and the few installers it cannot
+  #  download, which the user puts there by hand.
+  #  https://github.com/Winetricks/winetricks/blob/cee3f9a8dccb085f0a432dfa27fc5a20064f2700/src/winetricks.1#L175-L176
+  #  https://github.com/Winetricks/winetricks/blob/cee3f9a8dccb085f0a432dfa27fc5a20064f2700/src/winetricks#L1860-L1892
+  - id: cache
+    label: Downloaded installers
+    description: >-
+      Runtimes, fonts and other installers Winetricks downloaded for Windows
+      programs. It downloads most of them again the next time it installs
+      one, but an installer you downloaded yourself and put here is gone for
+      good.
+    risk: unsafe
+    os: [linux]
+    owners:
+      - process: winetricks
+    select:
+      path: "{cache}/winetricks"
+    clean: delete

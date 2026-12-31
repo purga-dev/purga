@@ -1,0 +1,49 @@
+schema: 1
+id: mesa
+kind: system
+name: Mesa shader caches
+
+# No `cache` tag: after a clean every game stutters while it compiles its
+#  shaders again, so `purga clean --yes cache` on a weekly schedule leaves it alone.
+tags: [mesa, gpu, games]
+detect:
+  any:
+    - path: "{cache}/mesa_shader_cache"
+    - path: "{cache}/mesa_shader_cache_db"
+    - path: "{cache}/mesa_shader_cache_sf"
+
+# Mesa keeps one of three caches, by the kind it is set to use.
+#  https://gitlab.freedesktop.org/mesa/mesa/-/blob/58359c2840f33668cfa6b007a87f7e31a9552930/docs/envvars.rst#L216-277
+targets:
+  - id: cache
+    label: OpenGL and Vulkan shader cache
+    description: &description >-
+      Shaders the Mesa graphics driver compiled for games and other programs.
+      Each one compiles them again on its next start, which can stutter for a
+      while.
+    risk: safe
+    os: [linux]
+    select:
+      children:
+        dir: "{cache}/mesa_shader_cache"
+    clean: delete
+
+  - id: database
+    label: OpenGL and Vulkan shader cache in one database
+    description: *description
+    risk: safe
+    os: [linux]
+    select:
+      children:
+        dir: "{cache}/mesa_shader_cache_db"
+    clean: delete
+
+  - id: single-file
+    label: OpenGL and Vulkan shader cache in one file
+    description: *description
+    risk: safe
+    os: [linux]
+    select:
+      children:
+        dir: "{cache}/mesa_shader_cache_sf"
+    clean: delete
