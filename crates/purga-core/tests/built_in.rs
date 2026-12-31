@@ -978,6 +978,18 @@ const OWNERS: &[&str] = &[
     r#"prismlauncher/cache Process("prismlauncher")"#,
     r#"prismlauncher/flatpak-cache Process("prismlauncher")"#,
     r#"pyright/cache Command("pyright")"#,
+    r#"telegram/cache Process("Telegram")"#,
+    r#"telegram/cache Process("telegram-desktop")"#,
+    r#"telegram/cache Process(".Telegram-wrapped")"#,
+    r#"telegram/media-cache Process("Telegram")"#,
+    r#"telegram/media-cache Process("telegram-desktop")"#,
+    r#"telegram/media-cache Process(".Telegram-wrapped")"#,
+    r#"telegram/flatpak-cache Process("Telegram")"#,
+    r#"telegram/flatpak-cache Process("telegram-desktop")"#,
+    r#"telegram/flatpak-cache Process(".Telegram-wrapped")"#,
+    r#"telegram/flatpak-media-cache Process("Telegram")"#,
+    r#"telegram/flatpak-media-cache Process("telegram-desktop")"#,
+    r#"telegram/flatpak-media-cache Process(".Telegram-wrapped")"#,
     r#"terraform/plugin-cache Process("terraform")"#,
     r#"terragrunt/global-cache Process("terragrunt")"#,
     r#"thunderbird/cache Process("thunderbird")"#,
@@ -1715,6 +1727,77 @@ fn mozilla_and_chromium_caches_are_offered_profile_by_profile_unless_the_app_run
             [],
             "{entity}/{target}"
         );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn telegram_caches_are_offered_account_by_account_unless_telegram_runs() -> TestResult {
+    for (target, tdata, folder, process) in [
+        (
+            "cache",
+            ".local/share/TelegramDesktop/tdata",
+            "cache",
+            "Telegram",
+        ),
+        (
+            "cache",
+            ".local/share/TelegramDesktop/tdata",
+            "cache",
+            ".Telegram-wrapp",
+        ),
+        (
+            "media-cache",
+            ".local/share/TelegramDesktop/tdata",
+            "media_cache",
+            "telegram-deskto",
+        ),
+        (
+            "flatpak-cache",
+            ".var/app/org.telegram.desktop/data/TelegramDesktop/tdata",
+            "cache",
+            "Telegram",
+        ),
+        (
+            "flatpak-media-cache",
+            ".var/app/org.telegram.desktop/data/TelegramDesktop/tdata",
+            "media_cache",
+            "telegram-desktop",
+        ),
+    ] {
+        let home = home(&format!("built-in-telegram-{target}"))?;
+        let tdata = home.join(tdata);
+
+        write(&tdata.join("user_data").join(folder).join("binlog"), "x")?;
+        write(&tdata.join("user_data#2").join(folder).join("binlog"), "x")?;
+        write(&tdata.join("D877F783D5D3EF8C/maps"), "x")?;
+        write(&tdata.join("webview/cache/blob"), "x")?;
+
+        let mut host = FakeHost::new(&home);
+        host.operating_system = Os::Linux;
+
+        let mut expected = vec![
+            delete(tdata.join("user_data").join(folder)),
+            delete(tdata.join("user_data#2").join(folder)),
+        ];
+
+        if folder == "cache" {
+            expected.push(delete(tdata.join("webview/cache")));
+        }
+
+        assert_eq!(
+            offered(&scan(&host), "telegram", target),
+            expected,
+            "{target}"
+        );
+
+        host.processes = Some(vec![Process {
+            name: String::from(process),
+            command_line: String::new(),
+        }]);
+
+        assert_eq!(offered(&scan(&host), "telegram", target), [], "{target}");
     }
 
     Ok(())
