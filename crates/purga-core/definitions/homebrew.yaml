@@ -1,0 +1,36 @@
+schema: 1
+id: homebrew
+kind: toolchain
+name: Homebrew
+tags: [dev, cache]
+detect:
+  any:
+    - path: "{cache}/Homebrew"
+
+targets:
+  # Homebrew calls this folder its download cache, `~/Library/Caches/Homebrew`
+  #  on macOS and `$XDG_CACHE_HOME/Homebrew` or `~/.cache/Homebrew` on Linux,
+  #  where it also keeps build logs. A cache moved with `HOMEBREW_CACHE` isn't
+  #  followed, since the variable could name a folder of the user's.
+  #  `brew` runs `brew.sh`, whose update downloads package lists here, then
+  #  Ruby on `brew.rb`, which downloads the rest.
+  #  https://github.com/Homebrew/brew/blob/eff6d9cb86aa02f182efb92a49622eb89aa335fe/Library/Homebrew/env_config.rb#L238-L242
+  #  https://github.com/Homebrew/brew/blob/eff6d9cb86aa02f182efb92a49622eb89aa335fe/Library/Homebrew/utils/os.sh#L60-L62
+  #  https://github.com/Homebrew/brew/blob/eff6d9cb86aa02f182efb92a49622eb89aa335fe/bin/brew#L347
+  #  https://github.com/Homebrew/brew/blob/eff6d9cb86aa02f182efb92a49622eb89aa335fe/Library/Homebrew/brew.sh#L718-L724
+  #  https://github.com/Homebrew/brew/blob/eff6d9cb86aa02f182efb92a49622eb89aa335fe/Library/Homebrew/cmd/update.sh#L434-L443
+  - id: cache
+    label: Download cache
+    description: >-
+      Bottles, cask installers and package lists Homebrew downloaded, and on
+      Linux its build logs. Apps and tools it installed stay. The next install
+      or upgrade downloads what it needs again.
+    risk: safe
+    os: [linux, macos]
+    owners:
+      - command: Homebrew/brew.sh
+      - command: Homebrew/brew.rb
+    select:
+      children:
+        dir: "{cache}/Homebrew"
+    clean: delete

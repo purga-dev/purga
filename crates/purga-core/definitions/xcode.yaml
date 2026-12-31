@@ -1,0 +1,28 @@
+schema: 1
+id: xcode
+kind: toolchain
+name: Xcode
+tags: [dev, cache]
+detect:
+  any:
+    - path: "{home}/Library/Developer/Xcode/DerivedData"
+
+targets:
+  # Apple's help names this folder and says it "can be re-created at any time
+  #  from your source files". Archives sit in a sibling folder and stay.
+  #  https://help.apple.com/xcode/mac/current/en.lproj/deva52afe8a4.html
+  - id: derived-data
+    label: Derived data
+    description: >-
+      Build products, indexes and logs Xcode keeps for each project. The next
+      build of a project is a full build, and Xcode indexes it again.
+    risk: risky
+    os: [macos]
+    age_days: 7
+    owners:
+      - process: Xcode
+      - process: xcodebuild
+    select:
+      children:
+        dir: "{home}/Library/Developer/Xcode/DerivedData"
+    clean: delete
