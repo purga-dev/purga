@@ -555,7 +555,18 @@ impl Scanner<'_> {
         };
 
         let output = self.tool_output(&unlisted.listed_by)?;
-        let listed = listed_lines(&output);
+        let resolved: Vec<_> = listed_lines(&output)
+            .into_iter()
+            .map(Path::new)
+            .filter(|line| line.is_absolute())
+            .flat_map(walk_links)
+            .collect();
+
+        let listed: Vec<_> = listed_lines(&output)
+            .into_iter()
+            .filter_map(|line| Path::new(line).file_name())
+            .collect();
+
         if listed.is_empty() {
             return Err(Reason::ToolFailed {
                 message: String::from("it listed nothing to keep"),
@@ -567,7 +578,12 @@ impl Scanner<'_> {
             .filter(|entry| {
                 entry
                     .file_name()
-                    .is_some_and(|name| !listed.contains(&&*name.to_string_lossy()))
+                    .is_some_and(|name| !listed.contains(&name))
+            })
+            .filter(|entry| {
+                !entry
+                    .canonicalize()
+                    .is_ok_and(|entry| resolved.iter().any(|kept| kept.starts_with(&entry)))
             })
             .map(|entry| path_candidate(entry, clean))
             .collect())
@@ -941,6 +957,54 @@ fn file_bytes(mut pending: Vec<PathBuf>) -> u64 {
 
     total
 }
+
+/// Where each link on the path lies, each folder a `..` leaves and the last
+/// folder of it that exists, resolved part by part as the system does; a loop
+/// stops after `LINK_LIMIT` links.
+fn walk_links(path: &Path) -> Vec<PathBuf> {
+    let mut walked = Vec::new();
+    let mut links_left = LINK_LIMIT;
+    let mut folder = PathBuf::new();
+    let mut rest = path.to_path_buf();
+
+    loop {
+        let mut parts = rest.components();
+        let Some(part) = parts.next() else {
+            break;
+        };
+
+        let after = parts.as_path().to_path_buf();
+        let next = folder.join(part);
+
+        if part == Component::ParentDir {
+            walked.extend(folder.canonicalize());
+        }
+
+        if let Ok(target) = next.read_link() {
+            let Some(left) = links_left.checked_sub(1) else {
+                break;
+            };
+
+            links_left = left;
+            walked.extend(folder.canonicalize().map(|real| real.join(part)));
+            rest = target.join(after);
+            continue;
+        }
+
+        if next.symlink_metadata().is_err() {
+            break;
+        }
+
+        folder = next;
+        rest = after;
+    }
+
+    walked.extend(folder.canonicalize());
+
+    walked
+}
+
+const LINK_LIMIT: u8 = 40;
 
 /// The trimmed, non-empty lines of a tool's output, sorted and unique.
 fn listed_lines(output: &str) -> Vec<&str> {
