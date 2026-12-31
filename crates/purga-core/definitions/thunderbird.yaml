@@ -1,0 +1,37 @@
+schema: 1
+id: thunderbird
+kind: application
+name: Thunderbird
+tags: [mail, cache]
+detect:
+  any:
+    - path: "{cache}/thunderbird"
+
+targets:
+  # Thunderbird keeps the local half of each profile under the cache folder,
+  #  named after its profile folder, which Mozilla says can be lost without
+  #  consequences. Mail and accounts stay in the profile folder under
+  #  `~/.thunderbird`, or `~/.config/thunderbird` on a new install.
+  #  https://github.com/mozilla/releases-comm-central/blob/118bd1476e8fcf0294a616569635e9ae052eff94/mail/moz.configure#L258-L261
+  #  https://github.com/mozilla-firefox/firefox/blob/e98bc733c15b7b6ca977d39f3c22e1f0e88676e5/toolkit/xre/nsXREDirProvider.cpp#L1188-L1192
+  #  https://github.com/mozilla-firefox/firefox/blob/e98bc733c15b7b6ca977d39f3c22e1f0e88676e5/toolkit/xre/nsXREDirProvider.cpp#L1643-L1655
+  #  https://github.com/mozilla-firefox/firefox/blob/e98bc733c15b7b6ca977d39f3c22e1f0e88676e5/toolkit/xre/nsXREDirProvider.cpp#L1547-L1556
+  - id: cache
+    label: Mail app cache
+    description: >-
+      Images and web content Thunderbird keeps to show mail and pages faster.
+      They load again when needed. Your mail, accounts and contacts stay.
+    risk: safe
+    os: [linux]
+
+    # nixpkgs starts Thunderbird through a wrapper that renames the real
+    #  program to `.thunderbird-wrapped`, which Linux shows cut to 15 bytes.
+    #  https://github.com/NixOS/nixpkgs/blob/0a961f2ba865a8881a7689536f72d7a37a9b0c9b/pkgs/build-support/setup-hooks/make-wrapper.sh#L233
+    owners:
+      - process: thunderbird
+      - process: thunderbird-bin
+      - process: .thunderbird-wrapped
+    select:
+      children:
+        dir: "{cache}/thunderbird"
+    clean: delete

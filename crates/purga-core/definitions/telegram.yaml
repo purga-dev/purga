@@ -1,0 +1,91 @@
+schema: 1
+id: telegram
+kind: application
+name: Telegram
+tags: [chat, cache]
+detect:
+  any:
+    - path: "{data}/TelegramDesktop/tdata"
+    - path: "{home}/.var/app/org.telegram.desktop/data/TelegramDesktop/tdata"
+
+targets:
+  # Each signed in account keeps two caches in its own `user_data` folder,
+  #  which Telegram's own "Clear" button empties, while chats and the sign
+  #  in stay. Beside the accounts, `webview` holds the first account's mini
+  #  apps and `webview-tonsite` the TON sites pages, both under `cache`.
+  #  Other accounts keep their mini apps in `wvbots`, which stays.
+  #  https://github.com/telegramdesktop/tdesktop/blob/a532622be61ffb811c34311583c9fd4828786833/Telegram/SourceFiles/storage/storage_account.cpp#L3587-L3612
+  #  https://github.com/telegramdesktop/tdesktop/blob/a532622be61ffb811c34311583c9fd4828786833/Telegram/SourceFiles/storage/storage_account.cpp#L3891-L3894
+  #  https://github.com/desktop-app/lib_webview/blob/0948a2996df1733dc71f9374cef67347700ecb24/webview/platform/linux/webview_linux_webkitgtk.cpp#L977-L979
+  #  https://github.com/telegramdesktop/tdesktop/blob/a532622be61ffb811c34311583c9fd4828786833/Telegram/SourceFiles/platform/linux/specific_linux.cpp#L714-L729
+  #  https://github.com/telegramdesktop/tdesktop/blob/a532622be61ffb811c34311583c9fd4828786833/Telegram/SourceFiles/core/launcher.cpp#L346
+  #  https://github.com/telegramdesktop/tdesktop/blob/a532622be61ffb811c34311583c9fd4828786833/Telegram/SourceFiles/storage/storage_account.cpp#L136-L142
+  #  https://github.com/telegramdesktop/tdesktop/blob/a532622be61ffb811c34311583c9fd4828786833/Telegram/SourceFiles/storage/storage_account.cpp#L1889-L1893
+  #  https://github.com/telegramdesktop/tdesktop/blob/a532622be61ffb811c34311583c9fd4828786833/Telegram/SourceFiles/settings/sections/settings_local_storage.cpp#L1763-L1767
+  - id: cache
+    label: Photos, files and mini apps cache
+    description: &cache >-
+      Photos, stickers and files Telegram keeps after showing them, and the
+      pages of mini apps. They download again when you open them. Chats and
+      your sign in stay.
+    risk: safe
+    os: [linux]
+
+    # Debian names the app `telegram-desktop`. nixpkgs starts Telegram through
+    #  a wrapper that renames the real program to `.Telegram-wrapped`, which
+    #  Linux shows cut to 15 bytes.
+    #  https://packages.debian.org/bookworm/amd64/telegram-desktop/filelist
+    #  https://github.com/NixOS/nixpkgs/blob/0a961f2ba865a8881a7689536f72d7a37a9b0c9b/pkgs/build-support/setup-hooks/make-wrapper.sh#L233
+    owners: &telegram
+      - process: Telegram
+      - process: telegram-desktop
+      - process: .Telegram-wrapped
+    select:
+      children:
+        dir: "{data}/TelegramDesktop/tdata"
+        join: cache
+    clean: delete
+
+  # The second cache holds the large files.
+  #  https://github.com/telegramdesktop/tdesktop/blob/a532622be61ffb811c34311583c9fd4828786833/Telegram/SourceFiles/storage/storage_account.cpp#L1925-L1929
+  - id: media-cache
+    label: Videos and voice messages cache
+    description: &media-cache >-
+      Videos, voice messages and animated stickers Telegram keeps after
+      playing them. They download again when you play them. Chats and your
+      sign in stay.
+    risk: safe
+    os: [linux]
+    owners: *telegram
+    select:
+      children:
+        dir: "{data}/TelegramDesktop/tdata"
+        join: media_cache
+    clean: delete
+
+  # The Flatpak copy keeps its data folder inside its own app folder.
+  #  https://github.com/flatpak/flatpak-docs/blob/5a6b0c1df0921e503b75b2f6e4bdf335404c0989/docs/conventions.rst?plain=1#L377-L379
+  #  https://github.com/flathub/org.telegram.desktop/blob/69eaad9b9b056e5a88988313ea107c328578148e/org.telegram.desktop.yml#L1-L5
+  - id: flatpak-cache
+    label: Photos, files and mini apps cache of the Flatpak copy
+    description: *cache
+    risk: safe
+    os: [linux]
+    owners: *telegram
+    select:
+      children:
+        dir: "{home}/.var/app/org.telegram.desktop/data/TelegramDesktop/tdata"
+        join: cache
+    clean: delete
+
+  - id: flatpak-media-cache
+    label: Videos and voice messages cache of the Flatpak copy
+    description: *media-cache
+    risk: safe
+    os: [linux]
+    owners: *telegram
+    select:
+      children:
+        dir: "{home}/.var/app/org.telegram.desktop/data/TelegramDesktop/tdata"
+        join: media_cache
+    clean: delete
