@@ -72,6 +72,7 @@ nav:
       - definitions.md
       - files.md
 
+  - Contribute: contributing.md
   - Changelog: changelog.md
 
 markdown_extensions:
