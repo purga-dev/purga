@@ -1,0 +1,55 @@
+schema: 1
+id: discord
+kind: application
+name: Discord
+tags: [chat, cache]
+detect:
+  any:
+    - path: "{data}/discord"
+
+targets:
+  # Discord's help page names this folder as the cache to clear. Discord
+  #  runs on Chromium, which keeps its web cache there. Its program file
+  #  is `Discord.exe`.
+  #  https://support.discord.com/hc/en-us/articles/31623498041623
+  #  https://github.com/electron/electron/blob/79433861fe10e4f7841153461fd3778b400a4c0b/shell/browser/net/network_context_service.cc#L95
+  #  https://github.com/chromium/chromium/blob/670b6f192f4668d2ac2c06bd77ec3e4eeda7d648/chrome/common/chrome_constants.cc#L106
+  #  https://github.com/portapps/discord-portable/blob/6479d47888cb3aa4db0fffb329ca3b495c3d56d4/main.go#L55
+  - id: cache
+    label: Media cache
+    description: >-
+      Pictures, videos and files Discord saved from chats and servers. It
+      downloads them again when they are shown. Messages and the sign in stay.
+    risk: safe
+    os: [windows]
+    owners: &discord
+      - process: Discord
+    select:
+      path: "{data}/discord/Cache"
+    clean: delete
+
+  # https://github.com/chromium/chromium/blob/670b6f192f4668d2ac2c06bd77ec3e4eeda7d648/content/browser/storage_partition_impl.cc#L1533
+  - id: code-cache
+    label: Script cache
+    description: >-
+      Discord's own scripts, compiled for this computer. It compiles them again
+      on its next start, which then takes a little longer.
+    risk: safe
+    os: [windows]
+    owners: *discord
+    select:
+      path: "{data}/discord/Code Cache"
+    clean: delete
+
+  # https://github.com/chromium/chromium/blob/670b6f192f4668d2ac2c06bd77ec3e4eeda7d648/gpu/ipc/common/gpu_disk_cache_type.cc#L45-L46
+  - id: gpu-cache
+    label: Graphics cache
+    description: >-
+      Drawing code compiled for this computer's graphics card. Discord compiles
+      it again on its next start.
+    risk: safe
+    os: [windows]
+    owners: *discord
+    select:
+      path: "{data}/discord/GPUCache"
+    clean: delete

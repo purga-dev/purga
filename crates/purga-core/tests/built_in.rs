@@ -918,6 +918,9 @@ const OWNERS: &[&str] = &[
     r#"cocoapods/cache Command("bin/pod ")"#,
     r#"cocoapods/cache Command("ruby -S pod ")"#,
     r#"cypress/cache Process("Cypress")"#,
+    r#"discord/cache Process("Discord")"#,
+    r#"discord/code-cache Process("Discord")"#,
+    r#"discord/gpu-cache Process("Discord")"#,
     r#"discover/cache Process("plasma-discover")"#,
     r#"dolphin-emu/shaders Process("dolphin-emu")"#,
     r#"dolphin-emu/shaders Process("dolphin-emu-nogui")"#,
@@ -981,6 +984,9 @@ const OWNERS: &[&str] = &[
     r#"prismlauncher/cache Process("prismlauncher")"#,
     r#"prismlauncher/flatpak-cache Process("prismlauncher")"#,
     r#"pyright/cache Command("pyright")"#,
+    r#"signal/cache Process("Signal")"#,
+    r#"signal/code-cache Process("Signal")"#,
+    r#"signal/gpu-cache Process("Signal")"#,
     r#"telegram/cache Process("Telegram")"#,
     r#"telegram/cache Process("telegram-desktop")"#,
     r#"telegram/cache Process(".Telegram-wrapped")"#,
@@ -1013,6 +1019,10 @@ const OWNERS: &[&str] = &[
     r#"virtualenv/cache Command("poetry ")"#,
     r#"virtualenv/cache Command("hatch ")"#,
     r#"vscode-cpptools/cache Process("cpptools")"#,
+    r#"vscode/cache Process("Code")"#,
+    r#"vscode/code-cache Process("Code")"#,
+    r#"vscode/gpu-cache Process("Code")"#,
+    r#"vscode/compiled-code Process("Code")"#,
     r#"wine/add-ons Process("wineserver")"#,
     r#"wine/add-ons Process("wineserver32")"#,
     r#"wine/add-ons Process("wineserver64")"#,
@@ -1864,6 +1874,91 @@ fn unity_offers_its_package_cache_unless_the_editor_runs() -> TestResult {
         let editing = scan(&host);
 
         assert_eq!(offered(&editing, "unity", target), []);
+    }
+
+    Ok(())
+}
+
+#[test]
+fn chat_apps_and_the_editor_offer_their_chromium_caches_on_windows() -> TestResult {
+    let home = home("built-in-electron-apps")?;
+    let roaming = home.join("AppData/Roaming");
+
+    let mut windows = FakeHost::new(&home);
+    windows.operating_system = Os::Windows;
+    windows
+        .env
+        .insert(String::from("APPDATA"), roaming.display().to_string());
+
+    let apps = [
+        ("discord", "discord", "Discord"),
+        ("signal", "Signal", "Signal"),
+        ("vscode", "Code", "Code"),
+    ];
+
+    let targets = [
+        ("cache", "Cache"),
+        ("code-cache", "Code Cache"),
+        ("gpu-cache", "GPUCache"),
+        ("compiled-code", "CachedData"),
+    ];
+
+    for (_, folder, _) in apps {
+        for (_, cache) in targets {
+            write(&roaming.join(folder).join(cache).join("data_0"), "x")?;
+        }
+
+        write(
+            &roaming
+                .join(folder)
+                .join("Local Storage/leveldb/000003.log"),
+            "x",
+        )?;
+    }
+
+    let idle = scan(&windows);
+
+    for (entity, folder, _) in apps {
+        for (target, cache) in targets {
+            let expected = if target == "compiled-code" && entity != "vscode" {
+                Vec::new()
+            } else {
+                vec![delete(roaming.join(folder).join(cache))]
+            };
+
+            assert_eq!(
+                offered(&idle, entity, target),
+                expected,
+                "{entity}/{target}"
+            );
+        }
+    }
+
+    for (entity, _, process) in apps {
+        windows.processes = Some(vec![Process {
+            name: process.to_lowercase(),
+            command_line: format!(r"C:\Apps\{process}.exe"),
+        }]);
+
+        let running = scan(&windows);
+
+        for (target, _) in targets {
+            assert_eq!(offered(&running, entity, target), [], "{entity}/{target}");
+        }
+    }
+
+    let mut linux = FakeHost::new(&home);
+    linux.operating_system = Os::Linux;
+    linux
+        .env
+        .insert(String::from("XDG_DATA_HOME"), roaming.display().to_string());
+
+    let elsewhere = scan(&linux);
+
+    for (entity, _, _) in apps {
+        for (target, _) in targets {
+            assert_eq!(offered(&elsewhere, entity, target), [], "{entity}/{target}");
+        }
     }
 
     Ok(())

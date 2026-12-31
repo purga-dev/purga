@@ -1,0 +1,57 @@
+schema: 1
+id: signal
+kind: application
+name: Signal
+tags: [chat, cache]
+detect:
+  any:
+    - path: "{data}/Signal"
+
+targets:
+  # Signal's help page names its Windows folder. Signal runs on Chromium,
+  #  which keeps its web cache in `Cache` there. Messages and attachments
+  #  live in other folders, which stay. Its program file is named after the
+  #  product, `Signal.exe`.
+  #  https://support.signal.org/hc/en-us/articles/360007318591
+  #  https://github.com/electron/electron/blob/79433861fe10e4f7841153461fd3778b400a4c0b/shell/browser/net/network_context_service.cc#L95
+  #  https://github.com/chromium/chromium/blob/670b6f192f4668d2ac2c06bd77ec3e4eeda7d648/chrome/common/chrome_constants.cc#L106
+  #  https://github.com/signalapp/Signal-Desktop/blob/2ad75a9dd52da7ff64b042232400183c406ed4a3/package.json#L5
+  #  https://github.com/electron-userland/electron-builder/blob/941cc4013686a5ee9ce5ac10c24708c18c832176/packages/app-builder-lib/src/options/PlatformSpecificBuildOptions.ts#L348-L351
+  - id: cache
+    label: Web cache
+    description: >-
+      Pictures and files Signal's window saved to show them faster. It loads
+      them again when needed. Messages, attachments and the sign in stay.
+    risk: safe
+    os: [windows]
+    owners: &signal
+      - process: Signal
+    select:
+      path: "{data}/Signal/Cache"
+    clean: delete
+
+  # https://github.com/chromium/chromium/blob/670b6f192f4668d2ac2c06bd77ec3e4eeda7d648/content/browser/storage_partition_impl.cc#L1533
+  - id: code-cache
+    label: Script cache
+    description: >-
+      Signal's own scripts, compiled for this computer. It compiles them again
+      on its next start, which then takes a little longer.
+    risk: safe
+    os: [windows]
+    owners: *signal
+    select:
+      path: "{data}/Signal/Code Cache"
+    clean: delete
+
+  # https://github.com/chromium/chromium/blob/670b6f192f4668d2ac2c06bd77ec3e4eeda7d648/gpu/ipc/common/gpu_disk_cache_type.cc#L45-L46
+  - id: gpu-cache
+    label: Graphics cache
+    description: >-
+      Drawing code compiled for this computer's graphics card. Signal compiles
+      it again on its next start.
+    risk: safe
+    os: [windows]
+    owners: *signal
+    select:
+      path: "{data}/Signal/GPUCache"
+    clean: delete

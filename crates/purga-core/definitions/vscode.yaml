@@ -1,0 +1,73 @@
+schema: 1
+id: vscode
+kind: application
+name: Visual Studio Code
+tags: [editor, cache, dev]
+detect:
+  any:
+    - path: "{data}/Code"
+
+targets:
+  # The editor keeps its data in `%APPDATA%\Code`. It runs on Chromium,
+  #  which keeps its web cache in `Cache` there. Its program file is
+  #  `Code.exe`.
+  #  https://github.com/microsoft/vscode-docs/blob/98fd20ed40dfda56a143a4f10fa7f244e70ad07a/docs/setup/portable.md?plain=1#L86
+  #  https://github.com/electron/electron/blob/79433861fe10e4f7841153461fd3778b400a4c0b/shell/browser/net/network_context_service.cc#L95
+  #  https://github.com/chromium/chromium/blob/670b6f192f4668d2ac2c06bd77ec3e4eeda7d648/chrome/common/chrome_constants.cc#L106
+  #  https://github.com/microsoft/vscode-docs/blob/98fd20ed40dfda56a143a4f10fa7f244e70ad07a/docs/setup/portable.md?plain=1#L25
+  - id: cache
+    label: Web cache
+    description: >-
+      Pictures and pages the editor saved, such as extension icons. It
+      downloads them again when needed. Settings and open files stay.
+    risk: safe
+    os: [windows]
+    owners: &editor
+      - process: Code
+    select:
+      path: "{data}/Code/Cache"
+    clean: delete
+
+  # https://github.com/chromium/chromium/blob/670b6f192f4668d2ac2c06bd77ec3e4eeda7d648/content/browser/storage_partition_impl.cc#L1533
+  - id: code-cache
+    label: Script cache
+    description: >-
+      The editor's own scripts, compiled for this computer. It compiles them
+      again on its next start, which then takes a little longer.
+    risk: safe
+    os: [windows]
+    owners: *editor
+    select:
+      path: "{data}/Code/Code Cache"
+    clean: delete
+
+  # https://github.com/chromium/chromium/blob/670b6f192f4668d2ac2c06bd77ec3e4eeda7d648/gpu/ipc/common/gpu_disk_cache_type.cc#L45-L46
+  - id: gpu-cache
+    label: Graphics cache
+    description: >-
+      Drawing code compiled for this computer's graphics card. The editor
+      compiles it again on its next start.
+    risk: safe
+    os: [windows]
+    owners: *editor
+    select:
+      path: "{data}/Code/GPUCache"
+    clean: delete
+
+  # One folder per editor version, named after its commit. The editor
+  #  removes the folder of an old version itself, three months after it
+  #  last changed.
+  #  https://github.com/microsoft/vscode/blob/265d56eaa45c67b53bc9f31d62fff6b1ede676c3/src/mainImpl.ts#L681
+  #  https://github.com/microsoft/vscode/blob/265d56eaa45c67b53bc9f31d62fff6b1ede676c3/src/vs/code/electron-utility/sharedProcess/contrib/codeCacheCleaner.ts#L26-L28
+  - id: compiled-code
+    label: Compiled code of each version
+    description: >-
+      The editor's code compiled for this version and for the versions of the
+      last three months. The current version compiles its own again on its
+      next start, and old versions never use theirs again.
+    risk: safe
+    os: [windows]
+    owners: *editor
+    select:
+      path: "{data}/Code/CachedData"
+    clean: delete
