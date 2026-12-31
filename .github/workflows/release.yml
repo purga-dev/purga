@@ -23,9 +23,30 @@ jobs:
       - name: Check the tag against `Cargo.toml` and `docs/changelog.md`
         run: just release-check "$GITHUB_REF_NAME"
 
+  macos:
+    name: Test on macOS
+    needs: check
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup-just
+
+      - name: Test
+        run: just test
+
+      - name: Lint and test the app
+        run: just app
+
   build:
     name: Build (${{ matrix.target }})
-    needs: check
+    needs: [check, macos]
     strategy:
       matrix:
         include:
