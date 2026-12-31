@@ -980,6 +980,9 @@ const OWNERS: &[&str] = &[
     r#"pyright/cache Command("pyright")"#,
     r#"terraform/plugin-cache Process("terraform")"#,
     r#"terragrunt/global-cache Process("terragrunt")"#,
+    r#"thunderbird/cache Process("thunderbird")"#,
+    r#"thunderbird/cache Process("thunderbird-bin")"#,
+    r#"thunderbird/cache Process(".thunderbird-wrapped")"#,
     r#"uv/cache Process("uv")"#,
     r#"uv/cache Process("uvx")"#,
     r#"virtualenv/cache Command("bin/virtualenv")"#,
@@ -1635,7 +1638,7 @@ fn game_caches_leave_what_sits_beside_them() -> TestResult {
 }
 
 #[test]
-fn browser_caches_are_offered_profile_by_profile_unless_the_browser_runs() -> TestResult {
+fn mozilla_and_chromium_caches_are_offered_profile_by_profile_unless_the_app_runs() -> TestResult {
     for (entity, target, folder, process) in [
         (
             "brave",
@@ -1680,6 +1683,13 @@ fn browser_caches_are_offered_profile_by_profile_unless_the_browser_runs() -> Te
             "cache",
             ".cache/mozilla/firefox",
             "firefox-devedit",
+        ),
+        ("thunderbird", "cache", ".cache/thunderbird", "thunderbird"),
+        (
+            "thunderbird",
+            "cache",
+            ".cache/thunderbird",
+            ".thunderbird-wr",
         ),
     ] {
         let home = home(&format!("built-in-browser-{entity}-{target}-{process}"))?;
