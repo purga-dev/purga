@@ -811,6 +811,8 @@ fn only_these_owners_hold_a_target_back() {
             r#"cargo/registry-cache Process("cargo")"#,
             r#"cargo/registry-src Process("cargo")"#,
             r#"cargo/git-checkouts Process("cargo")"#,
+            r#"cocoapods/cache Command("bin/pod ")"#,
+            r#"cocoapods/cache Command("ruby -S pod ")"#,
             r#"cypress/cache Process("Cypress")"#,
             r#"discover/cache Process("plasma-discover")"#,
             r#"epic-games-launcher/web-cache Command("EpicGamesLauncher")"#,
@@ -818,6 +820,8 @@ fn only_these_owners_hold_a_target_back() {
             r#"epic-games-launcher/windows-web-cache-4147 Command("EpicGamesLauncher")"#,
             r#"epic-games-launcher/windows-web-cache-4430 Command("EpicGamesLauncher")"#,
             r#"helm/cache Process("helm")"#,
+            r#"homebrew/cache Command("Homebrew/brew.sh")"#,
+            r#"homebrew/cache Command("Homebrew/brew.rb")"#,
             r#"jetbrains/cache Command("JetBrains")"#,
             r#"mise/cache Process("mise")"#,
             r#"nix/eval-cache Process("nix")"#,
@@ -860,6 +864,8 @@ fn only_these_owners_hold_a_target_back() {
             r#"virtualenv/cache Command("-mtox")"#,
             r#"virtualenv/cache Command("poetry ")"#,
             r#"virtualenv/cache Command("hatch ")"#,
+            r#"xcode/derived-data Process("Xcode")"#,
+            r#"xcode/derived-data Process("xcodebuild")"#,
             r#"yarn/cache Command("yarn")"#,
             r#"zig/cache Process("zig")"#,
         ]
@@ -1038,6 +1044,178 @@ fn adobe_media_cache_offers_its_files_unless_an_adobe_app_runs() -> TestResult {
         assert_eq!(offered(&editing, "adobe-media-cache", "files"), []);
         assert_eq!(offered(&editing, "adobe-media-cache", "database"), []);
     }
+
+    Ok(())
+}
+
+#[test]
+fn xcode_offers_derived_data_a_week_old_unless_it_builds() -> TestResult {
+    let home = home("built-in-xcode")?;
+    let derived = home.join("Library/Developer/Xcode/DerivedData");
+    write(&derived.join("App-abc/Build/app.o"), "x")?;
+
+    let mut host = FakeHost::new(&home);
+    host.operating_system = Os::Macos;
+
+    assert_eq!(
+        offered(&scan(&host), "xcode", "derived-data"),
+        [delete(derived.join("App-abc"))]
+    );
+
+    for (name, command_line) in [
+        ("Xcode", "/Applications/Xcode.app/Contents/MacOS/Xcode"),
+        ("xcodebuild", "xcodebuild -scheme App build"),
+    ] {
+        host.processes = Some(vec![Process {
+            name: String::from(name),
+            command_line: String::from(command_line),
+        }]);
+
+        assert_eq!(offered(&scan(&host), "xcode", "derived-data"), []);
+    }
+
+    let risks: Vec<Risk> = scan(&host)
+        .entities
+        .iter()
+        .filter(|entity| entity.id == "xcode")
+        .flat_map(|entity| &entity.targets)
+        .filter(|target| target.id == "derived-data")
+        .map(|target| target.risk)
+        .collect();
+
+    assert_eq!(risks, [Risk::Risky]);
+
+    let mut newest = SystemTime::UNIX_EPOCH;
+    for path in [
+        derived.join("App-abc"),
+        derived.join("App-abc/Build"),
+        derived.join("App-abc/Build/app.o"),
+    ] {
+        newest = newest.max(path.metadata()?.modified()?);
+    }
+
+    host.processes = Some(Vec::new());
+    host.now = newest + 7 * DAY - Duration::from_secs(1);
+
+    assert_eq!(offered(&scan(&host), "xcode", "derived-data"), []);
+
+    host.now = newest + 7 * DAY;
+
+    assert_eq!(
+        offered(&scan(&host), "xcode", "derived-data"),
+        [delete(derived.join("App-abc"))]
+    );
+
+    Ok(())
+}
+
+#[test]
+fn cocoapods_offers_its_cache_unless_pod_runs() -> TestResult {
+    let home = home("built-in-cocoapods")?;
+    let cache = home.join("Library/Caches/CocoaPods");
+    write(&cache.join("Pods/Release/Alamofire/pod.tar"), "x")?;
+
+    let mut host = FakeHost::new(&home);
+    host.operating_system = Os::Macos;
+
+    assert_eq!(
+        offered(&scan(&host), "cocoapods", "cache"),
+        [delete(cache.join("Pods"))]
+    );
+
+    host.processes = Some(vec![Process {
+        name: String::from("podman"),
+        command_line: String::from("/opt/homebrew/bin/podman machine start"),
+    }]);
+
+    assert_eq!(
+        offered(&scan(&host), "cocoapods", "cache"),
+        [delete(cache.join("Pods"))]
+    );
+
+    host.processes = Some(vec![Process {
+        name: String::from("ruby"),
+        command_line: String::from("ruby /opt/homebrew/bin/pod install"),
+    }]);
+
+    assert_eq!(offered(&scan(&host), "cocoapods", "cache"), []);
+
+    host.processes = Some(vec![Process {
+        name: String::from("ruby"),
+        command_line: String::from("ruby -S pod install"),
+    }]);
+
+    assert_eq!(offered(&scan(&host), "cocoapods", "cache"), []);
+
+    Ok(())
+}
+
+#[test]
+fn homebrew_offers_its_download_cache_unless_brew_runs() -> TestResult {
+    let home = home("built-in-homebrew")?;
+
+    let mut linux = FakeHost::new(&home);
+    linux.operating_system = Os::Linux;
+
+    let mut macos = FakeHost::new(&home);
+    macos.operating_system = Os::Macos;
+
+    for (mut host, cache) in [
+        (linux, home.join(".cache/Homebrew")),
+        (macos, home.join("Library/Caches/Homebrew")),
+    ] {
+        write(&cache.join("downloads/abc--wget.bottle.tar.gz"), "x")?;
+        write(&cache.join("api/formula.jws.json"), "x")?;
+        write(&cache.join("Logs/wget/01.configure"), "x")?;
+
+        assert_eq!(
+            offered(&scan(&host), "homebrew", "cache"),
+            [
+                delete(cache.join("Logs")),
+                delete(cache.join("api")),
+                delete(cache.join("downloads")),
+            ]
+        );
+
+        for (name, command_line) in [
+            (
+                "bash",
+                "/bin/bash -p /opt/homebrew/Library/Homebrew/brew.sh update",
+            ),
+            (
+                "ruby",
+                "/opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby -W1 -- /opt/homebrew/Library/Homebrew/brew.rb install wget",
+            ),
+        ] {
+            host.processes = Some(vec![Process {
+                name: String::from(name),
+                command_line: String::from(command_line),
+            }]);
+
+            assert_eq!(offered(&scan(&host), "homebrew", "cache"), []);
+        }
+    }
+
+    let documents = home.join("Documents");
+    write(&documents.join("notes/thesis.txt"), "x")?;
+
+    let mut moved = FakeHost::new(&home);
+    moved.operating_system = Os::Linux;
+    moved.env.insert(
+        String::from("HOMEBREW_CACHE"),
+        documents.display().to_string(),
+    );
+
+    let cache = home.join(".cache/Homebrew");
+
+    assert_eq!(
+        offered(&scan(&moved), "homebrew", "cache"),
+        [
+            delete(cache.join("Logs")),
+            delete(cache.join("api")),
+            delete(cache.join("downloads")),
+        ]
+    );
 
     Ok(())
 }

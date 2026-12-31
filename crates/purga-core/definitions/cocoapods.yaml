@@ -1,0 +1,30 @@
+schema: 1
+id: cocoapods
+kind: toolchain
+name: CocoaPods
+tags: [dev, cache]
+detect:
+  any:
+    - path: "{home}/Library/Caches/CocoaPods"
+
+targets:
+  # CocoaPods keeps its cache in `~/Library/Caches/CocoaPods`: downloaded pods
+  #  in `Pods`, which its own `pod cache clean --all` removes, and a search
+  #  index `pod search` builds again. `pod` runs as a Ruby script, by its own
+  #  path or as `ruby -S pod`.
+  #  https://github.com/CocoaPods/CocoaPods/blob/a4c819bb1be63f338eacd6b2907a5ba2484fe58f/lib/cocoapods/config.rb#L23
+  #  https://github.com/CocoaPods/CocoaPods/blob/a4c819bb1be63f338eacd6b2907a5ba2484fe58f/lib/cocoapods/command/cache.rb#L17
+  - id: cache
+    label: Pod cache
+    description: >-
+      Pods CocoaPods downloaded, and its search index. The next `pod install`
+      downloads the ones a project needs again.
+    risk: safe
+    os: [macos]
+    owners:
+      - command: "bin/pod "
+      - command: "ruby -S pod "
+    select:
+      children:
+        dir: "{home}/Library/Caches/CocoaPods"
+    clean: delete
