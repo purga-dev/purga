@@ -195,12 +195,15 @@ fn only_these_definitions_stay_out_of_the_cache_tag() {
             "claude-code",
             "coredump",
             "docker",
+            "dolphin-emu",
             "flatpak",
             "journald",
             "kdenlive",
+            "lutris",
             "mesa",
             "nix",
             "nvidia",
+            "prismlauncher",
             "projects",
             "trash",
         ]
@@ -890,6 +893,105 @@ fn a_folder_a_variable_names_is_offered_only_with_what_the_tool_writes_there() -
     Ok(())
 }
 
+const OWNERS: &[&str] = &[
+    r#"adobe-media-cache/files Command("Adobe Premiere Pro")"#,
+    r#"adobe-media-cache/files Command("After Effects")"#,
+    r#"adobe-media-cache/files Command("AfterFX")"#,
+    r#"adobe-media-cache/files Command("Adobe Media Encoder")"#,
+    r#"adobe-media-cache/database Command("Adobe Premiere Pro")"#,
+    r#"adobe-media-cache/database Command("After Effects")"#,
+    r#"adobe-media-cache/database Command("AfterFX")"#,
+    r#"adobe-media-cache/database Command("Adobe Media Encoder")"#,
+    r#"bottles/temp Process("bottles")"#,
+    r#"bottles/temp Process("bottles-cli")"#,
+    r#"bottles/flatpak-temp Process("bottles")"#,
+    r#"bottles/flatpak-temp Process("bottles-cli")"#,
+    r#"cargo/registry-cache Process("cargo")"#,
+    r#"cargo/registry-src Process("cargo")"#,
+    r#"cargo/git-checkouts Process("cargo")"#,
+    r#"chromium/cache Process("chromium")"#,
+    r#"chromium/cache Process("chromium-browser")"#,
+    r#"cocoapods/cache Command("bin/pod ")"#,
+    r#"cocoapods/cache Command("ruby -S pod ")"#,
+    r#"cypress/cache Process("Cypress")"#,
+    r#"discover/cache Process("plasma-discover")"#,
+    r#"dolphin-emu/shaders Process("dolphin-emu")"#,
+    r#"dolphin-emu/shaders Process("dolphin-emu-nogui")"#,
+    r#"dolphin-emu/old-shaders Process("dolphin-emu")"#,
+    r#"dolphin-emu/old-shaders Process("dolphin-emu-nogui")"#,
+    r#"epic-games-launcher/web-cache Command("EpicGamesLauncher")"#,
+    r#"epic-games-launcher/windows-web-cache Command("EpicGamesLauncher")"#,
+    r#"epic-games-launcher/windows-web-cache-4147 Command("EpicGamesLauncher")"#,
+    r#"epic-games-launcher/windows-web-cache-4430 Command("EpicGamesLauncher")"#,
+    r#"google-chrome/cache Process("chrome")"#,
+    r#"helm/cache Process("helm")"#,
+    r#"homebrew/cache Command("Homebrew/brew.sh")"#,
+    r#"homebrew/cache Command("Homebrew/brew.rb")"#,
+    r#"jetbrains/cache Command("JetBrains")"#,
+    r#"kdenlive/proxy Process("kdenlive")"#,
+    r#"kdenlive/proxy Process("kdenlive_render")"#,
+    r#"kicad/models Process("kicad")"#,
+    r#"kicad/models Process("pcbnew")"#,
+    r#"kicad/models Process("kicad-cli")"#,
+    r#"kicad/models Process("eeschema")"#,
+    r#"lutris/shaders Process("lutris")"#,
+    r#"lutris/shaders Command("bin/lutris")"#,
+    r#"lutris/installer Process("lutris")"#,
+    r#"lutris/installer Command("bin/lutris")"#,
+    r#"mise/cache Process("mise")"#,
+    r#"nix/eval-cache Process("nix")"#,
+    r#"node-gyp/cache Command("node-gyp")"#,
+    r#"npm/cache Command("npm ")"#,
+    r#"npm/cache Command("/_npx/")"#,
+    r#"npm/npx Command("npm ")"#,
+    r#"npm/npx Command("/_npx/")"#,
+    r#"opencode/cache Process("opencode")"#,
+    r#"pip/cache Process("pip")"#,
+    r#"pip/cache Process("pip3")"#,
+    r#"pip/cache Command("-m pip ")"#,
+    r#"playwright-go/cache Command("ms-playwright-go")"#,
+    r#"playwright/cache Command("ms-playwright")"#,
+    r#"pnpm/cache Command("pnpm")"#,
+    r#"pnpm/store Command("pnpm")"#,
+    r#"pnpm/old-stores Command("pnpm")"#,
+    r#"pnpm/old-stores Command("pnpx")"#,
+    r#"pnpm/old-stores Command("pnx")"#,
+    r#"pnpm/old-stores Command("/pn")"#,
+    r#"pnpm/old-stores Process("pn")"#,
+    r#"pnpm/versions Command("pnpm")"#,
+    r#"pnpm/versions Command("pnpx")"#,
+    r#"pnpm/versions Command("pnx")"#,
+    r#"pnpm/versions Command("/pn")"#,
+    r#"pnpm/versions Process("pn")"#,
+    r#"poetry/cache Process("poetry")"#,
+    r#"pre-commit/environments Process("pre-commit")"#,
+    r#"prismlauncher/cache Process("prismlauncher")"#,
+    r#"prismlauncher/flatpak-cache Process("prismlauncher")"#,
+    r#"pyright/cache Command("pyright")"#,
+    r#"terraform/plugin-cache Process("terraform")"#,
+    r#"terragrunt/global-cache Process("terragrunt")"#,
+    r#"uv/cache Process("uv")"#,
+    r#"uv/cache Process("uvx")"#,
+    r#"virtualenv/cache Command("bin/virtualenv")"#,
+    r#"virtualenv/cache Command("-mvirtualenv ")"#,
+    r#"virtualenv/cache Command("-m virtualenv ")"#,
+    r#"virtualenv/cache Command("virtualenv.pyz")"#,
+    r#"virtualenv/cache Command("bin/tox")"#,
+    r#"virtualenv/cache Command("-m tox")"#,
+    r#"virtualenv/cache Command("-mtox")"#,
+    r#"virtualenv/cache Command("poetry ")"#,
+    r#"virtualenv/cache Command("hatch ")"#,
+    r#"vscode-cpptools/cache Process("cpptools")"#,
+    r#"wine/add-ons Process("wineserver")"#,
+    r#"wine/add-ons Process("wineserver32")"#,
+    r#"wine/add-ons Process("wineserver64")"#,
+    r#"winetricks/cache Process("winetricks")"#,
+    r#"xcode/derived-data Process("Xcode")"#,
+    r#"xcode/derived-data Process("xcodebuild")"#,
+    r#"yarn/cache Command("yarn")"#,
+    r#"zig/cache Process("zig")"#,
+];
+
 #[test]
 fn only_these_owners_hold_a_target_back() {
     let owners: Vec<String> = definitions::built_in_definitions()
@@ -904,93 +1006,7 @@ fn only_these_owners_hold_a_target_back() {
         })
         .collect();
 
-    assert_eq!(
-        owners,
-        [
-            r#"adobe-media-cache/files Command("Adobe Premiere Pro")"#,
-            r#"adobe-media-cache/files Command("After Effects")"#,
-            r#"adobe-media-cache/files Command("AfterFX")"#,
-            r#"adobe-media-cache/files Command("Adobe Media Encoder")"#,
-            r#"adobe-media-cache/database Command("Adobe Premiere Pro")"#,
-            r#"adobe-media-cache/database Command("After Effects")"#,
-            r#"adobe-media-cache/database Command("AfterFX")"#,
-            r#"adobe-media-cache/database Command("Adobe Media Encoder")"#,
-            r#"cargo/registry-cache Process("cargo")"#,
-            r#"cargo/registry-src Process("cargo")"#,
-            r#"cargo/git-checkouts Process("cargo")"#,
-            r#"chromium/cache Process("chromium")"#,
-            r#"chromium/cache Process("chromium-browser")"#,
-            r#"cocoapods/cache Command("bin/pod ")"#,
-            r#"cocoapods/cache Command("ruby -S pod ")"#,
-            r#"cypress/cache Process("Cypress")"#,
-            r#"discover/cache Process("plasma-discover")"#,
-            r#"epic-games-launcher/web-cache Command("EpicGamesLauncher")"#,
-            r#"epic-games-launcher/windows-web-cache Command("EpicGamesLauncher")"#,
-            r#"epic-games-launcher/windows-web-cache-4147 Command("EpicGamesLauncher")"#,
-            r#"epic-games-launcher/windows-web-cache-4430 Command("EpicGamesLauncher")"#,
-            r#"google-chrome/cache Process("chrome")"#,
-            r#"helm/cache Process("helm")"#,
-            r#"homebrew/cache Command("Homebrew/brew.sh")"#,
-            r#"homebrew/cache Command("Homebrew/brew.rb")"#,
-            r#"jetbrains/cache Command("JetBrains")"#,
-            r#"kdenlive/proxy Process("kdenlive")"#,
-            r#"kdenlive/proxy Process("kdenlive_render")"#,
-            r#"kicad/models Process("kicad")"#,
-            r#"kicad/models Process("pcbnew")"#,
-            r#"kicad/models Process("kicad-cli")"#,
-            r#"kicad/models Process("eeschema")"#,
-            r#"mise/cache Process("mise")"#,
-            r#"nix/eval-cache Process("nix")"#,
-            r#"node-gyp/cache Command("node-gyp")"#,
-            r#"npm/cache Command("npm ")"#,
-            r#"npm/cache Command("/_npx/")"#,
-            r#"npm/npx Command("npm ")"#,
-            r#"npm/npx Command("/_npx/")"#,
-            r#"opencode/cache Process("opencode")"#,
-            r#"pip/cache Process("pip")"#,
-            r#"pip/cache Process("pip3")"#,
-            r#"pip/cache Command("-m pip ")"#,
-            r#"playwright-go/cache Command("ms-playwright-go")"#,
-            r#"playwright/cache Command("ms-playwright")"#,
-            r#"pnpm/cache Command("pnpm")"#,
-            r#"pnpm/store Command("pnpm")"#,
-            r#"pnpm/old-stores Command("pnpm")"#,
-            r#"pnpm/old-stores Command("pnpx")"#,
-            r#"pnpm/old-stores Command("pnx")"#,
-            r#"pnpm/old-stores Command("/pn")"#,
-            r#"pnpm/old-stores Process("pn")"#,
-            r#"pnpm/versions Command("pnpm")"#,
-            r#"pnpm/versions Command("pnpx")"#,
-            r#"pnpm/versions Command("pnx")"#,
-            r#"pnpm/versions Command("/pn")"#,
-            r#"pnpm/versions Process("pn")"#,
-            r#"poetry/cache Process("poetry")"#,
-            r#"pre-commit/environments Process("pre-commit")"#,
-            r#"pyright/cache Command("pyright")"#,
-            r#"terraform/plugin-cache Process("terraform")"#,
-            r#"terragrunt/global-cache Process("terragrunt")"#,
-            r#"uv/cache Process("uv")"#,
-            r#"uv/cache Process("uvx")"#,
-            r#"virtualenv/cache Command("bin/virtualenv")"#,
-            r#"virtualenv/cache Command("-mvirtualenv ")"#,
-            r#"virtualenv/cache Command("-m virtualenv ")"#,
-            r#"virtualenv/cache Command("virtualenv.pyz")"#,
-            r#"virtualenv/cache Command("bin/tox")"#,
-            r#"virtualenv/cache Command("-m tox")"#,
-            r#"virtualenv/cache Command("-mtox")"#,
-            r#"virtualenv/cache Command("poetry ")"#,
-            r#"virtualenv/cache Command("hatch ")"#,
-            r#"vscode-cpptools/cache Process("cpptools")"#,
-            r#"wine/add-ons Process("wineserver")"#,
-            r#"wine/add-ons Process("wineserver32")"#,
-            r#"wine/add-ons Process("wineserver64")"#,
-            r#"winetricks/cache Process("winetricks")"#,
-            r#"xcode/derived-data Process("Xcode")"#,
-            r#"xcode/derived-data Process("xcodebuild")"#,
-            r#"yarn/cache Command("yarn")"#,
-            r#"zig/cache Process("zig")"#,
-        ]
-    );
+    assert_eq!(owners, OWNERS);
 }
 
 #[test]
@@ -1465,6 +1481,145 @@ fn kdenlive_offers_each_proxy_clip_unless_kdenlive_runs() -> TestResult {
     }]);
 
     assert_eq!(offered(&scan(&host), "kdenlive", "proxy"), []);
+
+    Ok(())
+}
+
+#[test]
+fn game_caches_are_offered_entry_by_entry_where_each_app_keeps_them() -> TestResult {
+    // One home per folder, so each `detect` path has to find its app alone.
+    for (entity, target, folder) in [
+        ("dolphin-emu", "shaders", ".cache/dolphin-emu/Shaders"),
+        ("dolphin-emu", "old-shaders", ".dolphin-emu/Cache/Shaders"),
+        ("lutris", "shaders", ".cache/lutris/shaders"),
+        ("lutris", "installer", ".cache/lutris/installer"),
+        ("prismlauncher", "cache", ".local/share/PrismLauncher/cache"),
+        (
+            "prismlauncher",
+            "flatpak-cache",
+            ".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/cache",
+        ),
+        ("bottles", "temp", ".local/share/bottles/temp"),
+        (
+            "bottles",
+            "flatpak-temp",
+            ".var/app/com.usebottles.bottles/data/bottles/temp",
+        ),
+    ] {
+        let home = home(&format!("built-in-linux-games-{entity}-{target}"))?;
+        let entry = home.join(folder).join("a1");
+        write(&entry.join("blob"), "x")?;
+
+        let mut host = FakeHost::new(&home);
+        host.operating_system = Os::Linux;
+
+        assert_eq!(
+            offered(&scan(&host), entity, target),
+            [delete(entry)],
+            "{entity}/{target}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn game_caches_stay_while_a_second_program_of_the_app_runs() -> TestResult {
+    // The kernel keeps 15 bytes of `dolphin-emu-nogui`.
+    for (entity, target, folder, name) in [
+        (
+            "bottles",
+            "temp",
+            ".local/share/bottles/temp",
+            "bottles-cli",
+        ),
+        (
+            "dolphin-emu",
+            "shaders",
+            ".cache/dolphin-emu/Shaders",
+            "dolphin-emu-nog",
+        ),
+    ] {
+        let home = home(&format!("built-in-linux-games-running-{entity}"))?;
+        write(&home.join(folder).join("a1/blob"), "x")?;
+
+        let mut host = FakeHost::new(&home);
+        host.operating_system = Os::Linux;
+        host.processes = Some(vec![Process {
+            name: String::from(name),
+            command_line: String::new(),
+        }]);
+
+        assert_eq!(offered(&scan(&host), entity, target), [], "{name}");
+    }
+
+    Ok(())
+}
+
+#[test]
+fn shader_caches_stay_out_of_the_cache_tag() {
+    // A weekly `purga clean --yes cache` would make every game stutter again.
+    let definitions = definitions::built_in_definitions();
+
+    for (id, expected) in [
+        ("dolphin-emu", vec!["games"]),
+        ("lutris", vec!["games"]),
+        ("nvidia", vec!["nvidia", "gpu", "games"]),
+    ] {
+        let tags: Vec<&str> = definitions
+            .iter()
+            .filter(|definition| definition.id == id)
+            .flat_map(|definition| definition.tags.iter().map(String::as_str))
+            .collect();
+
+        assert_eq!(tags, expected, "{id}");
+    }
+}
+
+#[test]
+fn game_caches_leave_what_sits_beside_them() -> TestResult {
+    let home = home("built-in-linux-games-beside")?;
+    let lutris = home.join(".cache/lutris");
+    let prism = home.join(".local/share/PrismLauncher");
+
+    write(&lutris.join("shaders/wine/blob"), "x")?;
+    write(&prism.join("cache/FlamePacks/pack.zip"), "x")?;
+
+    // Runtime lists of Lutris and the instances of Prism Launcher sit beside the caches.
+    write(&lutris.join("versions.json"), "x")?;
+    write(
+        &prism.join("instances/pack/minecraft/saves/world/level.dat"),
+        "x",
+    )?;
+
+    let mut host = FakeHost::new(&home);
+    host.operating_system = Os::Linux;
+
+    let report = scan(&host);
+
+    assert_eq!(
+        offered(&report, "lutris", "shaders"),
+        [delete(lutris.join("shaders/wine"))]
+    );
+
+    assert_eq!(
+        offered(&report, "prismlauncher", "cache"),
+        [delete(prism.join("cache/FlamePacks"))]
+    );
+
+    host.processes = Some(vec![Process {
+        name: String::from("prismlauncher"),
+        command_line: String::from("/usr/bin/prismlauncher"),
+    }]);
+
+    assert_eq!(offered(&scan(&host), "prismlauncher", "cache"), []);
+
+    host.processes = Some(vec![Process {
+        name: String::from("python3"),
+        command_line: String::from("/usr/bin/python3 /usr/bin/lutris"),
+    }]);
+
+    assert_eq!(offered(&scan(&host), "lutris", "shaders"), []);
 
     Ok(())
 }
