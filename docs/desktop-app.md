@@ -18,7 +18,7 @@
 2. Install the app:
 
     ```sh
-    cargo install purga-app@0.0.1-beta.1 --locked
+    cargo install purga-app@0.0.1-beta.2 --locked
     ```
 
     Or build and run it from a checkout:

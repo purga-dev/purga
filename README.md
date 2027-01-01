@@ -13,12 +13,12 @@
 Download the archive for your system from [the releases](https://github.com/purga-dev/purga/releases), unpack it and run `purga` from it. Or build it with Rust:
 
 ```sh
-cargo install purga@0.0.1-beta.1 --locked
+cargo install purga@0.0.1-beta.2 --locked
 ```
 
 `cargo install` skips a beta unless you name its version.
 
-The desktop app installs the same way, with `cargo install purga-app@0.0.1-beta.1 --locked`. On Linux it needs the window system and font libraries first: [the desktop app page](https://purga-dev.github.io/purga/desktop-app/) says how to install them.
+The desktop app installs the same way, with `cargo install purga-app@0.0.1-beta.2 --locked`. On Linux it needs the window system and font libraries first: [the desktop app page](https://purga-dev.github.io/purga/desktop-app/) says how to install them.
 
 ## Use
 
