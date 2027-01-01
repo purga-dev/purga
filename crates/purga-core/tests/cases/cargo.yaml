@@ -1,0 +1,29 @@
+pins:
+  tags: [rust, cache, dev]
+  targets:
+    registry-cache:
+      risk: safe
+      owners: [{process: cargo}]
+
+    registry-src:
+      risk: safe
+      owners: [{process: cargo}]
+
+    git-checkouts:
+      risk: safe
+      owners: [{process: cargo}]
+
+cases:
+  - name: the downloaded crates, their sources and the git checkouts, unless cargo runs
+    systems: [linux, macos, windows]
+    programs: [cargo]
+    files:
+      - .cargo/registry/cache/blob
+      - .cargo/registry/src/blob
+      - .cargo/git/checkouts/blob
+    offered:
+      registry-cache: ["{home}/.cargo/registry/cache"]
+      registry-src: ["{home}/.cargo/registry/src"]
+      git-checkouts: ["{home}/.cargo/git/checkouts"]
+    held_while:
+      - {name: cargo, command_line: cargo build}

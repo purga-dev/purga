@@ -1,0 +1,24 @@
+pins:
+  tags: [testing, cache, dev]
+  targets:
+    cache:
+      risk: risky
+      owners: [{process: Cypress}]
+
+cases:
+  - name: a folder CYPRESS_CACHE_FOLDER names is not offered without what Cypress writes there
+    systems: [linux]
+    env: {CYPRESS_CACHE_FOLDER: "{home}/cypress"}
+    files:
+      - cypress/cypress-14.0.0/Cypress/notes.txt
+    offered:
+      cache: []
+
+  - name: a folder CYPRESS_CACHE_FOLDER names is offered with the binaries Cypress writes there
+    systems: [linux]
+    env: {CYPRESS_CACHE_FOLDER: "{home}/cypress"}
+    files:
+      - cypress/cypress-14.0.0/Cypress/notes.txt
+      - cypress/14.0.0/Cypress/resources/app/package.json
+    offered:
+      cache: ["{home}/cypress"]

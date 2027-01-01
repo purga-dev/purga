@@ -1,0 +1,51 @@
+pins:
+  tags: [dev, cache]
+  targets:
+    cache:
+      risk: safe
+      owners: [{command: Homebrew/brew.sh}, {command: Homebrew/brew.rb}]
+
+cases:
+  - name: the download cache on Linux, unless brew runs
+    systems: [linux]
+    files:
+      - .cache/Homebrew/downloads/abc--wget.bottle.tar.gz
+      - .cache/Homebrew/api/formula.jws.json
+      - .cache/Homebrew/Logs/wget/01.configure
+    offered:
+      cache:
+        - "{home}/.cache/Homebrew/Logs"
+        - "{home}/.cache/Homebrew/api"
+        - "{home}/.cache/Homebrew/downloads"
+    held_while:
+      - {name: bash, command_line: /bin/bash -p /opt/homebrew/Library/Homebrew/brew.sh update}
+      - {name: ruby, command_line: /opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby -W1 -- /opt/homebrew/Library/Homebrew/brew.rb install wget}
+
+  - name: the download cache on macOS, unless brew runs
+    systems: [macos]
+    files:
+      - Library/Caches/Homebrew/downloads/abc--wget.bottle.tar.gz
+      - Library/Caches/Homebrew/api/formula.jws.json
+      - Library/Caches/Homebrew/Logs/wget/01.configure
+    offered:
+      cache:
+        - "{home}/Library/Caches/Homebrew/Logs"
+        - "{home}/Library/Caches/Homebrew/api"
+        - "{home}/Library/Caches/Homebrew/downloads"
+    held_while:
+      - {name: bash, command_line: /bin/bash -p /opt/homebrew/Library/Homebrew/brew.sh update}
+      - {name: ruby, command_line: /opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby -W1 -- /opt/homebrew/Library/Homebrew/brew.rb install wget}
+
+  - name: a cache moved with HOMEBREW_CACHE is not followed
+    systems: [linux]
+    env: {HOMEBREW_CACHE: "{home}/Documents"}
+    files:
+      - Documents/notes/thesis.txt
+      - .cache/Homebrew/downloads/abc--wget.bottle.tar.gz
+      - .cache/Homebrew/api/formula.jws.json
+      - .cache/Homebrew/Logs/wget/01.configure
+    offered:
+      cache:
+        - "{home}/.cache/Homebrew/Logs"
+        - "{home}/.cache/Homebrew/api"
+        - "{home}/.cache/Homebrew/downloads"

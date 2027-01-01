@@ -1,0 +1,26 @@
+pins:
+  tags: [git, cache, dev]
+  targets:
+    environments:
+      risk: safe
+      owners: [{process: pre-commit}]
+
+cases:
+  - name: a folder PRE_COMMIT_HOME names is not offered without the database pre-commit writes there
+    systems: [linux]
+    programs: [pre-commit]
+    env: {PRE_COMMIT_HOME: "{home}/pre-commit"}
+    files:
+      - pre-commit/db.db-journal
+    offered:
+      environments: []
+
+  - name: a folder PRE_COMMIT_HOME names is offered with the database pre-commit writes there
+    systems: [linux]
+    programs: [pre-commit]
+    env: {PRE_COMMIT_HOME: "{home}/pre-commit"}
+    files:
+      - pre-commit/db.db-journal
+      - pre-commit/db.db
+    offered:
+      environments: ["{home}/pre-commit"]

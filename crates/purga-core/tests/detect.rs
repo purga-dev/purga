@@ -614,7 +614,15 @@ fn age_gate_holds_back_a_recent_item() -> TestResult {
     }
     .yaml();
 
-    host.now = SystemTime::now() + 7 * DAY;
+    let mut newest = SystemTime::UNIX_EPOCH;
+    for path in [home.join(".cache/sample"), home.join(".cache/sample/blob")] {
+        newest = newest.max(path.metadata()?.modified()?);
+    }
+
+    host.now = newest + 7 * DAY - Duration::from_secs(1);
+    assert_eq!(items(&scan(&host, &yaml)), []);
+
+    host.now = newest + 7 * DAY;
     assert_eq!(
         items(&scan(&host, &yaml)),
         [delete(home.join(".cache/sample"))]

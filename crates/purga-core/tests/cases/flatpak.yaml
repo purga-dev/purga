@@ -15,6 +15,7 @@ pins:
 
 cases:
   - name: the data of removed applications only
+    systems: [linux]
     files:
       - .var/app/org.example.Gone/config/settings
       - .var/app/org.example.Kept/config/settings
@@ -25,6 +26,7 @@ cases:
       leftovers: ["{home}/.var/app/org.example.Gone"]
 
   - name: an application id is read as a name only
+    systems: [linux]
     unix_only: true
     files:
       - .var/app/org.example.Gone/config/settings
@@ -36,6 +38,7 @@ cases:
       leftovers: ["{home}/.var/app/org.example.Gone"]
 
   - name: the cache of a running application is held back
+    systems: [linux]
     files:
       - .var/app/org.example.Idle/cache/page
       - .var/app/org.example.Busy/cache/page
@@ -50,6 +53,7 @@ cases:
 
   # A linked `cache` removed breaks the application that made the link.
   - name: real folders only
+    systems: [linux]
     unix_only: true
     files:
       - .var/app/org.example.Linked/.cache/page
@@ -68,6 +72,7 @@ cases:
       leftovers: []
 
   - name: no leftover when the application list fails
+    systems: [linux]
     files:
       - .var/app/org.example.Gone/config/settings
     tools:
@@ -80,6 +85,7 @@ cases:
         - {reason: tool_failed, message: "exited with exit status: 1"}
 
   - name: no leftover when the application list is empty
+    systems: [linux]
     files:
       - .var/app/org.example.Gone/config/settings
     tools:
@@ -92,6 +98,7 @@ cases:
         - {reason: tool_failed, message: it listed nothing to keep}
 
   - name: no leftover when the application list is blank
+    systems: [linux]
     files:
       - .var/app/org.example.Gone/config/settings
     tools:
@@ -102,3 +109,9 @@ cases:
     held:
       leftovers:
         - {reason: tool_failed, message: it listed nothing to keep}
+
+  - name: the runtimes no application uses
+    systems: [linux]
+    programs: [flatpak]
+    offered:
+      unused-runtimes: [run flatpak uninstall --unused --assumeyes]
