@@ -18,6 +18,35 @@ targets:
     os: [linux]
     owners:
       - command: JetBrains
+
+      # A plain or Snap install runs `bin/<ide>`, which loads Java in its own
+      #  process, or `bin/<ide>.sh`, which runs Java with this main class. The
+      #  launcher names are JetBrains' own list without `appcode`, which shipped
+      #  for macOS only, and `Draft`, plus `mps`.
+      #  https://github.com/JetBrains/intellij-community/blob/9a8679de8689539b5804c9d9349de67c71465aa5/platform/build-scripts/src/org/jetbrains/intellij/build/impl/LinuxDistributionBuilder.kt#L348
+      #  https://github.com/JetBrains/intellij-community/blob/9a8679de8689539b5804c9d9349de67c71465aa5/native/XPlatLauncher/src/java.rs#L314-L319
+      #  https://github.com/JetBrains/intellij-community/blob/9a8679de8689539b5804c9d9349de67c71465aa5/platform/build-scripts/resources/linux/scripts/executable-template.sh#L156-L165
+      #  https://github.com/JetBrains/intellij-community/blob/9a8679de8689539b5804c9d9349de67c71465aa5/platform/build-scripts/src/org/jetbrains/intellij/build/ProductProperties.kt#L89
+      #  https://github.com/JetBrains/intellij-community/blob/9a8679de8689539b5804c9d9349de67c71465aa5/native/repair-utility/helpers/global_variables.go#L56-L60
+      #  https://github.com/JetBrains/intellij-community/blob/9a8679de8689539b5804c9d9349de67c71465aa5/mps/build/src/org/jetbrains/intellij/build/mps/MPSProperties.kt#L193-L194
+      - command: com.intellij.idea.Main
+      - process: idea
+      - process: pycharm
+      - process: webstorm
+      - process: phpstorm
+      - process: rubymine
+      - process: clion
+      - process: goland
+      - process: rider
+      - process: datagrip
+      - process: rustrover
+      - process: dataspell
+
+      # The aquaproj `aqua` CLI has this name too, so while it runs the cache
+      #  waits as well, which is safe.
+      #  https://github.com/aquaproj/aqua/blob/db9d5243a98d58c11473c275e54fac1d5f9af020/.goreleaser.yml#L16
+      - process: aqua
+      - process: mps
     select:
       path: "{cache}/JetBrains"
     clean: delete
