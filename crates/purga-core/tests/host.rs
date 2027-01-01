@@ -82,3 +82,16 @@ fn names_a_process_as_the_kernel_does() {
             .any(|process| process.name == own.trim_end())
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn lists_only_the_current_users_processes() {
+    use std::os::unix::fs::MetadataExt;
+
+    let owner = |path: &str| std::fs::metadata(path).ok().map(|metadata| metadata.uid());
+    let processes = host().processes().unwrap_or_default();
+
+    let lists_kernel_thread = processes.iter().any(|process| process.name == "kthreadd");
+
+    assert!(owner("/proc/2") == owner("/proc/self") || !lists_kernel_thread);
+}

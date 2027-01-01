@@ -302,23 +302,6 @@ fn run_with_deadline(argv: &[String], timeout: Duration) -> Result<String, ToolE
 mod tests {
     use super::bare_name;
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn lists_only_the_current_users_processes() {
-        use super::{Host, SystemHost};
-        use std::os::unix::fs::MetadataExt;
-        use std::path::PathBuf;
-
-        let owner = |path: &str| std::fs::metadata(path).ok().map(|metadata| metadata.uid());
-        let processes = SystemHost::new(PathBuf::from("/"))
-            .processes()
-            .unwrap_or_default();
-
-        let lists_kernel_thread = processes.iter().any(|process| process.name == "kthreadd");
-
-        assert!(owner("/proc/2") == owner("/proc/self") || !lists_kernel_thread);
-    }
-
     #[test]
     fn drops_exe_from_a_windows_process_name() {
         assert_eq!(bare_name("cargo.exe"), "cargo");
