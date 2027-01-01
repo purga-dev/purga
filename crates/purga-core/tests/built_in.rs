@@ -34,14 +34,7 @@ fn only_these_targets_are_unsafe_or_protected() {
 
     held.sort();
 
-    assert_eq!(
-        held,
-        [
-            "apt/autoremove Unsafe",
-            "jetbrains/cache Unsafe",
-            "trash/home-trash Unsafe",
-        ]
-    );
+    assert_eq!(held, ["apt/autoremove Unsafe", "trash/home-trash Unsafe"]);
 }
 
 /// `purga clean cache` takes every definition tagged `cache`, so a tag added
@@ -60,15 +53,7 @@ fn only_these_definitions_stay_out_of_the_cache_tag() {
 
     assert_eq!(
         untagged,
-        [
-            "apt",
-            "claude-code",
-            "coredump",
-            "journald",
-            "nix",
-            "projects",
-            "trash",
-        ]
+        ["apt", "coredump", "journald", "nix", "projects", "trash"]
     );
 }
 
@@ -101,22 +86,7 @@ fn only_these_commands_run() {
 
 const OWNERS: &[&str] = &[
     r#"discover/cache Process("plasma-discover")"#,
-    r#"helm/cache Process("helm")"#,
-    r#"jetbrains/cache Command("JetBrains")"#,
-    r#"mise/cache Process("mise")"#,
     r#"nix/eval-cache Process("nix")"#,
-    r#"node-gyp/cache Command("node-gyp")"#,
-    r#"opencode/cache Process("opencode")"#,
-    r#"pip/cache Process("pip")"#,
-    r#"pip/cache Process("pip3")"#,
-    r#"pip/cache Command("-m pip ")"#,
-    r#"playwright-go/cache Command("ms-playwright-go")"#,
-    r#"poetry/cache Process("poetry")"#,
-    r#"pyright/cache Command("pyright")"#,
-    r#"terraform/plugin-cache Process("terraform")"#,
-    r#"terragrunt/global-cache Process("terragrunt")"#,
-    r#"yarn/cache Command("yarn")"#,
-    r#"zig/cache Process("zig")"#,
 ];
 
 #[test]

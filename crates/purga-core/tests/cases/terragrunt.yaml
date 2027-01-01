@@ -1,0 +1,15 @@
+pins:
+  tags: [terraform, cache, dev]
+  targets:
+    global-cache:
+      risk: safe
+      owners: [{process: terragrunt}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/terragrunt/blob]
+    offered:
+      global-cache: ["{home}/.cache/terragrunt"]
+    held_while:
+      - {name: terragrunt, command_line: ''}

@@ -1,0 +1,15 @@
+pins:
+  tags: [zig, cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners: [{process: zig}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/zig/blob]
+    offered:
+      cache: ["{home}/.cache/zig"]
+    held_while:
+      - {name: zig, command_line: ''}

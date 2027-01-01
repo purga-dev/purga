@@ -1,0 +1,12 @@
+pins:
+  tags: [nix, security, cache]
+  targets:
+    cache:
+      risk: safe
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/vulnix/blob]
+    offered:
+      cache: ["{home}/.cache/vulnix"]

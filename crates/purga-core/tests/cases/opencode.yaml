@@ -1,0 +1,15 @@
+pins:
+  tags: [cache, dev]
+  targets:
+    cache:
+      risk: risky
+      owners: [{process: opencode}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/opencode/blob]
+    offered:
+      cache: ["{home}/.cache/opencode"]
+    held_while:
+      - {name: opencode, command_line: ''}

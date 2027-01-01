@@ -1,0 +1,27 @@
+pins:
+  tags: [cli, dev]
+  targets:
+    old-versions:
+      risk: safe
+
+cases:
+  - name: old versions but the newest and the one the launcher runs
+    systems: [linux]
+    unix_only: true
+    programs: [claude]
+    files:
+      - .local/share/claude/versions/1.0.0
+      - .local/share/claude/versions/2.0.0
+      - .local/share/claude/versions/3.0.0
+    links:
+      bin/claude: "{home}/.local/share/claude/versions/1.0.0"
+    offered:
+      old-versions: ["{home}/.local/share/claude/versions/2.0.0"]
+
+  - name: every version is held back while the launcher is unknown
+    systems: [linux]
+    files:
+      - .local/share/claude/versions/1.0.0
+      - .local/share/claude/versions/2.0.0
+    held:
+      old-versions: [{reason: launcher_unknown, launcher: claude}]

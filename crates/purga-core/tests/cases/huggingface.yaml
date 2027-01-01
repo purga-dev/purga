@@ -1,0 +1,26 @@
+pins:
+  tags: [ml, cache, dev]
+  targets:
+    cache:
+      risk: risky
+
+cases:
+  - name: the hub folder in the default place
+    systems: [linux]
+    files: [.cache/huggingface/hub/models--a/blob, .cache/huggingface/token]
+    offered:
+      cache: ["{home}/.cache/huggingface/hub"]
+
+  - name: the hub folder under HF_HOME, not the default one
+    systems: [linux]
+    env: {HF_HOME: "{home}/hf"}
+    files: [hf/hub/models--a/blob, .cache/huggingface/hub/models--a/blob]
+    offered:
+      cache: ["{home}/hf/hub"]
+
+  - name: the hub folder under HF_HOME alone
+    systems: [linux]
+    env: {HF_HOME: "{home}/hf"}
+    files: [hf/hub/models--a/blob]
+    offered:
+      cache: ["{home}/hf/hub"]

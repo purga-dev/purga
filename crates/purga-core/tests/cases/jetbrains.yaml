@@ -1,0 +1,15 @@
+pins:
+  tags: [ide, cache, dev]
+  targets:
+    cache:
+      risk: unsafe
+      owners: [{command: JetBrains}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/JetBrains/blob]
+    offered:
+      cache: ["{home}/.cache/JetBrains"]
+    held_while:
+      - {name: idea, command_line: /home/user/.local/share/JetBrains/Toolbox/apps/intellij-idea-ultimate/bin/idea}

@@ -1,0 +1,12 @@
+pins:
+  tags: [python, cache, dev]
+  targets:
+    cache:
+      risk: safe
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/python/blob]
+    offered:
+      cache: ["{home}/.cache/python"]

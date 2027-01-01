@@ -1,0 +1,15 @@
+pins:
+  tags: [kubernetes, cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners: [{process: helm}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/helm/blob]
+    offered:
+      cache: ["{home}/.cache/helm"]
+    held_while:
+      - {name: helm, command_line: ''}

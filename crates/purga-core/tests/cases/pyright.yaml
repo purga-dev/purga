@@ -1,0 +1,15 @@
+pins:
+  tags: [python, cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners: [{command: pyright}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/pyright-python/blob]
+    offered:
+      cache: ["{home}/.cache/pyright-python"]
+    held_while:
+      - {name: node, command_line: /usr/bin/node /home/user/.cache/pyright-python/1.1.390/node_modules/pyright/index.js}

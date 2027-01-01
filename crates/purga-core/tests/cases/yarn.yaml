@@ -1,0 +1,15 @@
+pins:
+  tags: [javascript, cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners: [{command: yarn}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/yarn/blob]
+    offered:
+      cache: ["{home}/.cache/yarn"]
+    held_while:
+      - {name: node, command_line: /usr/bin/node /usr/bin/yarn install}
