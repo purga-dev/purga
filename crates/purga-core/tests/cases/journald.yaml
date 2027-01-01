@@ -1,0 +1,19 @@
+pins:
+  tags: [logs, system]
+  targets:
+    vacuum:
+      risk: risky
+      commands: [Clean journalctl --vacuum-size=200M]
+      elevate: true
+
+cases:
+  # The vacuum keeps more than the file holds, so the size is 0 whether or
+  #  not the journal folder is found.
+  - name: the vacuum, measured as nothing when the journal is under what it keeps
+    systems: [linux]
+    programs: [journalctl]
+    root_files: [var/log/journal/a/system.journal]
+    offered:
+      vacuum: [run journalctl --vacuum-size=200M]
+    sizes:
+      vacuum: [0]

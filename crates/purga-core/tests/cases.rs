@@ -1,7 +1,7 @@
 //! Runs every case file in `tests/cases/`: one file a built-in definition,
 //! named after its id, holding what the definition must keep (its tags, and
-//! each target's risk, owners and commands) and fixture homes with what a scan
-//! of each must offer. `pending.yaml` lists the ids with no case file yet.
+//! each target's risk, owners, commands and whether it runs through `sudo`)
+//! and fixture homes with what a scan of each must offer.
 
 mod common;
 
@@ -21,6 +21,12 @@ use serde::Deserialize;
 use serde_json::Value;
 
 const HOME: &str = "{home}";
+
+const ROOT: &str = "{root}";
+
+/// One block on common filesystems, so a root file measures the same on
+/// every system.
+const ROOT_FILE_BYTES: usize = 4096;
 
 /// `../` once for each folder of the current directory, so a relative path
 /// starting with it leads to the root.
@@ -48,6 +54,8 @@ struct TargetPins {
     owners: Vec<Owner>,
     #[serde(default)]
     commands: Vec<String>,
+    #[serde(default)]
+    elevate: bool,
 }
 
 #[derive(Deserialize)]
@@ -70,6 +78,10 @@ struct Case {
     /// Files under the home, each written with one byte.
     #[serde(default)]
     files: Vec<String>,
+    /// Files under a root folder beside the home, each `ROOT_FILE_BYTES`
+    /// long; the scan runs with that root only when there is one.
+    #[serde(default)]
+    root_files: Vec<String>,
     /// Links under the home, each to the target written after it.
     #[serde(default)]
     links: BTreeMap<String, String>,
@@ -105,12 +117,6 @@ struct Tool {
 
 fn cases_folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases")
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Pending {
-    ids: Vec<String>,
 }
 
 #[test]
@@ -187,14 +193,8 @@ fn every_definition_keeps_what_its_case_file_pins_and_offers_what_it_expects()
     Ok(())
 }
 
-/// A new definition comes with its case file, so `pending.yaml` only shrinks.
 #[test]
-fn every_definition_has_a_case_file_or_is_pending() -> Result<(), Box<dyn Error>> {
-    let pending: Pending =
-        serde_saphyr::from_str(&fs::read_to_string(cases_folder().join("pending.yaml"))?)?;
-
-    let pending: BTreeSet<String> = pending.ids.into_iter().collect();
-
+fn every_definition_has_a_case_file() -> Result<(), Box<dyn Error>> {
     let mut problems: Vec<String> = Vec::new();
     let mut known: BTreeSet<String> = BTreeSet::new();
 
@@ -203,11 +203,8 @@ fn every_definition_has_a_case_file_or_is_pending() -> Result<(), Box<dyn Error>
             .join(format!("{}.yaml", definition.id))
             .exists();
 
-        if has_case == pending.contains(&definition.id) {
-            problems.push(format!(
-                "{}: needs a case file or a pending line, not both or neither",
-                definition.id
-            ));
+        if !has_case {
+            problems.push(format!("{}: has no case file", definition.id));
         }
 
         known.insert(definition.id);
@@ -216,16 +213,10 @@ fn every_definition_has_a_case_file_or_is_pending() -> Result<(), Box<dyn Error>
     for entry in fs::read_dir(cases_folder())? {
         let name = entry?.file_name().to_string_lossy().into_owned();
         let definition_id = name.trim_end_matches(".yaml");
-        if definition_id != "pending" && !known.contains(definition_id) {
+        if !known.contains(definition_id) {
             problems.push(format!("{name}: no built-in definition has this id"));
         }
     }
-
-    problems.extend(
-        pending
-            .difference(&known)
-            .map(|id| format!("pending {id}: no built-in definition has this id")),
-    );
 
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 
@@ -259,6 +250,7 @@ fn check_pins(definition: &Definition, pins: &Pins, failures: &mut Vec<String>) 
                     .iter()
                     .map(|command| format!("{:?} {}", command.role, command.argv.join(" ")))
                     .collect(),
+                elevate: target.elevate,
             };
 
             (target.id.clone(), pins)
@@ -315,6 +307,14 @@ fn run(id: &str, case: &Case, system: Os, home: &Path) -> Result<Vec<String>, Bo
 
     let mut host = FakeHost::new(home);
     host.operating_system = system;
+
+    for file in &case.root_files {
+        write(&root(home).join(file), &"x".repeat(ROOT_FILE_BYTES))?;
+    }
+
+    if !case.root_files.is_empty() {
+        host.root = Some(root(home));
+    }
     host.now = SystemTime::now() + case.days_later * DAY;
 
     for program in &case.programs {
@@ -468,16 +468,24 @@ fn fill(text: &str, home: &Path) -> String {
 
     text.replace(UP_TO_ROOT, &up_to_root)
         .replace(HOME, &home.display().to_string())
+        .replace(ROOT, &root(home).display().to_string())
 }
 
-/// Puts `{home}` back and writes every separator as `/`, so one case file
+fn root(home: &Path) -> PathBuf {
+    home.with_file_name("root")
+}
+
+/// Puts `{home}` and `{root}` back and writes every separator as `/`, so one case file
 /// reads the same on every system.
 fn unfill(text: &str, home: &Path) -> String {
-    let home = home.display().to_string();
+    let mut text = text.to_owned();
+    for (folder, token) in [(home.to_path_buf(), HOME), (root(home), ROOT)] {
+        let folder = folder.display().to_string();
 
-    let text = text
-        .replace(&home, HOME)
-        .replace(&home.replace('\\', "\\\\"), HOME);
+        text = text
+            .replace(&folder, token)
+            .replace(&folder.replace('\\', "\\\\"), token);
+    }
 
     if cfg!(windows) {
         return text.replace("\\\\", "/").replace('\\', "/");

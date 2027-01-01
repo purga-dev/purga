@@ -1,0 +1,12 @@
+pins:
+  tags: [desktop, cache]
+  targets:
+    cache:
+      risk: safe
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/appstream/components.xb]
+    offered:
+      cache: ["{home}/.cache/appstream"]
