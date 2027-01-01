@@ -1,0 +1,436 @@
+//! Runs every case file in `tests/cases/`: one file a built-in definition,
+//! named after its id, holding what the definition must keep (its tags, and
+//! each target's risk, owners and commands) and fixture homes with what a scan
+//! of each must offer. `pending.yaml` lists the ids with no case file yet.
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use common::{DAY, FakeHost, home, write};
+use purga_core::definitions::{self, Definition, Owner};
+use purga_core::detect::{self, ScanReport};
+use purga_core::host::{Process, ToolError};
+use purga_core::model::{Action, Risk};
+use purga_core::validator::{CommandPolicy, Validator};
+use serde::Deserialize;
+use serde_json::Value;
+
+const HOME: &str = "{home}";
+
+/// `../` once for each folder of the current directory, so a relative path
+/// starting with it leads to the root.
+const UP_TO_ROOT: &str = "{up_to_root}";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CaseFile {
+    pins: Pins,
+    cases: Vec<Case>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pins {
+    tags: Vec<String>,
+    targets: BTreeMap<String, TargetPins>,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TargetPins {
+    risk: Risk,
+    #[serde(default)]
+    owners: Vec<Owner>,
+    #[serde(default)]
+    commands: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Case {
+    name: String,
+    #[serde(default)]
+    unix_only: bool,
+    #[serde(default = "thirty")]
+    days_later: u32,
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+    #[serde(default)]
+    programs: Vec<String>,
+    #[serde(default)]
+    processes: Vec<RunningProcess>,
+    /// Files under the home, each written with one byte.
+    #[serde(default)]
+    files: Vec<String>,
+    /// Links under the home, each to the target written after it.
+    #[serde(default)]
+    links: BTreeMap<String, String>,
+    #[serde(default)]
+    tools: Vec<Tool>,
+    #[serde(default)]
+    offered: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    held: BTreeMap<String, Vec<Value>>,
+    #[serde(default)]
+    sizes: BTreeMap<String, Vec<Option<u64>>>,
+    /// Each process, running alone beside `processes`, leaves every target
+    /// under `offered` offering nothing.
+    #[serde(default)]
+    held_while: Vec<RunningProcess>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunningProcess {
+    name: String,
+    command_line: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tool {
+    argv: Vec<String>,
+    stdout: Option<String>,
+    /// The tool exits with this status message instead of printing.
+    error: Option<String>,
+}
+
+const fn thirty() -> u32 {
+    30
+}
+
+fn cases_folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases")
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pending {
+    ids: Vec<String>,
+}
+
+#[test]
+fn every_definition_keeps_what_its_case_file_pins_and_offers_what_it_expects()
+-> Result<(), Box<dyn Error>> {
+    let mut failures: Vec<String> = Vec::new();
+    let built_in = definitions::built_in_definitions();
+
+    for definition in &built_in {
+        let path = cases_folder().join(format!("{}.yaml", definition.id));
+        if !path.exists() {
+            continue;
+        }
+
+        let file: CaseFile = serde_saphyr::from_str(&fs::read_to_string(&path)?)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+
+        check_pins(definition, &file.pins, &mut failures);
+
+        for (number, case) in file.cases.iter().enumerate() {
+            let expected = case
+                .offered
+                .keys()
+                .chain(case.sizes.keys())
+                .chain(case.held.keys());
+
+            for target in expected.filter(|target| !file.pins.targets.contains_key(*target)) {
+                failures.push(format!(
+                    "{} \"{}\": {target} is not a target of the definition",
+                    definition.id, case.name
+                ));
+            }
+
+            if case.unix_only && cfg!(not(unix)) {
+                continue;
+            }
+
+            let test = format!("case-{}-{number}", definition.id);
+            for problem in run(&definition.id, case, &home(&test)?)? {
+                failures.push(format!("{} \"{}\": {problem}", definition.id, case.name));
+            }
+        }
+    }
+
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+
+    Ok(())
+}
+
+/// A new definition comes with its case file, so `pending.yaml` only shrinks.
+#[test]
+fn every_definition_has_a_case_file_or_is_pending() -> Result<(), Box<dyn Error>> {
+    let pending: Pending =
+        serde_saphyr::from_str(&fs::read_to_string(cases_folder().join("pending.yaml"))?)?;
+
+    let pending: BTreeSet<String> = pending.ids.into_iter().collect();
+
+    let mut problems: Vec<String> = Vec::new();
+    let mut known: BTreeSet<String> = BTreeSet::new();
+
+    for definition in definitions::built_in_definitions() {
+        let has_case = cases_folder()
+            .join(format!("{}.yaml", definition.id))
+            .exists();
+
+        if has_case == pending.contains(&definition.id) {
+            problems.push(format!(
+                "{}: needs a case file or a pending line, not both or neither",
+                definition.id
+            ));
+        }
+
+        known.insert(definition.id);
+    }
+
+    for entry in fs::read_dir(cases_folder())? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        let definition_id = name.trim_end_matches(".yaml");
+        if definition_id != "pending" && !known.contains(definition_id) {
+            problems.push(format!("{name}: no built-in definition has this id"));
+        }
+    }
+
+    problems.extend(
+        pending
+            .difference(&known)
+            .map(|id| format!("pending {id}: no built-in definition has this id")),
+    );
+
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+
+    Ok(())
+}
+
+fn check_pins(definition: &Definition, pins: &Pins, failures: &mut Vec<String>) {
+    if definition.tags != pins.tags {
+        failures.push(format!(
+            "{}: tags are {:?}, the case file pins {:?}",
+            definition.id, definition.tags, pins.tags
+        ));
+    }
+
+    let actual: BTreeMap<String, TargetPins> = definition
+        .targets
+        .iter()
+        .map(|target| {
+            let pins = TargetPins {
+                risk: target.risk,
+                owners: target.owners.clone(),
+                commands: target
+                    .commands()
+                    .iter()
+                    .map(|command| format!("{:?} {}", command.role, command.argv.join(" ")))
+                    .collect(),
+            };
+
+            (target.id.clone(), pins)
+        })
+        .collect();
+
+    if actual != pins.targets {
+        failures.push(format!(
+            "{}: targets are\n{actual:#?}\nthe case file pins\n{:#?}",
+            definition.id, pins.targets
+        ));
+    }
+}
+
+fn run(id: &str, case: &Case, home: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+    let fill = |text: &str| fill(text, home);
+
+    for file in &case.files {
+        write(&home.join(file), "x")?;
+    }
+
+    for (link, target) in &case.links {
+        make_link(&fill(target), &home.join(link))?;
+    }
+
+    let mut host = FakeHost::new(home);
+    host.now = SystemTime::now() + case.days_later * DAY;
+
+    for program in &case.programs {
+        host = host.with_program(program);
+    }
+
+    for tool in &case.tools {
+        let argv: Vec<&str> = tool.argv.iter().map(String::as_str).collect();
+        let output = match (&tool.stdout, &tool.error) {
+            (Some(stdout), None) => Ok(fill(stdout)),
+            (None, Some(error)) => Err(ToolError::Status(error.clone())),
+            _ => return Err(format!("{:?}: give `stdout` or `error`", tool.argv).into()),
+        };
+
+        host = host.with_tool(&argv, output.as_deref().map_err(Clone::clone));
+    }
+
+    host.env.extend(
+        case.env
+            .iter()
+            .map(|(name, value)| (name.clone(), fill(value))),
+    );
+
+    let running = |process: &RunningProcess| Process {
+        name: process.name.clone(),
+        command_line: fill(&process.command_line),
+    };
+
+    host.processes = Some(case.processes.iter().map(running).collect());
+
+    let mut problems = compare(id, case, &scan(&host), home);
+
+    for program in &case.programs {
+        if case
+            .tools
+            .iter()
+            .any(|tool| tool.argv.first() == Some(program))
+        {
+            problems.push(format!(
+                "`{program}` under `programs` is installed by `tools` already"
+            ));
+        }
+    }
+
+    let proves_nothing = case.offered.is_empty() || case.offered.values().any(Vec::is_empty);
+    if !case.held_while.is_empty() && proves_nothing {
+        problems.push("`held_while` needs every target under `offered` to offer something".into());
+    }
+
+    for holder in &case.held_while {
+        host.processes = Some(case.processes.iter().chain([holder]).map(running).collect());
+
+        let report = scan(&host);
+        for target in case.offered.keys() {
+            let offered = report
+                .entities
+                .iter()
+                .flat_map(|entity| &entity.targets)
+                .flat_map(|target| &target.items)
+                .filter(|item| item.entity_id == id && &item.target_id == target)
+                .count();
+
+            if offered > 0 {
+                problems.push(format!(
+                    "while `{}` runs, {target} offers {offered} item(s), expected none",
+                    holder.command_line
+                ));
+            }
+        }
+    }
+
+    Ok(problems)
+}
+
+fn scan(host: &FakeHost) -> ScanReport {
+    let catalog = definitions::load(definitions::built_in_sources(), &CommandPolicy::built_in());
+
+    detect::scan(&catalog, host, &Validator::for_host(host))
+}
+
+fn compare(id: &str, case: &Case, report: &ScanReport, home: &Path) -> Vec<String> {
+    let unfill = |text: &str| unfill(text, home);
+    let items = || {
+        report
+            .entities
+            .iter()
+            .flat_map(|entity| &entity.targets)
+            .flat_map(|target| &target.items)
+            .filter(move |item| item.entity_id == id)
+    };
+
+    let mut problems: Vec<String> = Vec::new();
+
+    for (target, expected) in &case.offered {
+        let mut actual: Vec<String> = items()
+            .filter(|item| &item.target_id == target)
+            .map(|item| match &item.action {
+                Action::Delete { path } => unfill(&path.display().to_string()),
+                Action::RunTool { argv } => format!("run {}", argv.join(" ")),
+            })
+            .collect();
+
+        let mut expected = expected.clone();
+        actual.sort();
+        expected.sort();
+
+        if actual != expected {
+            problems.push(format!("{target} offers {actual:?}, expected {expected:?}"));
+        }
+    }
+
+    for (target, expected) in &case.sizes {
+        let actual: Vec<Option<u64>> = items()
+            .filter(|item| &item.target_id == target)
+            .map(|item| item.size_bytes)
+            .collect();
+
+        if &actual != expected {
+            problems.push(format!("{target} sizes {actual:?}, expected {expected:?}"));
+        }
+    }
+
+    for (target, expected) in &case.held {
+        let actual: Vec<Value> = report
+            .not_cleaned
+            .iter()
+            .filter(|held| held.entity_id == id && &held.target_id == target)
+            .filter_map(|held| serde_json::to_string(&held.reason).ok())
+            .filter_map(|json| serde_json::from_str(&unfill(&json)).ok())
+            .collect();
+
+        if &actual != expected {
+            problems.push(format!(
+                "{target} holds back {actual:?}, expected {expected:?}"
+            ));
+        }
+    }
+
+    problems
+}
+
+fn fill(text: &str, home: &Path) -> String {
+    let up_to_root = std::env::current_dir()
+        .map(|folder| "../".repeat(folder.components().count()))
+        .unwrap_or_default();
+
+    text.replace(UP_TO_ROOT, &up_to_root)
+        .replace(HOME, &home.display().to_string())
+}
+
+/// Puts `{home}` back and writes every separator as `/`, so one case file
+/// reads the same on every system.
+fn unfill(text: &str, home: &Path) -> String {
+    let home = home.display().to_string();
+
+    let text = text
+        .replace(&home, HOME)
+        .replace(&home.replace('\\', "\\\\"), HOME);
+
+    if cfg!(windows) {
+        return text.replace("\\\\", "/").replace('\\', "/");
+    }
+
+    text
+}
+
+#[cfg(unix)]
+fn make_link(target: &str, link: &Path) -> std::io::Result<()> {
+    if let Some(parent) = link.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(not(unix))]
+fn make_link(_target: &str, link: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::other(format!(
+        "{}: a case with links sets `unix_only`",
+        link.display()
+    )))
+}
