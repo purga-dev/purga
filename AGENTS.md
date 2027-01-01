@@ -1,6 +1,6 @@
 # Rules for working on `purga`
 
-What `purga` does is in the [README](README.md). How to set it up, run the checks, commit and open a pull request is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+What `purga` does is in the [README](README.md). Every change follows [`CONTRIBUTING.md`](CONTRIBUTING.md): how to set up, run the checks, commit and open a pull request.
 
 ## The project stays minimal
 
