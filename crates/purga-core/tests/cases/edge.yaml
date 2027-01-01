@@ -1,0 +1,37 @@
+pins:
+  tags: [browser, cache]
+  targets:
+    cache:
+      risk: safe
+      owners: &edge [{process: msedge}]
+
+    beta-cache:
+      risk: safe
+      owners: *edge
+
+    dev-cache:
+      risk: safe
+      owners: *edge
+
+cases:
+  - name: the stable cache found alone, profile by profile, unless Edge runs
+    systems: [linux]
+    files: [.cache/microsoft-edge/profile/cache2/blob]
+    offered:
+      cache: ["{home}/.cache/microsoft-edge/profile"]
+    held_while: &msedge
+      - {name: msedge, command_line: ''}
+
+  - name: the beta cache found alone, profile by profile, unless Edge runs
+    systems: [linux]
+    files: [.cache/microsoft-edge-beta/profile/cache2/blob]
+    offered:
+      beta-cache: ["{home}/.cache/microsoft-edge-beta/profile"]
+    held_while: *msedge
+
+  - name: the dev cache found alone, profile by profile, unless Edge runs
+    systems: [linux]
+    files: [.cache/microsoft-edge-dev/profile/cache2/blob]
+    offered:
+      dev-cache: ["{home}/.cache/microsoft-edge-dev/profile"]
+    held_while: *msedge

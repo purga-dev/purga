@@ -1,0 +1,48 @@
+pins:
+  tags: [browser, cache]
+  targets:
+    cache:
+      risk: safe
+      owners: &brave [{process: brave}]
+
+    beta-cache:
+      risk: safe
+      owners: *brave
+
+    nightly-cache:
+      risk: safe
+      owners: *brave
+
+    dev-cache:
+      risk: safe
+      owners: *brave
+
+cases:
+  - name: the stable cache found alone, profile by profile, unless Brave runs
+    systems: [linux]
+    files: [.cache/BraveSoftware/Brave-Browser/profile/cache2/blob]
+    offered:
+      cache: ["{home}/.cache/BraveSoftware/Brave-Browser/profile"]
+    held_while: &running
+      - {name: brave, command_line: ''}
+
+  - name: the beta cache found alone, profile by profile, unless Brave runs
+    systems: [linux]
+    files: [.cache/BraveSoftware/Brave-Browser-Beta/profile/cache2/blob]
+    offered:
+      beta-cache: ["{home}/.cache/BraveSoftware/Brave-Browser-Beta/profile"]
+    held_while: *running
+
+  - name: the nightly cache found alone, profile by profile, unless Brave runs
+    systems: [linux]
+    files: [.cache/BraveSoftware/Brave-Browser-Nightly/profile/cache2/blob]
+    offered:
+      nightly-cache: ["{home}/.cache/BraveSoftware/Brave-Browser-Nightly/profile"]
+    held_while: *running
+
+  - name: the dev cache found alone, profile by profile, unless Brave runs
+    systems: [linux]
+    files: [.cache/BraveSoftware/Brave-Browser-Dev/profile/cache2/blob]
+    offered:
+      dev-cache: ["{home}/.cache/BraveSoftware/Brave-Browser-Dev/profile"]
+    held_while: *running

@@ -1,0 +1,20 @@
+pins:
+  tags: [browser, cache]
+  targets:
+    cache:
+      risk: safe
+      owners:
+        - process: chromium
+        - process: chromium-browser
+
+cases:
+  - name: the whole cache folder, unless Chromium runs under either name
+    systems: [linux]
+    files: [.cache/chromium/blob]
+    offered:
+      cache: ["{home}/.cache/chromium"]
+
+    # Linux shows `chromium-browser`, the name some distributions ship, cut to 15 bytes.
+    held_while:
+      - {name: chromium, command_line: ''}
+      - {name: chromium-browse, command_line: ''}

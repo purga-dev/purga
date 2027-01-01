@@ -1,0 +1,81 @@
+pins:
+  tags: [chat, cache]
+  targets:
+    cache:
+      risk: safe
+      owners: &telegram
+        - process: Telegram
+        - process: telegram-desktop
+        - process: .Telegram-wrapped
+
+    media-cache:
+      risk: safe
+      owners: *telegram
+
+    flatpak-cache:
+      risk: safe
+      owners: *telegram
+
+    flatpak-media-cache:
+      risk: safe
+      owners: *telegram
+
+cases:
+  - name: the cache found alone, account by account with the mini apps cache, unless Telegram runs, and the rest of its data stays
+    systems: [linux]
+    files:
+      - .local/share/TelegramDesktop/tdata/user_data/cache/binlog
+      - .local/share/TelegramDesktop/tdata/user_data#2/cache/binlog
+      - .local/share/TelegramDesktop/tdata/D877F783D5D3EF8C/maps
+      - .local/share/TelegramDesktop/tdata/webview/cache/blob
+    offered:
+      cache:
+        - "{home}/.local/share/TelegramDesktop/tdata/user_data/cache"
+        - "{home}/.local/share/TelegramDesktop/tdata/user_data#2/cache"
+        - "{home}/.local/share/TelegramDesktop/tdata/webview/cache"
+
+    # Linux shows a process name cut to 15 bytes.
+    held_while: &native
+      - {name: Telegram, command_line: ''}
+      - {name: .Telegram-wrapp, command_line: ''}
+      - {name: telegram-deskto, command_line: ''}
+
+  - name: the media cache found alone, account by account, unless Telegram runs
+    systems: [linux]
+    files:
+      - .local/share/TelegramDesktop/tdata/user_data/media_cache/binlog
+      - .local/share/TelegramDesktop/tdata/user_data#2/media_cache/binlog
+      - .local/share/TelegramDesktop/tdata/D877F783D5D3EF8C/maps
+    offered:
+      media-cache:
+        - "{home}/.local/share/TelegramDesktop/tdata/user_data/media_cache"
+        - "{home}/.local/share/TelegramDesktop/tdata/user_data#2/media_cache"
+    held_while: *native
+
+  - name: the cache of the Flatpak copy found alone, account by account with the mini apps cache, unless Telegram runs
+    systems: [linux]
+    files:
+      - .var/app/org.telegram.desktop/data/TelegramDesktop/tdata/user_data/cache/binlog
+      - .var/app/org.telegram.desktop/data/TelegramDesktop/tdata/user_data#2/cache/binlog
+      - .var/app/org.telegram.desktop/data/TelegramDesktop/tdata/D877F783D5D3EF8C/maps
+      - .var/app/org.telegram.desktop/data/TelegramDesktop/tdata/webview/cache/blob
+    offered:
+      flatpak-cache:
+        - "{home}/.var/app/org.telegram.desktop/data/TelegramDesktop/tdata/user_data/cache"
+        - "{home}/.var/app/org.telegram.desktop/data/TelegramDesktop/tdata/user_data#2/cache"
+        - "{home}/.var/app/org.telegram.desktop/data/TelegramDesktop/tdata/webview/cache"
+    held_while: &flatpak
+      - {name: Telegram, command_line: ''}
+      - {name: telegram-desktop, command_line: ''}
+
+  - name: the media cache of the Flatpak copy found alone, account by account, unless Telegram runs
+    systems: [linux]
+    files:
+      - .var/app/org.telegram.desktop/data/TelegramDesktop/tdata/user_data/media_cache/binlog
+      - .var/app/org.telegram.desktop/data/TelegramDesktop/tdata/user_data#2/media_cache/binlog
+      - .var/app/org.telegram.desktop/data/TelegramDesktop/tdata/D877F783D5D3EF8C/maps
+    offered:
+      flatpak-media-cache:
+        - "{home}/.var/app/org.telegram.desktop/data/TelegramDesktop/tdata/user_data/media_cache"
+        - "{home}/.var/app/org.telegram.desktop/data/TelegramDesktop/tdata/user_data#2/media_cache"
+    held_while: *flatpak

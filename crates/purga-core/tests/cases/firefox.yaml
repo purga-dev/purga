@@ -1,0 +1,27 @@
+pins:
+  tags: [browser, cache]
+  targets:
+    cache:
+      risk: safe
+      owners:
+        - process: firefox
+        - process: firefox-bin
+        - process: firefox-esr
+        - process: .firefox-wrapped
+        - process: .firefox-devedition-wrapped
+        - process: firefox-devedition
+
+cases:
+  - name: the cache profile by profile, unless Firefox runs under any of its names
+    systems: [linux]
+    files: [.cache/mozilla/firefox/profile/cache2/blob]
+    offered:
+      cache: ["{home}/.cache/mozilla/firefox/profile"]
+
+    # Linux shows a process name cut to 15 bytes.
+    held_while:
+      - {name: firefox, command_line: ''}
+      - {name: firefox-esr, command_line: ''}
+      - {name: .firefox-wrappe, command_line: ''}
+      - {name: .firefox-devedi, command_line: ''}
+      - {name: firefox-devedit, command_line: ''}

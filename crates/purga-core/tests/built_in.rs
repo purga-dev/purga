@@ -63,7 +63,6 @@ fn only_these_targets_are_unsafe_or_protected() {
             "apt/autoremove Unsafe",
             "jetbrains/cache Unsafe",
             "trash/home-trash Unsafe",
-            "winetricks/cache Unsafe",
         ]
     );
 }
@@ -131,27 +130,11 @@ const OWNERS: &[&str] = &[
     r#"bottles/temp Process("bottles-cli")"#,
     r#"bottles/flatpak-temp Process("bottles")"#,
     r#"bottles/flatpak-temp Process("bottles-cli")"#,
-    r#"brave/cache Process("brave")"#,
-    r#"brave/beta-cache Process("brave")"#,
-    r#"brave/nightly-cache Process("brave")"#,
-    r#"brave/dev-cache Process("brave")"#,
-    r#"chromium/cache Process("chromium")"#,
-    r#"chromium/cache Process("chromium-browser")"#,
     r#"discover/cache Process("plasma-discover")"#,
     r#"dolphin-emu/shaders Process("dolphin-emu")"#,
     r#"dolphin-emu/shaders Process("dolphin-emu-nogui")"#,
     r#"dolphin-emu/old-shaders Process("dolphin-emu")"#,
     r#"dolphin-emu/old-shaders Process("dolphin-emu-nogui")"#,
-    r#"edge/cache Process("msedge")"#,
-    r#"edge/beta-cache Process("msedge")"#,
-    r#"edge/dev-cache Process("msedge")"#,
-    r#"firefox/cache Process("firefox")"#,
-    r#"firefox/cache Process("firefox-bin")"#,
-    r#"firefox/cache Process("firefox-esr")"#,
-    r#"firefox/cache Process(".firefox-wrapped")"#,
-    r#"firefox/cache Process(".firefox-devedition-wrapped")"#,
-    r#"firefox/cache Process("firefox-devedition")"#,
-    r#"google-chrome/cache Process("chrome")"#,
     r#"helm/cache Process("helm")"#,
     r#"jetbrains/cache Command("JetBrains")"#,
     r#"lutris/shaders Process("lutris")"#,
@@ -170,28 +153,8 @@ const OWNERS: &[&str] = &[
     r#"prismlauncher/cache Process("prismlauncher")"#,
     r#"prismlauncher/flatpak-cache Process("prismlauncher")"#,
     r#"pyright/cache Command("pyright")"#,
-    r#"telegram/cache Process("Telegram")"#,
-    r#"telegram/cache Process("telegram-desktop")"#,
-    r#"telegram/cache Process(".Telegram-wrapped")"#,
-    r#"telegram/media-cache Process("Telegram")"#,
-    r#"telegram/media-cache Process("telegram-desktop")"#,
-    r#"telegram/media-cache Process(".Telegram-wrapped")"#,
-    r#"telegram/flatpak-cache Process("Telegram")"#,
-    r#"telegram/flatpak-cache Process("telegram-desktop")"#,
-    r#"telegram/flatpak-cache Process(".Telegram-wrapped")"#,
-    r#"telegram/flatpak-media-cache Process("Telegram")"#,
-    r#"telegram/flatpak-media-cache Process("telegram-desktop")"#,
-    r#"telegram/flatpak-media-cache Process(".Telegram-wrapped")"#,
     r#"terraform/plugin-cache Process("terraform")"#,
     r#"terragrunt/global-cache Process("terragrunt")"#,
-    r#"thunderbird/cache Process("thunderbird")"#,
-    r#"thunderbird/cache Process("thunderbird-bin")"#,
-    r#"thunderbird/cache Process(".thunderbird-wrapped")"#,
-    r#"vscode-cpptools/cache Process("cpptools")"#,
-    r#"wine/add-ons Process("wineserver")"#,
-    r#"wine/add-ons Process("wineserver32")"#,
-    r#"wine/add-ons Process("wineserver64")"#,
-    r#"winetricks/cache Process("winetricks")"#,
     r#"yarn/cache Command("yarn")"#,
     r#"zig/cache Process("zig")"#,
 ];
@@ -212,57 +175,6 @@ fn only_these_owners_hold_a_target_back() {
         .collect();
 
     assert_eq!(owners, OWNERS);
-}
-
-#[test]
-fn linux_app_caches_are_offered_where_each_app_keeps_them() -> TestResult {
-    let home = home("built-in-linux-apps")?;
-    let cache = home.join(".cache");
-
-    let mut host = FakeHost::new(&home);
-    host.operating_system = Os::Linux;
-
-    for (entity, target, folder) in [
-        ("google-chrome", "cache", "google-chrome"),
-        ("chromium", "cache", "chromium"),
-        ("wine", "add-ons", "wine"),
-        ("winetricks", "cache", "winetricks"),
-        ("vscode-cpptools", "cache", "vscode-cpptools"),
-    ] {
-        write(&cache.join(folder).join("blob"), "x")?;
-
-        assert_eq!(
-            offered(&scan(&host), entity, target),
-            [delete(cache.join(folder))],
-            "{entity}"
-        );
-    }
-
-    Ok(())
-}
-
-#[test]
-fn chromium_keeps_its_cache_while_it_runs_under_either_name() -> TestResult {
-    let home = home("built-in-chromium-running")?;
-    let cache = home.join(".cache/chromium");
-    write(&cache.join("blob"), "x")?;
-
-    let mut host = FakeHost::new(&home);
-    host.operating_system = Os::Linux;
-
-    assert_eq!(offered(&scan(&host), "chromium", "cache"), [delete(cache)]);
-
-    // The kernel keeps 15 bytes of `chromium-browser`, the name some distributions ship.
-    for name in ["chromium", "chromium-browse"] {
-        host.processes = Some(vec![Process {
-            name: String::from(name),
-            command_line: String::new(),
-        }]);
-
-        assert_eq!(offered(&scan(&host), "chromium", "cache"), [], "{name}");
-    }
-
-    Ok(())
 }
 
 #[test]
@@ -396,163 +308,6 @@ fn game_caches_leave_what_sits_beside_them() -> TestResult {
     }]);
 
     assert_eq!(offered(&scan(&host), "lutris", "shaders"), []);
-
-    Ok(())
-}
-
-#[test]
-fn mozilla_and_chromium_caches_are_offered_profile_by_profile_unless_the_app_runs() -> TestResult {
-    for (entity, target, folder, process) in [
-        (
-            "brave",
-            "cache",
-            ".cache/BraveSoftware/Brave-Browser",
-            "brave",
-        ),
-        (
-            "brave",
-            "beta-cache",
-            ".cache/BraveSoftware/Brave-Browser-Beta",
-            "brave",
-        ),
-        (
-            "brave",
-            "nightly-cache",
-            ".cache/BraveSoftware/Brave-Browser-Nightly",
-            "brave",
-        ),
-        (
-            "brave",
-            "dev-cache",
-            ".cache/BraveSoftware/Brave-Browser-Dev",
-            "brave",
-        ),
-        ("edge", "cache", ".cache/microsoft-edge", "msedge"),
-        ("edge", "beta-cache", ".cache/microsoft-edge-beta", "msedge"),
-        ("edge", "dev-cache", ".cache/microsoft-edge-dev", "msedge"),
-        ("firefox", "cache", ".cache/mozilla/firefox", "firefox"),
-        ("firefox", "cache", ".cache/mozilla/firefox", "firefox-esr"),
-        (
-            "firefox",
-            "cache",
-            ".cache/mozilla/firefox",
-            ".firefox-wrappe",
-        ),
-        (
-            "firefox",
-            "cache",
-            ".cache/mozilla/firefox",
-            ".firefox-devedi",
-        ),
-        (
-            "firefox",
-            "cache",
-            ".cache/mozilla/firefox",
-            "firefox-devedit",
-        ),
-        ("thunderbird", "cache", ".cache/thunderbird", "thunderbird"),
-        (
-            "thunderbird",
-            "cache",
-            ".cache/thunderbird",
-            ".thunderbird-wr",
-        ),
-    ] {
-        let home = home(&format!("built-in-browser-{entity}-{target}-{process}"))?;
-        let profile = home.join(folder).join("profile");
-        write(&profile.join("cache2/blob"), "x")?;
-
-        let mut host = FakeHost::new(&home);
-        host.operating_system = Os::Linux;
-
-        assert_eq!(
-            offered(&scan(&host), entity, target),
-            [delete(profile)],
-            "{entity}/{target}"
-        );
-
-        host.processes = Some(vec![Process {
-            name: String::from(process),
-            command_line: String::new(),
-        }]);
-
-        assert_eq!(
-            offered(&scan(&host), entity, target),
-            [],
-            "{entity}/{target}"
-        );
-    }
-
-    Ok(())
-}
-
-#[test]
-fn telegram_caches_are_offered_account_by_account_unless_telegram_runs() -> TestResult {
-    for (target, tdata, folder, process) in [
-        (
-            "cache",
-            ".local/share/TelegramDesktop/tdata",
-            "cache",
-            "Telegram",
-        ),
-        (
-            "cache",
-            ".local/share/TelegramDesktop/tdata",
-            "cache",
-            ".Telegram-wrapp",
-        ),
-        (
-            "media-cache",
-            ".local/share/TelegramDesktop/tdata",
-            "media_cache",
-            "telegram-deskto",
-        ),
-        (
-            "flatpak-cache",
-            ".var/app/org.telegram.desktop/data/TelegramDesktop/tdata",
-            "cache",
-            "Telegram",
-        ),
-        (
-            "flatpak-media-cache",
-            ".var/app/org.telegram.desktop/data/TelegramDesktop/tdata",
-            "media_cache",
-            "telegram-desktop",
-        ),
-    ] {
-        let home = home(&format!("built-in-telegram-{target}"))?;
-        let tdata = home.join(tdata);
-
-        write(&tdata.join("user_data").join(folder).join("binlog"), "x")?;
-        write(&tdata.join("user_data#2").join(folder).join("binlog"), "x")?;
-        write(&tdata.join("D877F783D5D3EF8C/maps"), "x")?;
-        write(&tdata.join("webview/cache/blob"), "x")?;
-
-        let mut host = FakeHost::new(&home);
-        host.operating_system = Os::Linux;
-
-        let mut expected = vec![
-            delete(tdata.join("user_data").join(folder)),
-            delete(tdata.join("user_data#2").join(folder)),
-        ];
-
-        if folder == "cache" {
-            expected.push(delete(tdata.join("webview/cache")));
-        }
-
-        assert_eq!(
-            offered(&scan(&host), "telegram", target),
-            expected,
-            "{target}"
-        );
-
-        host.processes = Some(vec![Process {
-            name: String::from(process),
-            command_line: String::new(),
-        }]);
-
-        assert_eq!(offered(&scan(&host), "telegram", target), [], "{target}");
-    }
 
     Ok(())
 }

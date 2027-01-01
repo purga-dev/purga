@@ -1,0 +1,16 @@
+pins:
+  tags: [wine, games, cache]
+  targets:
+    add-ons:
+      risk: risky
+      owners:
+        - process: wineserver
+        - process: wineserver32
+        - process: wineserver64
+
+cases:
+  - name: the whole add-ons folder
+    systems: [linux]
+    files: [.cache/wine/blob]
+    offered:
+      add-ons: ["{home}/.cache/wine"]

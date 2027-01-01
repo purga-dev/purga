@@ -1,0 +1,13 @@
+pins:
+  tags: [wine, games, cache]
+  targets:
+    cache:
+      risk: unsafe
+      owners: [{process: winetricks}]
+
+cases:
+  - name: the whole download folder
+    systems: [linux]
+    files: [.cache/winetricks/blob]
+    offered:
+      cache: ["{home}/.cache/winetricks"]
