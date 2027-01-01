@@ -1,0 +1,29 @@
+pins:
+  tags: [games]
+  targets:
+    shaders:
+      risk: safe
+      owners: &dolphin [{process: dolphin-emu}, {process: dolphin-emu-nogui}]
+
+    old-shaders:
+      risk: safe
+      owners: *dolphin
+
+cases:
+  - name: the shader cache found alone, entry by entry, unless Dolphin runs
+    systems: [linux]
+    files: [.cache/dolphin-emu/Shaders/a1/blob]
+    offered:
+      shaders: ["{home}/.cache/dolphin-emu/Shaders/a1"]
+
+    # Linux shows `dolphin-emu-nogui` cut to 15 bytes.
+    held_while: &running
+      - {name: dolphin-emu, command_line: ''}
+      - {name: dolphin-emu-nog, command_line: ''}
+
+  - name: the shader cache of the old folder found alone, entry by entry, unless Dolphin runs
+    systems: [linux]
+    files: [.dolphin-emu/Cache/Shaders/a1/blob]
+    offered:
+      old-shaders: ["{home}/.dolphin-emu/Cache/Shaders/a1"]
+    held_while: *running

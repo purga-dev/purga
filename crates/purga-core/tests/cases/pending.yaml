@@ -3,16 +3,13 @@
 ids:
   - appstream
   - apt
-  - bottles
   - claude-code
   - coredump
   - discover
-  - dolphin-emu
   - helm
   - huggingface
   - jetbrains
   - journald
-  - lutris
   - mise
   - nix
   - node-gyp
@@ -20,7 +17,6 @@ ids:
   - pip
   - playwright-go
   - poetry
-  - prismlauncher
   - projects
   - puccinialin
   - pyright
