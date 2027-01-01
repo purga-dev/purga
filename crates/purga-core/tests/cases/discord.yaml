@@ -1,0 +1,39 @@
+pins:
+  tags: [chat, cache]
+  targets:
+    cache:
+      risk: safe
+      owners: [{process: Discord}]
+
+    code-cache:
+      risk: safe
+      owners: [{process: Discord}]
+
+    gpu-cache:
+      risk: safe
+      owners: [{process: Discord}]
+
+cases:
+  - name: the Chromium caches on Windows, unless Discord runs, and its local storage stays
+    systems: [windows]
+    env: {APPDATA: "{home}/AppData/Roaming"}
+    files: &files
+      - AppData/Roaming/discord/Cache/data_0
+      - AppData/Roaming/discord/Code Cache/data_0
+      - AppData/Roaming/discord/GPUCache/data_0
+      - AppData/Roaming/discord/Local Storage/leveldb/000003.log
+    offered:
+      cache: ["{home}/AppData/Roaming/discord/Cache"]
+      code-cache: ["{home}/AppData/Roaming/discord/Code Cache"]
+      gpu-cache: ["{home}/AppData/Roaming/discord/GPUCache"]
+    held_while:
+      - {name: discord, command_line: 'C:\Apps\Discord.exe'}
+
+  - name: nothing on Linux, even with the data folder at the same place
+    systems: [linux]
+    env: {XDG_DATA_HOME: "{home}/AppData/Roaming"}
+    files: *files
+    offered:
+      cache: []
+      code-cache: []
+      gpu-cache: []

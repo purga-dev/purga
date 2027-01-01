@@ -1,0 +1,37 @@
+pins:
+  tags: [adobe, video]
+  targets:
+    files:
+      risk: safe
+      owners: &adobe-apps
+        - {command: Adobe Premiere Pro}
+        - {command: After Effects}
+        - {command: AfterFX}
+        - {command: Adobe Media Encoder}
+
+    database:
+      risk: safe
+      owners: *adobe-apps
+
+cases:
+  - name: the media cache on macOS, unless an Adobe app runs
+    systems: [macos]
+    files:
+      - Library/Application Support/Adobe/Common/Media Cache Files/clip.cfa
+      - Library/Application Support/Adobe/Common/Media Cache/database.db
+    offered:
+      files: ["{home}/Library/Application Support/Adobe/Common/Media Cache Files/clip.cfa"]
+      database: ["{home}/Library/Application Support/Adobe/Common/Media Cache/database.db"]
+    held_while: &premiere
+      - {name: Adobe Premiere Pro 2025, command_line: /Applications/Adobe Premiere Pro 2025/Adobe Premiere Pro 2025.app/Contents/MacOS/Adobe Premiere Pro 2025}
+
+  - name: the media cache on Windows, unless an Adobe app runs
+    systems: [windows]
+    env: {APPDATA: "{home}/AppData/Roaming"}
+    files:
+      - AppData/Roaming/Adobe/Common/Media Cache Files/clip.cfa
+      - AppData/Roaming/Adobe/Common/Media Cache/database.db
+    offered:
+      files: ["{home}/AppData/Roaming/Adobe/Common/Media Cache Files/clip.cfa"]
+      database: ["{home}/AppData/Roaming/Adobe/Common/Media Cache/database.db"]
+    held_while: *premiere

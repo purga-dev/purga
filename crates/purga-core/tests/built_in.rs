@@ -62,7 +62,6 @@ fn only_these_targets_are_unsafe_or_protected() {
         [
             "apt/autoremove Unsafe",
             "jetbrains/cache Unsafe",
-            "kdenlive/proxy Unsafe",
             "trash/home-trash Unsafe",
             "winetricks/cache Unsafe",
         ]
@@ -86,17 +85,13 @@ fn only_these_definitions_stay_out_of_the_cache_tag() {
     assert_eq!(
         untagged,
         [
-            "adobe-media-cache",
             "apt",
             "claude-code",
             "coredump",
             "dolphin-emu",
             "journald",
-            "kdenlive",
             "lutris",
-            "mesa",
             "nix",
-            "nvidia",
             "prismlauncher",
             "projects",
             "trash",
@@ -132,14 +127,6 @@ fn only_these_commands_run() {
 }
 
 const OWNERS: &[&str] = &[
-    r#"adobe-media-cache/files Command("Adobe Premiere Pro")"#,
-    r#"adobe-media-cache/files Command("After Effects")"#,
-    r#"adobe-media-cache/files Command("AfterFX")"#,
-    r#"adobe-media-cache/files Command("Adobe Media Encoder")"#,
-    r#"adobe-media-cache/database Command("Adobe Premiere Pro")"#,
-    r#"adobe-media-cache/database Command("After Effects")"#,
-    r#"adobe-media-cache/database Command("AfterFX")"#,
-    r#"adobe-media-cache/database Command("Adobe Media Encoder")"#,
     r#"bottles/temp Process("bottles")"#,
     r#"bottles/temp Process("bottles-cli")"#,
     r#"bottles/flatpak-temp Process("bottles")"#,
@@ -150,9 +137,6 @@ const OWNERS: &[&str] = &[
     r#"brave/dev-cache Process("brave")"#,
     r#"chromium/cache Process("chromium")"#,
     r#"chromium/cache Process("chromium-browser")"#,
-    r#"discord/cache Process("Discord")"#,
-    r#"discord/code-cache Process("Discord")"#,
-    r#"discord/gpu-cache Process("Discord")"#,
     r#"discover/cache Process("plasma-discover")"#,
     r#"dolphin-emu/shaders Process("dolphin-emu")"#,
     r#"dolphin-emu/shaders Process("dolphin-emu-nogui")"#,
@@ -161,10 +145,6 @@ const OWNERS: &[&str] = &[
     r#"edge/cache Process("msedge")"#,
     r#"edge/beta-cache Process("msedge")"#,
     r#"edge/dev-cache Process("msedge")"#,
-    r#"epic-games-launcher/web-cache Command("EpicGamesLauncher")"#,
-    r#"epic-games-launcher/windows-web-cache Command("EpicGamesLauncher")"#,
-    r#"epic-games-launcher/windows-web-cache-4147 Command("EpicGamesLauncher")"#,
-    r#"epic-games-launcher/windows-web-cache-4430 Command("EpicGamesLauncher")"#,
     r#"firefox/cache Process("firefox")"#,
     r#"firefox/cache Process("firefox-bin")"#,
     r#"firefox/cache Process("firefox-esr")"#,
@@ -174,12 +154,6 @@ const OWNERS: &[&str] = &[
     r#"google-chrome/cache Process("chrome")"#,
     r#"helm/cache Process("helm")"#,
     r#"jetbrains/cache Command("JetBrains")"#,
-    r#"kdenlive/proxy Process("kdenlive")"#,
-    r#"kdenlive/proxy Process("kdenlive_render")"#,
-    r#"kicad/models Process("kicad")"#,
-    r#"kicad/models Process("pcbnew")"#,
-    r#"kicad/models Process("kicad-cli")"#,
-    r#"kicad/models Process("eeschema")"#,
     r#"lutris/shaders Process("lutris")"#,
     r#"lutris/shaders Command("bin/lutris")"#,
     r#"lutris/installer Process("lutris")"#,
@@ -196,9 +170,6 @@ const OWNERS: &[&str] = &[
     r#"prismlauncher/cache Process("prismlauncher")"#,
     r#"prismlauncher/flatpak-cache Process("prismlauncher")"#,
     r#"pyright/cache Command("pyright")"#,
-    r#"signal/cache Process("Signal")"#,
-    r#"signal/code-cache Process("Signal")"#,
-    r#"signal/gpu-cache Process("Signal")"#,
     r#"telegram/cache Process("Telegram")"#,
     r#"telegram/cache Process("telegram-desktop")"#,
     r#"telegram/cache Process(".Telegram-wrapped")"#,
@@ -216,14 +187,7 @@ const OWNERS: &[&str] = &[
     r#"thunderbird/cache Process("thunderbird")"#,
     r#"thunderbird/cache Process("thunderbird-bin")"#,
     r#"thunderbird/cache Process(".thunderbird-wrapped")"#,
-    r#"unity/package-cache Process("Unity")"#,
-    r#"unity/linux-package-cache Process("Unity")"#,
-    r#"unity/windows-package-cache Process("Unity")"#,
     r#"vscode-cpptools/cache Process("cpptools")"#,
-    r#"vscode/cache Process("Code")"#,
-    r#"vscode/code-cache Process("Code")"#,
-    r#"vscode/gpu-cache Process("Code")"#,
-    r#"vscode/compiled-code Process("Code")"#,
     r#"wine/add-ons Process("wineserver")"#,
     r#"wine/add-ons Process("wineserver32")"#,
     r#"wine/add-ons Process("wineserver64")"#,
@@ -248,182 +212,6 @@ fn only_these_owners_hold_a_target_back() {
         .collect();
 
     assert_eq!(owners, OWNERS);
-}
-
-#[test]
-fn nvidia_offers_each_shader_cache_found_alone() -> TestResult {
-    for (name, os, folder, target) in [
-        (
-            "nv-dx",
-            Os::Windows,
-            "AppData/Local/NVIDIA/DXCache",
-            "dx-cache",
-        ),
-        (
-            "nv-gl",
-            Os::Windows,
-            "AppData/Local/NVIDIA/GLCache",
-            "gl-cache",
-        ),
-        (
-            "nv-nv",
-            Os::Windows,
-            "AppData/Local/NVIDIA Corporation/NV_Cache",
-            "nv-cache",
-        ),
-        (
-            "nv-new",
-            Os::Linux,
-            ".cache/nvidia/GLCache",
-            "linux-gl-cache",
-        ),
-        ("nv-old", Os::Linux, ".nv/GLCache", "linux-old-gl-cache"),
-        (
-            "nv-xdg",
-            Os::Linux,
-            ".cache/.nv/GLCache",
-            "linux-old-xdg-gl-cache",
-        ),
-    ] {
-        let home = home(name)?;
-        let file = home.join(folder).join("shader.bin");
-        write(&file, "x")?;
-
-        let mut host = FakeHost::new(&home);
-        host.operating_system = os;
-        host.env.insert(
-            String::from("LOCALAPPDATA"),
-            home.join("AppData/Local").display().to_string(),
-        );
-
-        assert_eq!(offered(&scan(&host), "nvidia", target), [delete(file)]);
-    }
-
-    Ok(())
-}
-
-#[test]
-fn epic_games_launcher_offers_its_web_caches_unless_the_launcher_runs() -> TestResult {
-    let home = home("built-in-epic")?;
-    let saved = home.join("AppData/Local/EpicGamesLauncher/Saved");
-    let macos_cache = home.join("Library/Caches/com.epicgames.EpicGamesLauncher/webcache");
-
-    write(&saved.join("webcache/index"), "x")?;
-    write(&saved.join("webcache_4430/index"), "x")?;
-    write(&saved.join("webcache_4147/index"), "x")?;
-
-    write(&saved.join("Config/Windows/GameUserSettings.ini"), "x")?;
-    write(&macos_cache.join("index"), "x")?;
-
-    let mut windows = FakeHost::new(&home);
-    windows.operating_system = Os::Windows;
-    windows.env.insert(
-        String::from("LOCALAPPDATA"),
-        home.join("AppData/Local").display().to_string(),
-    );
-
-    let idle = scan(&windows);
-
-    assert_eq!(
-        offered(&idle, "epic-games-launcher", "windows-web-cache"),
-        [delete(saved.join("webcache"))]
-    );
-
-    assert_eq!(
-        offered(&idle, "epic-games-launcher", "windows-web-cache-4430"),
-        [delete(saved.join("webcache_4430"))]
-    );
-
-    assert_eq!(
-        offered(&idle, "epic-games-launcher", "windows-web-cache-4147"),
-        [delete(saved.join("webcache_4147"))]
-    );
-
-    windows.processes = Some(vec![Process {
-        name: String::from("EpicGamesLauncher"),
-        command_line: String::from(
-            r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe",
-        ),
-    }]);
-
-    assert_eq!(
-        offered(&scan(&windows), "epic-games-launcher", "windows-web-cache"),
-        []
-    );
-
-    windows.processes = Some(vec![Process {
-        name: String::from("epicgameslauncher"),
-        command_line: String::from(r"C:\Epic\epicgameslauncher.exe"),
-    }]);
-
-    assert_eq!(
-        offered(
-            &scan(&windows),
-            "epic-games-launcher",
-            "windows-web-cache-4430"
-        ),
-        []
-    );
-
-    let mut macos = FakeHost::new(&home);
-    macos.operating_system = Os::Macos;
-
-    assert_eq!(
-        offered(&scan(&macos), "epic-games-launcher", "web-cache"),
-        [delete(macos_cache)]
-    );
-
-    Ok(())
-}
-
-#[test]
-fn adobe_media_cache_offers_its_files_unless_an_adobe_app_runs() -> TestResult {
-    let home = home("built-in-adobe")?;
-    let roaming = home.join("AppData/Roaming");
-
-    let mut macos = FakeHost::new(&home);
-    macos.operating_system = Os::Macos;
-
-    let mut windows = FakeHost::new(&home);
-    windows.operating_system = Os::Windows;
-    windows
-        .env
-        .insert(String::from("APPDATA"), roaming.display().to_string());
-
-    for (mut host, data) in [
-        (macos, home.join("Library/Application Support")),
-        (windows, roaming),
-    ] {
-        let common = data.join("Adobe/Common");
-        write(&common.join("Media Cache Files/clip.cfa"), "x")?;
-        write(&common.join("Media Cache/database.db"), "x")?;
-
-        let idle = scan(&host);
-
-        assert_eq!(
-            offered(&idle, "adobe-media-cache", "files"),
-            [delete(common.join("Media Cache Files/clip.cfa"))]
-        );
-
-        assert_eq!(
-            offered(&idle, "adobe-media-cache", "database"),
-            [delete(common.join("Media Cache/database.db"))]
-        );
-
-        host.processes = Some(vec![Process {
-            name: String::from("Adobe Premiere Pro 2025"),
-            command_line: String::from(
-                "/Applications/Adobe Premiere Pro 2025/Adobe Premiere Pro 2025.app/Contents/MacOS/Adobe Premiere Pro 2025",
-            ),
-        }]);
-
-        let editing = scan(&host);
-
-        assert_eq!(offered(&editing, "adobe-media-cache", "files"), []);
-        assert_eq!(offered(&editing, "adobe-media-cache", "database"), []);
-    }
-
-    Ok(())
 }
 
 #[test]
@@ -473,83 +261,6 @@ fn chromium_keeps_its_cache_while_it_runs_under_either_name() -> TestResult {
 
         assert_eq!(offered(&scan(&host), "chromium", "cache"), [], "{name}");
     }
-
-    Ok(())
-}
-
-#[test]
-fn mesa_offers_each_shader_cache_entry_alone() -> TestResult {
-    let home = home("built-in-mesa")?;
-    let cache = home.join(".cache");
-
-    let mut host = FakeHost::new(&home);
-    host.operating_system = Os::Linux;
-
-    for (target, folder) in [
-        ("cache", "mesa_shader_cache"),
-        ("database", "mesa_shader_cache_db"),
-        ("single-file", "mesa_shader_cache_sf"),
-    ] {
-        let entry = cache.join(folder).join("a1");
-        write(&entry.join("blob"), "x")?;
-
-        assert_eq!(offered(&scan(&host), "mesa", target), [delete(entry)]);
-    }
-
-    Ok(())
-}
-
-#[test]
-fn kicad_offers_only_the_3d_model_cache_of_each_version() -> TestResult {
-    let home = home("built-in-kicad")?;
-    let kicad = home.join(".cache/kicad");
-    write(&kicad.join("9.0/3d/model.3dc"), "x")?;
-    write(&kicad.join("8.0/3d/model.3dc"), "x")?;
-
-    // The rest of a version's folder holds downloaded add-on lists, which stay.
-    write(&kicad.join("9.0/pcm/repository.json"), "x")?;
-
-    let mut host = FakeHost::new(&home);
-    host.operating_system = Os::Linux;
-
-    let mut models = offered(&scan(&host), "kicad", "models");
-    models.sort_by_key(|action| format!("{action:?}"));
-    assert_eq!(
-        models,
-        [delete(kicad.join("8.0/3d")), delete(kicad.join("9.0/3d"))]
-    );
-
-    host.processes = Some(vec![Process {
-        name: String::from("pcbnew"),
-        command_line: String::from("/usr/bin/pcbnew board.kicad_pcb"),
-    }]);
-
-    assert_eq!(offered(&scan(&host), "kicad", "models"), []);
-
-    Ok(())
-}
-
-#[test]
-fn kdenlive_offers_each_proxy_clip_unless_kdenlive_runs() -> TestResult {
-    let home = home("built-in-kdenlive")?;
-    let kdenlive = home.join(".cache/kdenlive");
-    let clip = kdenlive.join("proxy/clip.mkv");
-    write(&clip, "x")?;
-
-    // Titles and LUTs share the folder and stay.
-    write(&kdenlive.join("titles/title.kdenlivetitle"), "x")?;
-
-    let mut host = FakeHost::new(&home);
-    host.operating_system = Os::Linux;
-
-    assert_eq!(offered(&scan(&host), "kdenlive", "proxy"), [delete(clip)]);
-
-    host.processes = Some(vec![Process {
-        name: String::from("kdenlive"),
-        command_line: String::from("/usr/bin/kdenlive"),
-    }]);
-
-    assert_eq!(offered(&scan(&host), "kdenlive", "proxy"), []);
 
     Ok(())
 }
@@ -630,11 +341,7 @@ fn shader_caches_stay_out_of_the_cache_tag() {
     // A weekly `purga clean --yes cache` would make every game stutter again.
     let definitions = definitions::built_in_definitions();
 
-    for (id, expected) in [
-        ("dolphin-emu", vec!["games"]),
-        ("lutris", vec!["games"]),
-        ("nvidia", vec!["nvidia", "gpu", "games"]),
-    ] {
+    for (id, expected) in [("dolphin-emu", vec!["games"]), ("lutris", vec!["games"])] {
         let tags: Vec<&str> = definitions
             .iter()
             .filter(|definition| definition.id == id)
@@ -845,148 +552,6 @@ fn telegram_caches_are_offered_account_by_account_unless_telegram_runs() -> Test
         }]);
 
         assert_eq!(offered(&scan(&host), "telegram", target), [], "{target}");
-    }
-
-    Ok(())
-}
-
-#[test]
-fn unity_offers_its_package_cache_unless_the_editor_runs() -> TestResult {
-    let home = home("built-in-unity")?;
-    let local = home.join("AppData/Local");
-
-    let mut linux = FakeHost::new(&home);
-    linux.operating_system = Os::Linux;
-    linux.env.insert(
-        String::from("XDG_CACHE_HOME"),
-        home.join("xdg-cache").display().to_string(),
-    );
-
-    let mut macos = FakeHost::new(&home);
-    macos.operating_system = Os::Macos;
-
-    let mut windows = FakeHost::new(&home);
-    windows.operating_system = Os::Windows;
-    windows
-        .env
-        .insert(String::from("LOCALAPPDATA"), local.display().to_string());
-
-    for (mut host, target, upm) in [
-        (linux, "linux-package-cache", home.join(".cache/Unity/upm")),
-        (
-            macos,
-            "package-cache",
-            home.join("Library/Caches/Unity/upm"),
-        ),
-        (
-            windows,
-            "windows-package-cache",
-            local.join("Unity/cache/upm"),
-        ),
-    ] {
-        write(&upm.join("db/data.mdb"), "x")?;
-        write(&upm.join("git-lfs/object"), "x")?;
-
-        let idle = scan(&host);
-
-        assert_eq!(
-            offered(&idle, "unity", target),
-            [delete(upm.join("db")), delete(upm.join("git-lfs"))]
-        );
-
-        host.processes = Some(vec![Process {
-            name: String::from("Unity"),
-            command_line: String::from("Unity -projectPath game"),
-        }]);
-
-        let editing = scan(&host);
-
-        assert_eq!(offered(&editing, "unity", target), []);
-    }
-
-    Ok(())
-}
-
-#[test]
-fn chat_apps_and_the_editor_offer_their_chromium_caches_on_windows() -> TestResult {
-    let home = home("built-in-electron-apps")?;
-    let roaming = home.join("AppData/Roaming");
-
-    let mut windows = FakeHost::new(&home);
-    windows.operating_system = Os::Windows;
-    windows
-        .env
-        .insert(String::from("APPDATA"), roaming.display().to_string());
-
-    let apps = [
-        ("discord", "discord", "Discord"),
-        ("signal", "Signal", "Signal"),
-        ("vscode", "Code", "Code"),
-    ];
-
-    let targets = [
-        ("cache", "Cache"),
-        ("code-cache", "Code Cache"),
-        ("gpu-cache", "GPUCache"),
-        ("compiled-code", "CachedData"),
-    ];
-
-    for (_, folder, _) in apps {
-        for (_, cache) in targets {
-            write(&roaming.join(folder).join(cache).join("data_0"), "x")?;
-        }
-
-        write(
-            &roaming
-                .join(folder)
-                .join("Local Storage/leveldb/000003.log"),
-            "x",
-        )?;
-    }
-
-    let idle = scan(&windows);
-
-    for (entity, folder, _) in apps {
-        for (target, cache) in targets {
-            let expected = if target == "compiled-code" && entity != "vscode" {
-                Vec::new()
-            } else {
-                vec![delete(roaming.join(folder).join(cache))]
-            };
-
-            assert_eq!(
-                offered(&idle, entity, target),
-                expected,
-                "{entity}/{target}"
-            );
-        }
-    }
-
-    for (entity, _, process) in apps {
-        windows.processes = Some(vec![Process {
-            name: process.to_lowercase(),
-            command_line: format!(r"C:\Apps\{process}.exe"),
-        }]);
-
-        let running = scan(&windows);
-
-        for (target, _) in targets {
-            assert_eq!(offered(&running, entity, target), [], "{entity}/{target}");
-        }
-    }
-
-    let mut linux = FakeHost::new(&home);
-    linux.operating_system = Os::Linux;
-    linux
-        .env
-        .insert(String::from("XDG_DATA_HOME"), roaming.display().to_string());
-
-    let elsewhere = scan(&linux);
-
-    for (entity, _, _) in apps {
-        for (target, _) in targets {
-            assert_eq!(offered(&elsewhere, entity, target), [], "{entity}/{target}");
-        }
     }
 
     Ok(())
