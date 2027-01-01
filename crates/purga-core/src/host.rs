@@ -2,6 +2,7 @@
 //! the clock, and the tools a definition asks for. A scan takes a [`Host`],
 //! so tests run against a fake and never depend on the machine.
 
+use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -20,7 +21,7 @@ pub const CLEAN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Where the system looks for a program by its bare name.
-const PROGRAM_SEARCH_PATH: &str = "PATH";
+pub(crate) const PROGRAM_SEARCH_PATH: &str = "PATH";
 
 /// The program that runs a clean with elevated rights.
 pub(crate) const SUDO_PROGRAM: &str = "sudo";
@@ -61,6 +62,8 @@ pub trait Host {
     /// The filesystem root `{root}` names; `None` where there is none.
     fn root(&self) -> Option<PathBuf>;
     fn env(&self, name: &str) -> Option<String>;
+    /// Whether the variable is set at all, even empty or not UTF-8.
+    fn is_set(&self, name: &str) -> bool;
     /// The executable a bare program name resolves to on `PATH`.
     fn find_program(&self, name: &str) -> Option<PathBuf>;
     /// The current user's processes; another user's write their own
@@ -112,11 +115,16 @@ impl Host for SystemHost {
         std::env::var(name).ok().filter(|value| !value.is_empty())
     }
 
+    fn is_set(&self, name: &str) -> bool {
+        std::env::var_os(name).is_some()
+    }
+
     fn find_program(&self, name: &str) -> Option<PathBuf> {
         let path = std::env::var_os(PROGRAM_SEARCH_PATH)?;
 
-        std::env::split_paths(&path)
-            .flat_map(|directory| program_candidates(&directory, name))
+        program_search_directories(&path)
+            .iter()
+            .flat_map(|directory| program_candidates(directory, name))
             .find(|candidate| is_executable(candidate))
     }
 
@@ -170,6 +178,27 @@ impl Host for SystemHost {
     fn now(&self) -> SystemTime {
         SystemTime::now()
     }
+}
+
+/// The folders a launch searches for a bare program name, in its order. On
+/// Windows it looks beside the running executable first and skips an empty
+/// `PATH` entry. Its system folders are left out: a stock `PATH` lists them.
+///  https://github.com/rust-lang/rust/blob/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/std/src/sys/process/windows.rs#L544-L600
+fn program_search_directories(path: &OsStr) -> Vec<PathBuf> {
+    let entries = std::env::split_paths(path);
+
+    if !cfg!(windows) {
+        return entries.collect();
+    }
+
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|executable| executable.parent().map(Path::to_path_buf));
+
+    beside
+        .into_iter()
+        .chain(entries.filter(|entry| !entry.as_os_str().is_empty()))
+        .collect()
 }
 
 fn program_candidates(directory: &Path, name: &str) -> Vec<PathBuf> {

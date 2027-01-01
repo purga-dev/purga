@@ -51,7 +51,7 @@ impl FakeHost {
             operating_system: Os::Linux,
             home: home.to_path_buf(),
             root: None,
-            env: HashMap::new(),
+            env: HashMap::from([(String::from("PATH"), String::from("bin"))]),
             programs: HashMap::new(),
             processes: Some(Vec::new()),
             started: RefCell::new(Vec::new()),
@@ -70,12 +70,18 @@ impl FakeHost {
         self
     }
 
-    pub fn with_tool(mut self, argv: &[&str], output: Result<&str, ToolError>) -> Self {
-        self.tools
+    /// A host that runs a tool has its program installed.
+    pub fn with_tool(self, argv: &[&str], output: Result<&str, ToolError>) -> Self {
+        let mut host = match argv.first() {
+            Some(program) => self.with_program(program),
+            None => self,
+        };
+
+        host.tools
             .get_mut()
             .insert(strings(argv), output.map(str::to_owned));
 
-        self
+        host
     }
 }
 
@@ -93,7 +99,14 @@ impl Host for FakeHost {
     }
 
     fn env(&self, name: &str) -> Option<String> {
-        self.env.get(name).cloned()
+        self.env
+            .get(name)
+            .filter(|value| !value.is_empty())
+            .cloned()
+    }
+
+    fn is_set(&self, name: &str) -> bool {
+        self.env.contains_key(name)
     }
 
     fn find_program(&self, name: &str) -> Option<PathBuf> {

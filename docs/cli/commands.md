@@ -34,6 +34,8 @@ A `held back` line counts what the scan found but won't offer, such as a cache w
 
 `purga scan --json` prints the full report. Its `schema` field gives the version of its shape.
 
+A later release can add new `reason` values without a new `schema`, so a reader should treat one it doesn't know as held back. The `schema` changes only when a field is removed or changes meaning.
+
 ## Clean
 
 See what cleaning would do, then clean:
@@ -45,6 +47,7 @@ purga clean --yes npm
 
 - `purga clean` takes ids or tags of definitions.
 - Without `--yes` it only prints the plan, and exits with code 2 when there is anything to clean.
+- A target that has something to clean is skipped when its cleaning program isn't found. `purga` looks for it on `PATH`, and on Windows also beside `purga.exe`. A target that runs under `sudo`, or any target when `PATH` isn't set, isn't checked this way: a missing program there fails when it starts. When a skipped target is `safe` or `risky`, `--yes` cleans the rest, then exits with code 1, and without `--yes` it exits with code 1 when nothing is left to clean.
 - Items that need root run under `sudo`, which may ask for your password.
 - It never cleans an `unsafe` or `protected` target. Clean those in the [tree](../tui/index.md) or with [`purga apply`](#apply).
 
