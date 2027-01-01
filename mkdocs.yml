@@ -10,6 +10,7 @@ strict: true
 
 theme:
   name: material
+  custom_dir: overrides
   variant: classic
   palette:
     - scheme: slate
