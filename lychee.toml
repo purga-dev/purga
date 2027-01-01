@@ -5,3 +5,7 @@
 #  `docs/changelog.md` come from `git` history and add one request per change
 #  of every release.
 exclude = ['^https://github\.com/purga-dev/purga/(blob|tree|commit)/', '^https://purga-dev\.github\.io/purga/']
+
+# The theme templates hold placeholders such as `{{ edit_url }}`, filled in
+#  at build time, not links.
+exclude_path = ['^\./overrides/']
