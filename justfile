@@ -16,6 +16,7 @@ version := `sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml`
 #  `codspeed-divan-compat` the benchmarks build with, so it reads that version.
 #  https://github.com/CodSpeedHQ/codspeed-rust/blob/cdefd420691d7caabd42bf9342960228e431d569/crates/cargo-codspeed/src/run.rs#L176-L182
 codspeed-version := `sed -n 's/^divan = .*version = "\(.*\)".*/\1/p' crates/purga-core/Cargo.toml`
+git-cliff-version := `sed -n 's/^ *tool: git-cliff@//p' .github/workflows/release.yml`
 
 [doc("Show the recipes")]
 default:
@@ -43,6 +44,11 @@ install-deny:
 [doc("Install the tools that build the docs site")]
 install-docs:
     uv sync --locked --only-group docs
+
+[group("setup")]
+[doc("Install `git-cliff`, which `just changelog` runs, at the version the Release workflow uses")]
+install-release:
+    cargo install git-cliff --version {{ git-cliff-version }} --locked
 
 [group("check")]
 [doc("Check formatting, lints and doc links, writing nothing")]
@@ -165,6 +171,140 @@ dist target:
     rm -rf "$name"
 
 [group("release")]
+[doc("Release a version: the first run opens its pull request, the run after the merge tags it and watches the Release workflow")]
+[positional-arguments]
+release version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+        echo "release: $1 is not a version such as 0.0.1-beta.3, so give it without the v of its tag" >&2
+        exit 1
+    fi
+
+    if [[ -n "$(git status --porcelain)" ]]; then
+        echo "release: the working tree has changes, so commit them or set them aside first" >&2
+        exit 1
+    fi
+
+    git fetch --quiet origin main
+    current="$(git show origin/main:Cargo.toml | sed -n 's/^version = "\(.*\)"$/\1/p')"
+    branch="chore/release-$1"
+    merge="$(gh pr list --head "$branch" --base main --state merged --json mergeCommit --jq '.[0].mergeCommit.oid')"
+    if [[ -n "$merge" ]] && ! git merge-base --is-ancestor "$merge" origin/main; then
+        echo "release: the merged pull request of $branch left $merge, which is not on main, so tag the release commit by hand" >&2
+        exit 1
+    fi
+
+    if [[ -z "$merge" && "$current" == "$1" ]]; then
+        echo "release: main carries $1 but no merged pull request from $branch, so tag the release commit by hand" >&2
+        exit 1
+    fi
+
+    tag="refs/tags/v$1"
+    pushed="$(git ls-remote origin "$tag" "$tag^{}" | awk '{ target = $1 } index($2, "^{}") { peeled = $1 } END { print (peeled != "" ? peeled : target) }')"
+    if [[ -z "$merge" ]]; then
+        if [[ -n "$pushed" ]] || git rev-parse --quiet --verify "$tag" > /dev/null; then
+            echo "release: v$1 already exists locally or on origin, so check the tag before preparing the release" >&2
+            exit 1
+        fi
+
+        if ! just _precedes "$current" "$1"; then
+            echo "release: main is already at $current, which is newer than $1" >&2
+            exit 1
+        fi
+
+        if ! git symbolic-ref --quiet HEAD > /dev/null; then
+            echo "release: HEAD is detached, so switch to a branch first" >&2
+            exit 1
+        fi
+
+        if [[ "$(git symbolic-ref --quiet --short HEAD)" == "$branch" ]]; then
+            echo "release: the checkout is already on $branch, so switch to main first" >&2
+            exit 1
+        fi
+
+        if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "release: $branch is already pushed, so merge its pull request, or open it with gh pr create if the last run stopped first, then run just release $1 again" >&2
+            exit 1
+        fi
+
+        if git rev-parse --quiet --verify "refs/heads/$branch" > /dev/null; then
+            echo "release: a local $branch already exists, so delete it first" >&2
+            exit 1
+        fi
+
+        bumped=(Cargo.toml Cargo.lock README.md docs/desktop-app.md docs/changelog.md)
+        versioned=(Cargo.toml README.md docs/desktop-app.md)
+        undo() {
+            set +e
+            rm -f -- "${versioned[@]/%/.new}"
+            git restore --staged --worktree -- "${bumped[@]}"
+            if [[ "$(git symbolic-ref --quiet --short HEAD)" == "$branch" ]]; then
+                git switch --quiet -
+            fi
+
+            if git rev-parse --quiet --verify "refs/heads/$branch" > /dev/null; then
+                git branch --quiet --delete --force "$branch"
+            fi
+
+            echo "release: stopped, so the checkout is back where it was" >&2
+        }
+
+        trap 'undo; exit 1' ERR
+        trap 'undo; exit 130' INT TERM
+        git switch --quiet --create "$branch" origin/main
+        for file in "${versioned[@]}"; do
+            sed -e "s/^version = \"$current\"$/version = \"$1\"/" -e "s/version = \"=$current\"/version = \"=$1\"/" -e "s/@$current /@$1 /" "$file" > "$file.new"
+            mv "$file.new" "$file"
+            if grep -qF -e "\"$current\"" -e "\"=$current\"" -e "@$current " "$file"; then
+                echo "release: $file still names $current, so set $1 there by hand" >&2
+                false
+            fi
+        done
+
+        cargo check --quiet
+        just changelog
+        git add "${bumped[@]}"
+        git commit --quiet -m "chore(release): $1"
+        git push --quiet --set-upstream origin "$branch"
+        gh pr create --base main --head "$branch" --title "chore(release): $1" --body "Bumps the version to $1 and writes its changelog section."
+        echo "release: merge the pull request once CI passes, then run just release $1 again"
+        exit 0
+    fi
+
+    if [[ -n "$pushed" && "$pushed" != "$merge" ]]; then
+        echo "release: v$1 on origin points at another commit than the release commit $merge, so check the tag by hand" >&2
+        exit 1
+    fi
+
+    if git rev-parse --quiet --verify "$tag" > /dev/null && [[ "$(git rev-parse "$tag^{commit}")" != "$merge" ]]; then
+        echo "release: a local v$1 points at another commit than the release commit $merge, so check the tag by hand" >&2
+        exit 1
+    fi
+
+    if [[ -n "$pushed" ]]; then
+        echo "release: v$1 is already pushed, so this run only watches its Release workflow"
+    else
+        if ! git rev-parse --quiet --verify "$tag" > /dev/null; then
+            git tag --annotate "v$1" --message "v$1" "$merge"
+        fi
+
+        git push origin "$tag"
+    fi
+
+    for _ in $(seq 60); do
+        sleep 5
+        run="$(gh run list --workflow release.yml --branch "v$1" --limit 1 --json databaseId --jq '.[0].databaseId')"
+        if [[ -n "$run" ]]; then
+            gh run watch "$run" --exit-status
+            exit 0
+        fi
+    done
+
+    echo "release: no Release workflow run started for v$1 in five minutes, so look at the Actions tab" >&2
+    exit 1
+
+[group("release")]
 [doc("Check that the tag names the version in `Cargo.toml` and that `docs/changelog.md` has its section")]
 [positional-arguments]
 release-check tag:
@@ -186,11 +326,65 @@ release-check tag:
 release-newest tag:
     #!/usr/bin/env bash
     set -euo pipefail
-    newest="$(git -c versionsort.suffix=- tag --list 'v*' --sort=-v:refname | sed -n 1p)"
-    if [[ "$1" != "$newest" ]]; then
-        echo "release-newest: tag $1 is not the newest release tag $newest, so the docs site stays on $newest" >&2
-        exit 1
-    fi
+    while read -r tag; do
+        if just _precedes "${1#v}" "${tag#v}"; then
+            echo "release-newest: tag $1 is not the newest release tag, as $tag comes after it, so the docs site stays on the newest release" >&2
+            exit 1
+        fi
+    done < <(git tag --list 'v*')
+
+[positional-arguments]
+[no-exit-message]
+_precedes left right:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    below() {
+        local LC_ALL=C left="${1#"${1%%[!0]*}"}" right="${2#"${2%%[!0]*}"}"
+        if (( ${#left} != ${#right} )); then
+            (( ${#left} < ${#right} ))
+            return
+        fi
+
+        [[ "$left" < "$right" ]]
+    }
+
+    precedes() {
+        local LC_ALL=C left right index
+        IFS=. read -r -a left <<< "${1%%-*}"
+        IFS=. read -r -a right <<< "${2%%-*}"
+        for index in 0 1 2; do
+            if below "${left[index]}" "${right[index]}" || below "${right[index]}" "${left[index]}"; then
+                below "${left[index]}" "${right[index]}"
+                return
+            fi
+        done
+
+        if [[ "$1" != *-* || "$2" != *-* ]]; then
+            [[ "$1" == *-* && "$2" != *-* ]]
+            return
+        fi
+
+        IFS=. read -r -a left <<< "${1#*-}"
+        IFS=. read -r -a right <<< "${2#*-}"
+        for (( index = 0; index < ${#left[@]} && index < ${#right[@]}; index++ )); do
+            if [[ "${left[index]}" == "${right[index]}" ]]; then
+                continue
+            fi
+
+            if [[ "${left[index]}" =~ ^[0-9]+$ && "${right[index]}" =~ ^[0-9]+$ ]]; then
+                below "${left[index]}" "${right[index]}"
+            elif [[ "${left[index]}" =~ ^[0-9]+$ || "${right[index]}" =~ ^[0-9]+$ ]]; then
+                [[ "${left[index]}" =~ ^[0-9]+$ ]]
+            else
+                [[ "${left[index]}" < "${right[index]}" ]]
+            fi
+            return
+        done
+
+        (( ${#left[@]} < ${#right[@]} ))
+    }
+
+    precedes "${1%%+*}" "${2%%+*}"
 
 [group("release")]
 [doc("Print the notes of the latest release, one line per change, a merge only when its branch lists none")]
