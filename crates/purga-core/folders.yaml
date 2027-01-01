@@ -35,3 +35,7 @@ state:
   linux: *linux-state
   macos: [$XDG_STATE_HOME, ~/Library/Application Support]
   windows: [$XDG_STATE_HOME, $LOCALAPPDATA, ~/AppData/Local]
+
+# A `projects` selector enters a hidden folder only when it holds one of
+#  these, so a hidden folder is a project only when it is a git checkout.
+enter_hidden: [.git]

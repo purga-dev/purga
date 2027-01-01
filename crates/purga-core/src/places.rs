@@ -29,6 +29,7 @@ struct Folders {
     app: String,
     config: Own,
     state: Own,
+    enter_hidden: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -122,6 +123,11 @@ fn own(host: &dyn Host, folder: &Own) -> PathBuf {
 
         base.join(&FOLDERS.app)
     })
+}
+
+/// The names that make a hidden folder one a `projects` selector enters.
+pub(crate) fn enter_hidden() -> &'static [String] {
+    &FOLDERS.enter_hidden
 }
 
 /// Why the built-in `folders.yaml` doesn't parse, if it doesn't.

@@ -246,8 +246,8 @@ pub enum Selector {
     /// Version directories, keeping the newest and the one in use.
     Versions(Versions),
     /// Artifact directories found under project roots; a hidden directory
-    /// is entered only when it is a git checkout, though a hidden artifact
-    /// name always matches.
+    /// is entered only when it holds a name `folders.yaml` lists, though a
+    /// hidden artifact name always matches.
     Projects(Projects),
     /// Items are the lines an allowed listing command prints.
     ToolList(Vec<String>),
