@@ -1,0 +1,30 @@
+pins:
+  tags: [dev, projects]
+  targets:
+    artifacts:
+      risk: risky
+
+cases:
+  - name: a named folder, and a guarded one only beside its marker, once a week old
+    systems: [linux, macos, windows]
+    days_later: 7
+    files:
+      - code/app/.venv/lib/a.py
+      - code/crate/Cargo.toml
+      - code/crate/target/debug/a
+      - code/loose/target/a
+      - code/web/package.json
+      - code/web/node_modules/a/index.js
+      - code/bare/node_modules/a/index.js
+    offered:
+      artifacts:
+        - "{home}/code/app/.venv"
+        - "{home}/code/crate/target"
+        - "{home}/code/web/node_modules"
+
+  - name: nothing before a week
+    systems: [linux, macos, windows]
+    days_later: 6
+    files: [code/app/.venv/lib/a.py]
+    offered:
+      artifacts: []

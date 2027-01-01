@@ -1,0 +1,16 @@
+pins:
+  tags: [desktop, cache]
+  targets:
+    cache:
+      risk: safe
+
+cases:
+  - name: each size folder
+    systems: [linux]
+    files:
+      - .cache/thumbnails/large/a.png
+      - .cache/thumbnails/normal/b.png
+    offered:
+      cache:
+        - "{home}/.cache/thumbnails/large"
+        - "{home}/.cache/thumbnails/normal"

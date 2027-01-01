@@ -1,0 +1,14 @@
+pins:
+  tags: [desktop]
+  targets:
+    home-trash:
+      risk: unsafe
+
+cases:
+  - name: the whole trash folder
+    systems: [linux]
+    files:
+      - .local/share/Trash/files/a.txt
+      - .local/share/Trash/info/a.txt.trashinfo
+    offered:
+      home-trash: ["{home}/.local/share/Trash"]

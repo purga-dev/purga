@@ -1,0 +1,33 @@
+pins:
+  tags: [nix, packages, dev]
+  targets:
+    dead-paths:
+      risk: safe
+      commands:
+        - Query nix-store --gc --print-dead
+        - Clean nix-collect-garbage
+
+    eval-cache:
+      risk: safe
+      owners: [{process: nix}]
+
+cases:
+  - name: the collector, measured by the dead paths it lists
+    systems: [linux]
+    programs: [nix-collect-garbage]
+    root_files: [nix/store/a-dead]
+    tools:
+      - argv: [nix-store, --gc, --print-dead]
+        stdout: "{root}/nix/store/a-dead\n"
+    offered:
+      dead-paths: [run nix-collect-garbage]
+    sizes:
+      dead-paths: [4096]
+
+  - name: the evaluation cache folder
+    systems: [linux]
+    files: [.cache/nix/eval-cache-v5/a.sqlite]
+    offered:
+      eval-cache: ["{home}/.cache/nix"]
+    held_while:
+      - {name: nix, command_line: ''}

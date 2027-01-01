@@ -1,0 +1,19 @@
+pins:
+  tags: [logs, system]
+  targets:
+    dumps:
+      risk: risky
+      elevate: true
+
+cases:
+  # A target run through `sudo` may delete only the real
+  #  `/var/lib/systemd/coredump`, so each dump under the test's root is found
+  #  and then refused.
+  - name: each dump under the root
+    systems: [linux]
+    root_files: [var/lib/systemd/coredump/core.a.zst]
+    offered:
+      dumps: []
+    held:
+      dumps:
+        - {reason: denied, message: "path `{root}/var/lib/systemd/coredump/core.a.zst` is denied by policy prefix `<no matching rule>`"}

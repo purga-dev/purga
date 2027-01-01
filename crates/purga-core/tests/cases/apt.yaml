@@ -1,0 +1,24 @@
+pins:
+  tags: [packages, system]
+  targets:
+    archives:
+      risk: safe
+      commands: [Clean apt-get clean]
+      elevate: true
+
+    autoremove:
+      risk: unsafe
+      commands: [Clean apt-get autoremove --assumeyes]
+      elevate: true
+
+cases:
+  - name: the archives are measured under the root
+    systems: [linux]
+    programs: [apt-get]
+    root_files: [var/cache/apt/archives/a.deb]
+    offered:
+      archives: [run apt-get clean]
+      autoremove: [run apt-get autoremove --assumeyes]
+    sizes:
+      archives: [4096]
+      autoremove: [null]

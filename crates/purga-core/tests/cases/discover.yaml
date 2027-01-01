@@ -1,0 +1,15 @@
+pins:
+  tags: [desktop, cache]
+  targets:
+    cache:
+      risk: safe
+      owners: [{process: plasma-discover}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/discover/icons/a.png]
+    offered:
+      cache: ["{home}/.cache/discover"]
+    held_while:
+      - {name: plasma-discover, command_line: ''}
