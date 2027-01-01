@@ -18,3 +18,8 @@ What to clean, where it lives, which command cleans it, how risky it is and what
 - The program's code and its comments never name a real program, not even as an example: write `MyApp.exe`, not the name of a real launcher. Real names belong in the definition files, in a test that truly needs one, in the safety floor until it moves, and in a comment that links the upstream issue or source it depends on.
 
 This is strict: a pull request that puts a rule for a particular program into the program's code is refused. The lists in `crates/purga-core/tests/built_in.rs` are tests, not rules, so they don't count. The program's own files, such as its config directory, `config.yaml` or the operations log, are part of the mechanism and are not rules.
+
+## Tests
+
+- A test of what a crate exports lives in that crate's `tests/` folder: `src/host.rs` is tested in `tests/host.rs`.
+- A `#[cfg(test)] mod tests` at the end of a source file tests only what `tests/` can't reach, such as that file's private functions.
