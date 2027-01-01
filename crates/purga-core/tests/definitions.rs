@@ -551,6 +551,25 @@ fn refuses_project_name_with_a_separator() {
 }
 
 #[test]
+fn a_colon_in_a_name_is_refused_only_on_windows() {
+    let text = projects(r#"["{home}"]"#, 4, "[\"C:build\"]");
+
+    if cfg!(windows) {
+        assert_eq!(
+            target_invalid(&text),
+            Some(TargetInvalid::Name(String::from("C:build")))
+        );
+
+        return;
+    }
+
+    let catalog = load_one(&text);
+
+    assert!(catalog.problems.is_empty(), "{text}");
+    assert_eq!(catalog.definitions.len(), 1);
+}
+
+#[test]
 fn refuses_project_depth_zero() {
     let text = projects(r#"["{home}"]"#, 0, "[.venv]");
     assert_eq!(target_invalid(&text), Some(TargetInvalid::Depth(0)));

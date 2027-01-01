@@ -938,9 +938,14 @@ fn is_kebab(value: &str) -> bool {
         })
 }
 
-/// A single file or directory name: no separator, not `.` or `..`.
+/// A single file or directory name: no separator, not `.` or `..`, and no
+/// colon on Windows, where `C:name` names a drive.
 fn is_component(value: &str) -> bool {
-    !value.trim().is_empty() && value != "." && value != ".." && !value.contains(['/', '\\', '\0'])
+    !value.trim().is_empty()
+        && value != "."
+        && value != ".."
+        && !value.contains(['/', '\\', '\0'])
+        && !(cfg!(windows) && value.contains(':'))
 }
 
 /// Merge the layers: parse, check, report and skip bad files, then let a
