@@ -1,0 +1,30 @@
+pins:
+  tags: [games]
+  targets:
+    shaders:
+      risk: safe
+      owners: &lutris [{process: lutris}, {command: bin/lutris}]
+
+    installer:
+      risk: risky
+      owners: *lutris
+
+cases:
+  - name: the shader cache entry by entry, unless Lutris runs, and its runtime list stays
+    systems: [linux]
+    files:
+      - .cache/lutris/shaders/wine/blob
+      - .cache/lutris/versions.json
+    offered:
+      shaders: ["{home}/.cache/lutris/shaders/wine"]
+
+    held_while: &running
+      - {name: lutris, command_line: ''}
+      - {name: python3, command_line: /usr/bin/python3 /usr/bin/lutris}
+
+  - name: the downloaded installers entry by entry, unless Lutris runs
+    systems: [linux]
+    files: [.cache/lutris/installer/a1/blob]
+    offered:
+      installer: ["{home}/.cache/lutris/installer/a1"]
+    held_while: *running

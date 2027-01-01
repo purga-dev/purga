@@ -1,0 +1,28 @@
+pins:
+  tags: [games, minecraft]
+  targets:
+    cache:
+      risk: risky
+      owners: &prism [{process: prismlauncher}]
+
+    flatpak-cache:
+      risk: risky
+      owners: *prism
+
+cases:
+  - name: the cache found alone, entry by entry, unless Prism Launcher runs, and the instances stay
+    systems: [linux]
+    files:
+      - .local/share/PrismLauncher/cache/FlamePacks/pack.zip
+      - .local/share/PrismLauncher/instances/pack/minecraft/saves/world/level.dat
+    offered:
+      cache: ["{home}/.local/share/PrismLauncher/cache/FlamePacks"]
+    held_while: &running
+      - {name: prismlauncher, command_line: /usr/bin/prismlauncher}
+
+  - name: the cache of the Flatpak copy found alone, entry by entry, unless Prism Launcher runs
+    systems: [linux]
+    files: [.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/cache/a1/blob]
+    offered:
+      flatpak-cache: ["{home}/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/cache/a1"]
+    held_while: *running

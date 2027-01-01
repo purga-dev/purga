@@ -1,0 +1,27 @@
+pins:
+  tags: [wine, games, cache]
+  targets:
+    temp:
+      risk: safe
+      owners: &bottles [{process: bottles}, {process: bottles-cli}]
+
+    flatpak-temp:
+      risk: safe
+      owners: *bottles
+
+cases:
+  - name: the temporary files found alone, entry by entry, unless Bottles runs
+    systems: [linux]
+    files: [.local/share/bottles/temp/a1/blob]
+    offered:
+      temp: ["{home}/.local/share/bottles/temp/a1"]
+    held_while: &running
+      - {name: bottles, command_line: ''}
+      - {name: bottles-cli, command_line: ''}
+
+  - name: the temporary files of the Flatpak copy found alone, entry by entry, unless Bottles runs
+    systems: [linux]
+    files: [.var/app/com.usebottles.bottles/data/bottles/temp/a1/blob]
+    offered:
+      flatpak-temp: ["{home}/.var/app/com.usebottles.bottles/data/bottles/temp/a1"]
+    held_while: *running
