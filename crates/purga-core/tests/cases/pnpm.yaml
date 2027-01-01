@@ -1,0 +1,255 @@
+pins:
+  tags: [javascript, cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners: [{command: pnpm}]
+
+    store:
+      risk: safe
+      owners: [{command: pnpm}]
+      commands: [Clean pnpm store prune]
+
+    old-stores:
+      risk: risky
+      owners: [{command: pnpm}, {command: pnpx}, {command: pnx}, {command: /pn}, {process: pn}]
+      commands: [Query pnpm store path]
+
+    versions:
+      risk: safe
+      owners: [{command: pnpm}, {command: pnpx}, {command: pnx}, {command: /pn}, {process: pn}]
+
+cases:
+  - name: every old store but the one pnpm uses, once left alone for 30 days
+    files:
+      - .local/share/pnpm/store/v11/index.db
+      - .local/share/pnpm/store/v10/index.db
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/.local/share/pnpm/store/v11\n"
+    offered:
+      old-stores: ["{home}/.local/share/pnpm/store/v10"]
+
+  - name: no old store before 30 days
+    days_later: 29
+    files:
+      - .local/share/pnpm/store/v11/index.db
+      - .local/share/pnpm/store/v10/index.db
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/.local/share/pnpm/store/v11\n"
+    offered:
+      old-stores: []
+
+  - name: the stores under PNPM_HOME
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files:
+      - pnpm-home/store/v10/index.db
+      - pnpm-home/store/v11/index.db
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/.local/share/pnpm/store/v11\n"
+    offered:
+      old-stores: ["{home}/pnpm-home/store/v10"]
+
+  - name: the store folder holding the store pnpm uses stays
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files:
+      - pnpm-home/store/v10/index.db
+      - pnpm-home/store/v11/index.db
+      - pnpm-home/store/custom/v11/index.db
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/pnpm-home/store/custom/v11\n"
+    offered:
+      old-stores: ["{home}/pnpm-home/store/v10"]
+
+  - name: no old store when pnpm can't say which store it uses
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files:
+      - pnpm-home/store/v10/index.db
+      - pnpm-home/store/v11/index.db
+    tools:
+      - argv: [pnpm, store, path]
+        error: not found
+    offered:
+      old-stores: []
+
+  - name: the store pnpm names through a link stays
+    unix_only: true
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files:
+      - pnpm-real/store/custom/v10/index.db
+      - pnpm-real/store/v10/index.db
+    links:
+      pnpm-home: "{home}/pnpm-real"
+      active-store: "{home}/pnpm-real/store/custom"
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/active-store/v11\n"
+    offered:
+      old-stores: ["{home}/pnpm-home/store/v10"]
+
+  - name: the store pnpm names through a link to a missing folder stays
+    unix_only: true
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files:
+      - pnpm-real/store/custom/v10/index.db
+      - pnpm-real/store/v10/index.db
+    links:
+      pnpm-home: "{home}/pnpm-real"
+      next-store: "pnpm-real/store/custom/next"
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/next-store/v11\n"
+    offered:
+      old-stores: ["{home}/pnpm-home/store/v10"]
+
+  - name: the store pnpm names through a chain of links stays
+    unix_only: true
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files:
+      - pnpm-real/store/custom/v10/index.db
+      - pnpm-real/store/v10/index.db
+    links:
+      pnpm-home: "{home}/pnpm-real"
+      first-store: "second-store"
+      second-store: "pnpm-real/store/custom/next"
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/first-store/v11\n"
+    offered:
+      old-stores: ["{home}/pnpm-home/store/v10"]
+
+  - name: a loop of links keeps no store folder
+    unix_only: true
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files:
+      - pnpm-real/store/custom/v10/index.db
+      - pnpm-real/store/v10/index.db
+    links:
+      pnpm-home: "{home}/pnpm-real"
+      loop-a: "loop-b"
+      loop-b: "loop-a"
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/loop-a/v11\n"
+    offered:
+      old-stores: ["{home}/pnpm-home/store/custom", "{home}/pnpm-home/store/v10"]
+
+  - name: a store that is a link keeps the folder it leads to
+    unix_only: true
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files:
+      - pnpm-real/store/custom/v10/index.db
+      - pnpm-real/store/v10/index.db
+      - pnpm-real/store/shared/index.db
+    links:
+      pnpm-home: "{home}/pnpm-real"
+      pnpm-real/store/v12: "{home}/pnpm-real/store/shared"
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/pnpm-home/store/v12\n"
+    offered:
+      old-stores: ["{home}/pnpm-home/store/custom", "{home}/pnpm-home/store/v10"]
+
+  - name: the store folder holding the link pnpm names stays
+    unix_only: true
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files:
+      - pnpm-real/store/v10/index.db
+      - pnpm-real/store/custom/notes
+      - external/v11/index.db
+    links:
+      pnpm-home: "{home}/pnpm-real"
+      pnpm-real/store/custom/active: "{home}/external"
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/pnpm-home/store/custom/active/v11\n"
+    offered:
+      old-stores: ["{home}/pnpm-home/store/v10"]
+
+  - name: the store folder holding a link named through another link stays
+    unix_only: true
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files:
+      - pnpm-real/store/v10/index.db
+      - pnpm-real/store/custom/notes
+      - external/v11/index.db
+    links:
+      pnpm-home: "{home}/pnpm-real"
+      pnpm-real/store/custom/active: "{home}/external"
+      alias: "{home}/pnpm-home/store/custom/active"
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/alias/v11\n"
+    offered:
+      old-stores: ["{home}/pnpm-home/store/v10"]
+
+  - name: a link through a parent folder keeps the folder it reaches
+    unix_only: true
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files:
+      - pnpm-real/store/v10/index.db
+      - pnpm-real/store/custom/notes
+      - external/v11/index.db
+      - pnpm-real/store/shared/v11/index.db
+    links:
+      pnpm-home: "{home}/pnpm-real"
+      pnpm-real/store/custom/active: "{home}/external"
+      through-parent: "{home}/pnpm-home/store/custom/../shared"
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/through-parent/v11\n"
+    offered:
+      old-stores: ["{home}/pnpm-home/store/v10"]
+
+  - name: the pinned versions, once unused for 30 days
+    programs: [pnpm]
+    files: [.local/share/pnpm/package-manager-store/v11/links/@pnpm/exe/10.20.0/pnpm]
+    offered:
+      versions: ["{home}/.local/share/pnpm/package-manager-store"]
+
+  - name: no pinned version before 30 days
+    days_later: 29
+    programs: [pnpm]
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files: [pnpm-home/package-manager-store/v11/links/@pnpm/exe/10.20.0/pnpm]
+    offered:
+      versions: []
+
+  - name: the pinned versions under PNPM_HOME
+    programs: [pnpm]
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files: [pnpm-home/package-manager-store/v11/links/@pnpm/exe/10.20.0/pnpm]
+    offered:
+      versions: ["{home}/pnpm-home/package-manager-store"]
+
+  - name: no pinned version while pnpm runs
+    programs: [pnpm]
+    env: {PNPM_HOME: "{home}/pnpm-home"}
+    files: [pnpm-home/package-manager-store/v11/links/@pnpm/exe/10.20.0/pnpm]
+    processes: [{name: pnpm, command_line: pnpm install}]
+    offered:
+      versions: []
+
+  - name: with no pnpm alias running, the old stores and pinned versions are offered, and any alias holds them
+    files:
+      - .local/share/pnpm/store/v10/index.db
+      - .local/share/pnpm/store/v11/index.db
+      - .local/share/pnpm/package-manager-store/v11/index.db
+    tools:
+      - argv: [pnpm, store, path]
+        stdout: "{home}/.local/share/pnpm/store/v11\n"
+    offered:
+      old-stores: ["{home}/.local/share/pnpm/store/v10"]
+      versions: ["{home}/.local/share/pnpm/package-manager-store"]
+    held_while:
+      - {name: pn, command_line: "pn"}
+      - {name: pn, command_line: "pn exec sleep 2"}
+      - {name: node, command_line: "node /usr/local/bin/pn exec sleep 2"}
+      - {name: node, command_line: "node /usr/local/bin/pn"}
+      - {name: pnpx, command_line: "pnpx"}
+      - {name: node, command_line: "node /usr/local/bin/pnpx cowsay"}
+      - {name: pnx, command_line: "/usr/local/bin/pnx"}
+      - {name: pnx, command_line: "pnx cowsay"}

@@ -3,13 +3,13 @@
 
 mod common;
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use common::{DAY, FakeHost, TestResult, delete, home, write};
 use purga_core::definitions::{self, Os};
-use purga_core::detect::{self, Reason, ScanReport};
-use purga_core::host::{Process, ToolError};
+use purga_core::detect::{self, ScanReport};
+use purga_core::host::Process;
 use purga_core::model::{Action, Risk};
 use purga_core::validator::{CommandPolicy, Validator};
 
@@ -30,114 +30,12 @@ fn offered(report: &ScanReport, entity: &str, target: &str) -> Vec<Action> {
         .collect()
 }
 
-const FLATPAK_APPLICATIONS: [&str; 4] = ["flatpak", "list", "--app", "--columns=application"];
-const FLATPAK_RUNNING: [&str; 3] = ["flatpak", "ps", "--columns=application"];
-
-fn flatpak_home(test: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let home = home(test)?;
-    write(&home.join(".var/app/org.example.Gone/config/settings"), "x")?;
-    write(&home.join(".var/app/org.example.Kept/config/settings"), "x")?;
-
-    Ok(home)
-}
-
-#[test]
-fn flatpak_offers_the_data_of_removed_applications_only() -> TestResult {
-    let home = flatpak_home("built-in-flatpak-leftovers")?;
-    let host = FakeHost::new(&home)
-        .with_program("flatpak")
-        .with_tool(&FLATPAK_APPLICATIONS, Ok("org.example.Kept\n"));
-
-    let report = scan(&host);
-
-    assert_eq!(
-        offered(&report, "flatpak", "leftovers"),
-        [delete(home.join(".var/app/org.example.Gone"))]
-    );
-
-    Ok(())
-}
-
-#[cfg(unix)]
-#[test]
-fn flatpak_reads_an_application_id_as_a_name_only() -> TestResult {
-    let home = flatpak_home("built-in-flatpak-relative")?;
-    let gone = home.join(".var/app/org.example.Gone");
-
-    let to_root = "../".repeat(std::env::current_dir()?.components().count());
-    let listed = format!("org.example.Kept\n{to_root}{}/missing/..\n", gone.display());
-
-    let host = FakeHost::new(&home)
-        .with_program("flatpak")
-        .with_tool(&FLATPAK_APPLICATIONS, Ok(&listed));
-
-    assert_eq!(
-        offered(&scan(&host), "flatpak", "leftovers"),
-        [delete(gone)]
-    );
-
-    Ok(())
-}
-
-#[test]
-fn flatpak_holds_back_the_cache_of_a_running_application() -> TestResult {
-    let home = home("built-in-flatpak-running")?;
-    write(&home.join(".var/app/org.example.Idle/cache/page"), "x")?;
-    write(&home.join(".var/app/org.example.Busy/cache/page"), "x")?;
-    let host = FakeHost::new(&home)
-        .with_program("flatpak")
-        .with_tool(&FLATPAK_RUNNING, Ok("org.example.Busy\n"));
-
-    let report = scan(&host);
-
-    assert_eq!(
-        offered(&report, "flatpak", "app-caches"),
-        [delete(home.join(".var/app/org.example.Idle/cache"))]
-    );
-
-    let held: Vec<&Reason> = report
-        .not_cleaned
-        .iter()
-        .filter(|held| held.target_id == "app-caches")
-        .map(|held| &held.reason)
-        .collect();
-
-    assert_eq!(
-        held,
-        [&Reason::OwnerRunning {
-            owner: String::from("org.example.Busy")
-        }]
-    );
-
-    Ok(())
-}
-
-/// Steam links its `cache` to `.cache`; removing the link breaks the application.
-#[cfg(unix)]
-#[test]
-fn flatpak_offers_real_folders_only() -> TestResult {
-    let home = home("built-in-flatpak-folders")?;
-    let applications = home.join(".var/app");
-
-    write(&applications.join("org.example.Linked/.cache/page"), "x")?;
-    std::os::unix::fs::symlink(".cache", applications.join("org.example.Linked/cache"))?;
-    write(&applications.join("org.example.File/cache"), "x")?;
-    write(&applications.join(".directory"), "x")?;
-
-    let host = FakeHost::new(&home)
-        .with_program("flatpak")
-        .with_tool(&FLATPAK_RUNNING, Ok(""))
-        .with_tool(
-            &FLATPAK_APPLICATIONS,
-            Ok("org.example.Linked\norg.example.File\n"),
-        );
-
-    let report = scan(&host);
-
-    assert_eq!(offered(&report, "flatpak", "app-caches"), []);
-    assert_eq!(offered(&report, "flatpak", "leftovers"), []);
-
-    Ok(())
+/// A definition with a case file in `tests/cases/` pins its own targets there.
+fn has_case_file(id: &str) -> bool {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/cases")
+        .join(format!("{id}.yaml"))
+        .exists()
 }
 
 /// `clean --yes` skips these, so a risk lowered by mistake runs on a timer.
@@ -147,6 +45,7 @@ fn only_these_targets_are_unsafe_or_protected() {
     let mut held: Vec<String> = catalog
         .definitions
         .iter()
+        .filter(|loaded| !has_case_file(&loaded.definition.id))
         .flat_map(|loaded| {
             loaded
                 .definition
@@ -163,9 +62,6 @@ fn only_these_targets_are_unsafe_or_protected() {
         held,
         [
             "apt/autoremove Unsafe",
-            "docker/dangling-volumes Unsafe",
-            "docker/unused Unsafe",
-            "flatpak/leftovers Protected",
             "jetbrains/cache Unsafe",
             "kdenlive/proxy Unsafe",
             "trash/home-trash Unsafe",
@@ -181,6 +77,7 @@ fn only_these_definitions_stay_out_of_the_cache_tag() {
     let built_in = definitions::built_in_definitions();
     let mut untagged: Vec<&str> = built_in
         .iter()
+        .filter(|definition| !has_case_file(&definition.id))
         .filter(|definition| !definition.tags.iter().any(|tag| tag == "cache"))
         .map(|definition| definition.id.as_str())
         .collect();
@@ -194,9 +91,7 @@ fn only_these_definitions_stay_out_of_the_cache_tag() {
             "apt",
             "claude-code",
             "coredump",
-            "docker",
             "dolphin-emu",
-            "flatpak",
             "journald",
             "kdenlive",
             "lutris",
@@ -216,6 +111,7 @@ fn only_these_definitions_stay_out_of_the_cache_tag() {
 fn only_these_commands_run() {
     let mut commands: Vec<String> = definitions::built_in_definitions()
         .iter()
+        .filter(|definition| !has_case_file(&definition.id))
         .flat_map(|definition| &definition.targets)
         .flat_map(|target| target.commands())
         .map(|command| format!("{:?} {}", command.role, command.argv.join(" ")))
@@ -229,51 +125,15 @@ fn only_these_commands_run() {
         [
             "Clean apt-get autoremove --assumeyes",
             "Clean apt-get clean",
-            "Clean docker system prune --all --force",
-            "Clean docker volume rm {item}",
-            "Clean flatpak uninstall --unused --assumeyes",
             "Clean go clean -cache",
             "Clean journalctl --vacuum-size=200M",
             "Clean nix-collect-garbage",
             "Clean npm cache clean --force",
-            "Clean pnpm store prune",
             "Clean uv cache clean",
-            "Query docker system df --format json",
-            "Query docker volume ls --filter dangling=true --quiet",
-            "Query flatpak list --app --columns=application",
-            "Query flatpak ps --columns=application",
             "Query go env GOMODCACHE",
             "Query nix-store --gc --print-dead",
-            "Query pnpm store path",
         ]
     );
-}
-
-#[test]
-fn flatpak_offers_no_leftover_when_the_application_list_fails_or_is_empty() -> TestResult {
-    let home = flatpak_home("built-in-flatpak-list-fails")?;
-    for output in [
-        Err(ToolError::Status(String::from("exit status: 1"))),
-        Ok(""),
-        Ok(" \n"),
-    ] {
-        let host = FakeHost::new(&home)
-            .with_program("flatpak")
-            .with_tool(&FLATPAK_APPLICATIONS, output);
-
-        let report = scan(&host);
-
-        assert_eq!(offered(&report, "flatpak", "leftovers"), []);
-        let held: Vec<&str> = report
-            .not_cleaned
-            .iter()
-            .map(|held| held.target_id.as_str())
-            .collect();
-
-        assert!(held.contains(&"leftovers"), "{held:?}");
-    }
-
-    Ok(())
 }
 
 #[test]
@@ -378,34 +238,6 @@ fn cargo_offers_its_caches_on_macos_and_windows_unless_cargo_runs() -> TestResul
 }
 
 #[test]
-fn docker_estimates_what_prune_removes_and_not_the_volumes() -> TestResult {
-    let home = home("built-in-docker-estimate")?;
-    let output = r#"{"Active":"9","Reclaimable":"1.5GB (31%)","Size":"20.17GB","TotalCount":"27","Type":"Images"}
-{"Active":"10","Reclaimable":"0B (0%)","Size":"26.41MB","TotalCount":"10","Type":"Containers"}
-{"Active":"8","Reclaimable":"3.753GB (65%)","Size":"5.752GB","TotalCount":"15","Type":"Local Volumes"}
-{"Active":"0","Reclaimable":"2.25kB","Size":"12.63GB","TotalCount":"153","Type":"Build Cache"}
-"#;
-    let host = FakeHost::new(&home)
-        .with_program("docker")
-        .with_tool(&["docker", "system", "df", "--format", "json"], Ok(output));
-
-    let report = scan(&host);
-
-    let sizes: Vec<Option<u64>> = report
-        .entities
-        .iter()
-        .flat_map(|entity| &entity.targets)
-        .flat_map(|target| &target.items)
-        .filter(|item| item.entity_id == "docker" && item.target_id == "unused")
-        .map(|item| item.size_bytes)
-        .collect();
-
-    assert_eq!(sizes, [Some(1_500_002_250)]);
-
-    Ok(())
-}
-
-#[test]
 fn npm_holds_back_its_caches_while_npm_or_an_npx_package_runs() -> TestResult {
     let home = home("built-in-npm-running")?;
     let npx_package = home.join(".npm/_npx/0123abcd/node_modules/.bin/server");
@@ -456,310 +288,6 @@ fn a_running_pnpm_leaves_the_npm_caches_on_offer() -> TestResult {
 
     assert_eq!(offered(&report, "npm", "cache").len(), 1);
     assert_eq!(offered(&report, "npm", "npx").len(), 1);
-
-    Ok(())
-}
-
-#[test]
-fn pnpm_offers_every_store_but_the_one_it_uses_left_alone_for_30_days() -> TestResult {
-    let home = home("built-in-pnpm-old-stores")?;
-
-    let stores = home.join(".local/share/pnpm/store");
-    write(&stores.join("v11/index.db"), "x")?;
-    std::thread::sleep(Duration::from_millis(20));
-    write(&stores.join("v10/index.db"), "x")?;
-
-    let store_path = ["pnpm", "store", "path"];
-    let current = format!("{}\n", stores.join("v11").display());
-    let mut host = FakeHost::new(&home)
-        .with_program("pnpm")
-        .with_tool(&store_path, Ok(&current));
-
-    host.now = SystemTime::now() + 30 * DAY;
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "old-stores"),
-        [delete(stores.join("v10"))]
-    );
-
-    host.now = SystemTime::now() + 29 * DAY;
-
-    assert_eq!(offered(&scan(&host), "pnpm", "old-stores"), []);
-
-    let pnpm_home = home.join("pnpm-home");
-    write(&pnpm_home.join("store/v10/index.db"), "x")?;
-    write(&pnpm_home.join("store/v11/index.db"), "x")?;
-
-    host.env
-        .insert(String::from("PNPM_HOME"), pnpm_home.display().to_string());
-
-    host.now = SystemTime::now() + 30 * DAY;
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "old-stores"),
-        [delete(pnpm_home.join("store/v10"))]
-    );
-
-    let custom = pnpm_home.join("store/custom/v11");
-    write(&custom.join("index.db"), "x")?;
-
-    host.tools.borrow_mut().insert(
-        store_path.map(String::from).to_vec(),
-        Ok(format!("{}\n", custom.display())),
-    );
-
-    host.now = SystemTime::now() + 30 * DAY;
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "old-stores"),
-        [delete(pnpm_home.join("store/v10"))]
-    );
-
-    host.tools.borrow_mut().insert(
-        store_path.map(String::from).to_vec(),
-        Err(ToolError::Start(String::from("not found"))),
-    );
-
-    assert_eq!(offered(&scan(&host), "pnpm", "old-stores"), []);
-
-    Ok(())
-}
-
-#[cfg(unix)]
-#[test]
-fn pnpm_keeps_the_store_it_names_through_a_link() -> TestResult {
-    let home = home("built-in-pnpm-linked-store")?;
-
-    let real_home = home.join("pnpm-real");
-    write(&real_home.join("store/custom/v10/index.db"), "x")?;
-    write(&real_home.join("store/v10/index.db"), "x")?;
-
-    let pnpm_home = home.join("pnpm-home");
-    std::os::unix::fs::symlink(&real_home, &pnpm_home)?;
-    std::os::unix::fs::symlink(real_home.join("store/custom"), home.join("active-store"))?;
-
-    let current = format!("{}\n", home.join("active-store/v11").display());
-    let mut host = FakeHost::new(&home)
-        .with_program("pnpm")
-        .with_tool(&["pnpm", "store", "path"], Ok(&current));
-
-    host.env
-        .insert(String::from("PNPM_HOME"), pnpm_home.display().to_string());
-
-    host.now = SystemTime::now() + 30 * DAY;
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "old-stores"),
-        [delete(pnpm_home.join("store/v10"))]
-    );
-
-    std::os::unix::fs::symlink("pnpm-real/store/custom/next", home.join("next-store"))?;
-
-    let current = format!("{}\n", home.join("next-store/v11").display());
-    host.tools.borrow_mut().insert(
-        ["pnpm", "store", "path"].map(String::from).to_vec(),
-        Ok(current),
-    );
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "old-stores"),
-        [delete(pnpm_home.join("store/v10"))]
-    );
-
-    std::os::unix::fs::symlink("second-store", home.join("first-store"))?;
-    std::os::unix::fs::symlink("pnpm-real/store/custom/next", home.join("second-store"))?;
-
-    let current = format!("{}\n", home.join("first-store/v11").display());
-    host.tools.borrow_mut().insert(
-        ["pnpm", "store", "path"].map(String::from).to_vec(),
-        Ok(current),
-    );
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "old-stores"),
-        [delete(pnpm_home.join("store/v10"))]
-    );
-
-    std::os::unix::fs::symlink("loop-b", home.join("loop-a"))?;
-    std::os::unix::fs::symlink("loop-a", home.join("loop-b"))?;
-
-    let current = format!("{}\n", home.join("loop-a/v11").display());
-    host.tools.borrow_mut().insert(
-        ["pnpm", "store", "path"].map(String::from).to_vec(),
-        Ok(current),
-    );
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "old-stores"),
-        [
-            delete(pnpm_home.join("store/custom")),
-            delete(pnpm_home.join("store/v10")),
-        ]
-    );
-
-    write(&real_home.join("store/shared/index.db"), "x")?;
-    std::os::unix::fs::symlink(real_home.join("store/shared"), real_home.join("store/v12"))?;
-
-    let current = format!("{}\n", pnpm_home.join("store/v12").display());
-    host.tools.borrow_mut().insert(
-        ["pnpm", "store", "path"].map(String::from).to_vec(),
-        Ok(current),
-    );
-
-    host.now = SystemTime::now() + 30 * DAY;
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "old-stores"),
-        [
-            delete(pnpm_home.join("store/custom")),
-            delete(pnpm_home.join("store/v10")),
-        ]
-    );
-
-    Ok(())
-}
-
-#[cfg(unix)]
-#[test]
-fn pnpm_keeps_the_store_folder_holding_the_link_it_names() -> TestResult {
-    let home = home("built-in-pnpm-link-in-store")?;
-
-    let real_home = home.join("pnpm-real");
-    write(&real_home.join("store/v10/index.db"), "x")?;
-    write(&real_home.join("store/custom/notes"), "x")?;
-
-    let pnpm_home = home.join("pnpm-home");
-    std::os::unix::fs::symlink(&real_home, &pnpm_home)?;
-
-    write(&home.join("external/v11/index.db"), "x")?;
-    std::os::unix::fs::symlink(home.join("external"), pnpm_home.join("store/custom/active"))?;
-
-    let current = format!("{}\n", pnpm_home.join("store/custom/active/v11").display());
-    let mut host = FakeHost::new(&home)
-        .with_program("pnpm")
-        .with_tool(&["pnpm", "store", "path"], Ok(&current));
-
-    host.env
-        .insert(String::from("PNPM_HOME"), pnpm_home.display().to_string());
-
-    host.now = SystemTime::now() + 30 * DAY;
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "old-stores"),
-        [delete(pnpm_home.join("store/v10"))]
-    );
-
-    let alias = home.join("alias");
-    std::os::unix::fs::symlink(pnpm_home.join("store/custom/active"), &alias)?;
-
-    host.tools.borrow_mut().insert(
-        ["pnpm", "store", "path"].map(String::from).to_vec(),
-        Ok(format!("{}\n", alias.join("v11").display())),
-    );
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "old-stores"),
-        [delete(pnpm_home.join("store/v10"))]
-    );
-
-    write(&real_home.join("store/shared/v11/index.db"), "x")?;
-    let through_parent = home.join("through-parent");
-    std::os::unix::fs::symlink(pnpm_home.join("store/custom/../shared"), &through_parent)?;
-
-    host.tools.borrow_mut().insert(
-        ["pnpm", "store", "path"].map(String::from).to_vec(),
-        Ok(format!("{}\n", through_parent.join("v11").display())),
-    );
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "old-stores"),
-        [delete(pnpm_home.join("store/v10"))]
-    );
-
-    Ok(())
-}
-
-#[test]
-fn pnpm_offers_the_pinned_versions_unused_for_30_days() -> TestResult {
-    let home = home("built-in-pnpm-versions")?;
-    let pinned = "package-manager-store/v11/links/@pnpm/exe/10.20.0/pnpm";
-    let default_home = home.join(".local/share/pnpm");
-    write(&default_home.join(pinned), "x")?;
-
-    let mut host = FakeHost::new(&home).with_program("pnpm");
-    host.now = SystemTime::now() + 30 * DAY;
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "versions"),
-        [delete(default_home.join("package-manager-store"))]
-    );
-
-    let pnpm_home = home.join("pnpm-home");
-    write(&pnpm_home.join(pinned), "x")?;
-
-    host.env
-        .insert(String::from("PNPM_HOME"), pnpm_home.display().to_string());
-
-    host.now = SystemTime::now() + 29 * DAY;
-
-    assert_eq!(offered(&scan(&host), "pnpm", "versions"), []);
-
-    host.now = SystemTime::now() + 30 * DAY;
-
-    assert_eq!(
-        offered(&scan(&host), "pnpm", "versions"),
-        [delete(pnpm_home.join("package-manager-store"))]
-    );
-
-    host.processes = Some(vec![Process {
-        name: String::from("pnpm"),
-        command_line: String::from("pnpm install"),
-    }]);
-
-    assert_eq!(offered(&scan(&host), "pnpm", "versions"), []);
-
-    Ok(())
-}
-
-#[test]
-fn a_running_pnpm_alias_holds_the_old_stores_and_the_pinned_versions() -> TestResult {
-    let home = home("built-in-pnpm-aliases")?;
-
-    let pnpm_home = home.join(".local/share/pnpm");
-    write(&pnpm_home.join("store/v10/index.db"), "x")?;
-    write(&pnpm_home.join("store/v11/index.db"), "x")?;
-    write(&pnpm_home.join("package-manager-store/v11/index.db"), "x")?;
-
-    let current = format!("{}\n", pnpm_home.join("store/v11").display());
-    let mut host = FakeHost::new(&home)
-        .with_program("pnpm")
-        .with_tool(&["pnpm", "store", "path"], Ok(&current));
-
-    host.now = SystemTime::now() + 30 * DAY;
-
-    assert_eq!(offered(&scan(&host), "pnpm", "old-stores").len(), 1);
-    assert_eq!(offered(&scan(&host), "pnpm", "versions").len(), 1);
-
-    for (name, command_line) in [
-        ("pn", "pn"),
-        ("pn", "pn exec sleep 2"),
-        ("node", "node /usr/local/bin/pn exec sleep 2"),
-        ("node", "node /usr/local/bin/pn"),
-        ("pnpx", "pnpx"),
-        ("node", "node /usr/local/bin/pnpx cowsay"),
-        ("pnx", "/usr/local/bin/pnx"),
-        ("pnx", "pnx cowsay"),
-    ] {
-        host.processes = Some(vec![Process {
-            name: String::from(name),
-            command_line: String::from(command_line),
-        }]);
-
-        let report = scan(&host);
-
-        assert_eq!(offered(&report, "pnpm", "old-stores"), [], "{command_line}");
-        assert_eq!(offered(&report, "pnpm", "versions"), [], "{command_line}");
-    }
 
     Ok(())
 }
@@ -967,18 +495,6 @@ const OWNERS: &[&str] = &[
     r#"pip/cache Command("-m pip ")"#,
     r#"playwright-go/cache Command("ms-playwright-go")"#,
     r#"playwright/cache Command("ms-playwright")"#,
-    r#"pnpm/cache Command("pnpm")"#,
-    r#"pnpm/store Command("pnpm")"#,
-    r#"pnpm/old-stores Command("pnpm")"#,
-    r#"pnpm/old-stores Command("pnpx")"#,
-    r#"pnpm/old-stores Command("pnx")"#,
-    r#"pnpm/old-stores Command("/pn")"#,
-    r#"pnpm/old-stores Process("pn")"#,
-    r#"pnpm/versions Command("pnpm")"#,
-    r#"pnpm/versions Command("pnpx")"#,
-    r#"pnpm/versions Command("pnx")"#,
-    r#"pnpm/versions Command("/pn")"#,
-    r#"pnpm/versions Process("pn")"#,
     r#"poetry/cache Process("poetry")"#,
     r#"pre-commit/environments Process("pre-commit")"#,
     r#"prismlauncher/cache Process("prismlauncher")"#,
@@ -1037,6 +553,7 @@ const OWNERS: &[&str] = &[
 fn only_these_owners_hold_a_target_back() {
     let owners: Vec<String> = definitions::built_in_definitions()
         .iter()
+        .filter(|definition| !has_case_file(&definition.id))
         .flat_map(|definition| {
             definition.targets.iter().flat_map(move |target| {
                 target

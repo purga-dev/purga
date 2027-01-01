@@ -1,0 +1,28 @@
+pins:
+  tags: [containers, dev, daemon]
+  targets:
+    unused:
+      risk: unsafe
+      commands:
+        - Query docker system df --format json
+        - Clean docker system prune --all --force
+
+    dangling-volumes:
+      risk: unsafe
+      commands:
+        - Query docker volume ls --filter dangling=true --quiet
+        - Clean docker volume rm {item}
+
+cases:
+  - name: the estimate counts what prune removes, not the volumes
+    tools:
+      - argv: [docker, system, df, --format, json]
+        stdout: |
+          {"Active":"9","Reclaimable":"1.5GB (31%)","Size":"20.17GB","TotalCount":"27","Type":"Images"}
+          {"Active":"10","Reclaimable":"0B (0%)","Size":"26.41MB","TotalCount":"10","Type":"Containers"}
+          {"Active":"8","Reclaimable":"3.753GB (65%)","Size":"5.752GB","TotalCount":"15","Type":"Local Volumes"}
+          {"Active":"0","Reclaimable":"2.25kB","Size":"12.63GB","TotalCount":"153","Type":"Build Cache"}
+    offered:
+      unused: [run docker system prune --all --force]
+    sizes:
+      unused: [1500002250]

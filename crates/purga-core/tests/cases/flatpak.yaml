@@ -1,0 +1,104 @@
+pins:
+  tags: [packages, desktop]
+  targets:
+    unused-runtimes:
+      risk: risky
+      commands: [Clean flatpak uninstall --unused --assumeyes]
+
+    app-caches:
+      risk: risky
+      commands: [Query flatpak ps --columns=application]
+
+    leftovers:
+      risk: protected
+      commands: [Query flatpak list --app --columns=application]
+
+cases:
+  - name: the data of removed applications only
+    files:
+      - .var/app/org.example.Gone/config/settings
+      - .var/app/org.example.Kept/config/settings
+    tools:
+      - argv: [flatpak, list, --app, --columns=application]
+        stdout: "org.example.Kept\n"
+    offered:
+      leftovers: ["{home}/.var/app/org.example.Gone"]
+
+  - name: an application id is read as a name only
+    unix_only: true
+    files:
+      - .var/app/org.example.Gone/config/settings
+      - .var/app/org.example.Kept/config/settings
+    tools:
+      - argv: [flatpak, list, --app, --columns=application]
+        stdout: "org.example.Kept\n{up_to_root}{home}/.var/app/org.example.Gone/missing/..\n"
+    offered:
+      leftovers: ["{home}/.var/app/org.example.Gone"]
+
+  - name: the cache of a running application is held back
+    files:
+      - .var/app/org.example.Idle/cache/page
+      - .var/app/org.example.Busy/cache/page
+    tools:
+      - argv: [flatpak, ps, --columns=application]
+        stdout: "org.example.Busy\n"
+    offered:
+      app-caches: ["{home}/.var/app/org.example.Idle/cache"]
+    held:
+      app-caches:
+        - {reason: owner_running, owner: org.example.Busy}
+
+  # A linked `cache` removed breaks the application that made the link.
+  - name: real folders only
+    unix_only: true
+    files:
+      - .var/app/org.example.Linked/.cache/page
+      - .var/app/org.example.File/cache
+      - .var/app/.directory
+    links:
+      .var/app/org.example.Linked/cache: .cache
+    tools:
+      - argv: [flatpak, ps, --columns=application]
+        stdout: ""
+
+      - argv: [flatpak, list, --app, --columns=application]
+        stdout: "org.example.Linked\norg.example.File\n"
+    offered:
+      app-caches: []
+      leftovers: []
+
+  - name: no leftover when the application list fails
+    files:
+      - .var/app/org.example.Gone/config/settings
+    tools:
+      - argv: [flatpak, list, --app, --columns=application]
+        error: "exit status: 1"
+    offered:
+      leftovers: []
+    held:
+      leftovers:
+        - {reason: tool_failed, message: "exited with exit status: 1"}
+
+  - name: no leftover when the application list is empty
+    files:
+      - .var/app/org.example.Gone/config/settings
+    tools:
+      - argv: [flatpak, list, --app, --columns=application]
+        stdout: ""
+    offered:
+      leftovers: []
+    held:
+      leftovers:
+        - {reason: tool_failed, message: it listed nothing to keep}
+
+  - name: no leftover when the application list is blank
+    files:
+      - .var/app/org.example.Gone/config/settings
+    tools:
+      - argv: [flatpak, list, --app, --columns=application]
+        stdout: " \n"
+    offered:
+      leftovers: []
+    held:
+      leftovers:
+        - {reason: tool_failed, message: it listed nothing to keep}
