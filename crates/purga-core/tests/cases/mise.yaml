@@ -1,0 +1,15 @@
+pins:
+  tags: [cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners: [{process: mise}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/mise/blob]
+    offered:
+      cache: ["{home}/.cache/mise"]
+    held_while:
+      - {name: mise, command_line: ''}

@@ -1,0 +1,15 @@
+pins:
+  tags: [python, cache, dev]
+  targets:
+    cache:
+      risk: risky
+      owners: [{process: poetry}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/pypoetry/blob]
+    offered:
+      cache: ["{home}/.cache/pypoetry"]
+    held_while:
+      - {name: poetry, command_line: ''}

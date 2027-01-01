@@ -1,0 +1,15 @@
+pins:
+  tags: [testing, go, cache, dev]
+  targets:
+    cache:
+      risk: risky
+      owners: [{command: ms-playwright-go}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/ms-playwright-go/blob]
+    offered:
+      cache: ["{home}/.cache/ms-playwright-go"]
+    held_while:
+      - {name: node, command_line: /home/user/.cache/ms-playwright-go/1.50.1/node /home/user/.cache/ms-playwright-go/1.50.1/package/cli.js run-driver}

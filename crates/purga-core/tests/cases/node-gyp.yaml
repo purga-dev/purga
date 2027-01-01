@@ -1,0 +1,15 @@
+pins:
+  tags: [javascript, cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners: [{command: node-gyp}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/node-gyp/blob]
+    offered:
+      cache: ["{home}/.cache/node-gyp"]
+    held_while:
+      - {name: node, command_line: /usr/bin/node /usr/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js rebuild}

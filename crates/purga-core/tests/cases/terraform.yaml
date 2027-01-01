@@ -1,0 +1,15 @@
+pins:
+  tags: [terraform, cache, dev]
+  targets:
+    plugin-cache:
+      risk: risky
+      owners: [{process: terraform}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.terraform.d/plugin-cache/blob]
+    offered:
+      plugin-cache: ["{home}/.terraform.d/plugin-cache"]
+    held_while:
+      - {name: terraform, command_line: ''}

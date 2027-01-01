@@ -1,0 +1,17 @@
+pins:
+  tags: [python, cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners: [{process: pip}, {process: pip3}, {command: "-m pip "}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/pip/blob]
+    offered:
+      cache: ["{home}/.cache/pip"]
+    held_while:
+      - {name: pip, command_line: ''}
+      - {name: pip3, command_line: ''}
+      - {name: python3, command_line: /usr/bin/python3 -m pip install requests}
