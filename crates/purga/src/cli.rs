@@ -142,7 +142,7 @@ enum CliError {
     Selection { path: String, message: String },
     #[error(transparent)]
     Apply(ApplyError),
-    #[error("`sudo --validate` failed, nothing was changed: {0}")]
+    #[error("asking for the administrator password failed, nothing was changed: {0}")]
     Sudo(String),
 }
 
