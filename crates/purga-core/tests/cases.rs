@@ -367,6 +367,12 @@ fn run(id: &str, case: &Case, system: Os, home: &Path) -> Result<Vec<String>, Bo
     for holder in &case.held_while {
         host.processes = Some(case.processes.iter().chain([holder]).map(running).collect());
 
+        let shown = if holder.command_line.is_empty() {
+            &holder.name
+        } else {
+            &holder.command_line
+        };
+
         let report = scan(&host);
         for target in case.offered.keys() {
             let offered = report
@@ -379,8 +385,7 @@ fn run(id: &str, case: &Case, system: Os, home: &Path) -> Result<Vec<String>, Bo
 
             if offered > 0 {
                 problems.push(format!(
-                    "while `{}` runs, {target} offers {offered} item(s), expected none",
-                    holder.command_line
+                    "while `{shown}` runs, {target} offers {offered} item(s), expected none"
                 ));
             }
         }

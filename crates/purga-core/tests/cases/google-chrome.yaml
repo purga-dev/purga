@@ -1,0 +1,13 @@
+pins:
+  tags: [browser, cache]
+  targets:
+    cache:
+      risk: safe
+      owners: [{process: chrome}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/google-chrome/blob]
+    offered:
+      cache: ["{home}/.cache/google-chrome"]

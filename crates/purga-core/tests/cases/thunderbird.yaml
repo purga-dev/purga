@@ -1,0 +1,21 @@
+pins:
+  tags: [mail, cache]
+  targets:
+    cache:
+      risk: safe
+      owners:
+        - process: thunderbird
+        - process: thunderbird-bin
+        - process: .thunderbird-wrapped
+
+cases:
+  - name: the cache profile by profile, unless Thunderbird runs under any of its names
+    systems: [linux]
+    files: [.cache/thunderbird/profile/cache2/blob]
+    offered:
+      cache: ["{home}/.cache/thunderbird/profile"]
+
+    # Linux shows a process name cut to 15 bytes.
+    held_while:
+      - {name: thunderbird, command_line: ''}
+      - {name: .thunderbird-wr, command_line: ''}

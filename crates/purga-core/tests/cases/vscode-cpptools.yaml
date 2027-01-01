@@ -1,0 +1,13 @@
+pins:
+  tags: [cpp, cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners: [{process: cpptools}]
+
+cases:
+  - name: the whole cache folder
+    systems: [linux]
+    files: [.cache/vscode-cpptools/blob]
+    offered:
+      cache: ["{home}/.cache/vscode-cpptools"]
