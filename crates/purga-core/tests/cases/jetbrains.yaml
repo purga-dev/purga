@@ -3,7 +3,22 @@ pins:
   targets:
     cache:
       risk: unsafe
-      owners: [{command: JetBrains}]
+      owners:
+        - {command: JetBrains}
+        - {command: com.intellij.idea.Main}
+        - {process: idea}
+        - {process: pycharm}
+        - {process: webstorm}
+        - {process: phpstorm}
+        - {process: rubymine}
+        - {process: clion}
+        - {process: goland}
+        - {process: rider}
+        - {process: datagrip}
+        - {process: rustrover}
+        - {process: dataspell}
+        - {process: aqua}
+        - {process: mps}
 
 cases:
   - name: the whole cache folder
@@ -12,4 +27,18 @@ cases:
     offered:
       cache: ["{home}/.cache/JetBrains"]
     held_while:
-      - {name: idea, command_line: /home/user/.local/share/JetBrains/Toolbox/apps/intellij-idea-ultimate/bin/idea}
+      - {name: gateway, command_line: /home/user/.local/share/JetBrains/Toolbox/apps/jetbrains-gateway/bin/gateway}
+      - {name: java, command_line: /opt/pycharm-2024.3/jbr/bin/java -classpath /opt/pycharm-2024.3/lib/platform-loader.jar com.intellij.idea.Main}
+      - {name: idea, command_line: /opt/idea/bin/idea}
+      - {name: pycharm, command_line: /snap/pycharm-professional/512/bin/pycharm}
+      - {name: webstorm, command_line: /opt/webstorm/bin/webstorm}
+      - {name: phpstorm, command_line: /opt/phpstorm/bin/phpstorm}
+      - {name: rubymine, command_line: /opt/rubymine/bin/rubymine}
+      - {name: clion, command_line: /opt/clion/bin/clion}
+      - {name: goland, command_line: /opt/goland/bin/goland}
+      - {name: rider, command_line: /opt/rider/bin/rider}
+      - {name: datagrip, command_line: /opt/datagrip/bin/datagrip}
+      - {name: rustrover, command_line: /opt/rustrover/bin/rustrover}
+      - {name: dataspell, command_line: /opt/dataspell/bin/dataspell}
+      - {name: aqua, command_line: /opt/aqua/bin/aqua}
+      - {name: mps, command_line: /opt/mps/bin/mps}
