@@ -1,0 +1,46 @@
+pins:
+  tags: [editor, cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners: [{process: Code}]
+
+    code-cache:
+      risk: safe
+      owners: [{process: Code}]
+
+    gpu-cache:
+      risk: safe
+      owners: [{process: Code}]
+
+    compiled-code:
+      risk: safe
+      owners: [{process: Code}]
+
+cases:
+  - name: the Chromium caches and the compiled code on Windows, unless the editor runs, and its local storage stays
+    systems: [windows]
+    env: {APPDATA: "{home}/AppData/Roaming"}
+    files: &files
+      - AppData/Roaming/Code/Cache/data_0
+      - AppData/Roaming/Code/Code Cache/data_0
+      - AppData/Roaming/Code/GPUCache/data_0
+      - AppData/Roaming/Code/CachedData/data_0
+      - AppData/Roaming/Code/Local Storage/leveldb/000003.log
+    offered:
+      cache: ["{home}/AppData/Roaming/Code/Cache"]
+      code-cache: ["{home}/AppData/Roaming/Code/Code Cache"]
+      gpu-cache: ["{home}/AppData/Roaming/Code/GPUCache"]
+      compiled-code: ["{home}/AppData/Roaming/Code/CachedData"]
+    held_while:
+      - {name: code, command_line: 'C:\Apps\Code.exe'}
+
+  - name: nothing on Linux, even with the data folder at the same place
+    systems: [linux]
+    env: {XDG_DATA_HOME: "{home}/AppData/Roaming"}
+    files: *files
+    offered:
+      cache: []
+      code-cache: []
+      gpu-cache: []
+      compiled-code: []

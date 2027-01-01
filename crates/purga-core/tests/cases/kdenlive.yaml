@@ -1,0 +1,17 @@
+pins:
+  tags: [video]
+  targets:
+    proxy:
+      risk: unsafe
+      owners: [{process: kdenlive}, {process: kdenlive_render}]
+
+cases:
+  - name: each proxy clip, unless Kdenlive runs, and its titles stay
+    systems: [linux]
+    files:
+      - .cache/kdenlive/proxy/clip.mkv
+      - .cache/kdenlive/titles/title.kdenlivetitle
+    offered:
+      proxy: ["{home}/.cache/kdenlive/proxy/clip.mkv"]
+    held_while:
+      - {name: kdenlive, command_line: /usr/bin/kdenlive}

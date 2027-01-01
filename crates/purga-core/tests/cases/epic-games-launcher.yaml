@@ -1,0 +1,41 @@
+pins:
+  tags: [games, launcher, cache]
+  targets:
+    web-cache:
+      risk: safe
+      owners: [{command: EpicGamesLauncher}]
+
+    windows-web-cache:
+      risk: safe
+      owners: [{command: EpicGamesLauncher}]
+
+    windows-web-cache-4147:
+      risk: safe
+      owners: [{command: EpicGamesLauncher}]
+
+    windows-web-cache-4430:
+      risk: safe
+      owners: [{command: EpicGamesLauncher}]
+
+cases:
+  - name: the web caches on Windows, unless the launcher runs, and its settings stay
+    systems: [windows]
+    env: {LOCALAPPDATA: "{home}/AppData/Local"}
+    files:
+      - AppData/Local/EpicGamesLauncher/Saved/webcache/index
+      - AppData/Local/EpicGamesLauncher/Saved/webcache_4430/index
+      - AppData/Local/EpicGamesLauncher/Saved/webcache_4147/index
+      - AppData/Local/EpicGamesLauncher/Saved/Config/Windows/GameUserSettings.ini
+    offered:
+      windows-web-cache: ["{home}/AppData/Local/EpicGamesLauncher/Saved/webcache"]
+      windows-web-cache-4430: ["{home}/AppData/Local/EpicGamesLauncher/Saved/webcache_4430"]
+      windows-web-cache-4147: ["{home}/AppData/Local/EpicGamesLauncher/Saved/webcache_4147"]
+    held_while:
+      - {name: EpicGamesLauncher, command_line: 'C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe'}
+      - {name: epicgameslauncher, command_line: 'C:\Epic\epicgameslauncher.exe'}
+
+  - name: the web cache on macOS
+    systems: [macos]
+    files: [Library/Caches/com.epicgames.EpicGamesLauncher/webcache/index]
+    offered:
+      web-cache: ["{home}/Library/Caches/com.epicgames.EpicGamesLauncher/webcache"]

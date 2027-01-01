@@ -1,0 +1,60 @@
+pins:
+  tags: [nvidia, gpu, games]
+  targets:
+    dx-cache:
+      risk: safe
+
+    gl-cache:
+      risk: safe
+
+    nv-cache:
+      risk: safe
+
+    linux-gl-cache:
+      risk: safe
+
+    linux-old-gl-cache:
+      risk: safe
+
+    linux-old-xdg-gl-cache:
+      risk: safe
+
+cases:
+  - name: the DirectX shader cache found alone on Windows
+    systems: [windows]
+    env: {LOCALAPPDATA: "{home}/AppData/Local"}
+    files: [AppData/Local/NVIDIA/DXCache/shader.bin]
+    offered:
+      dx-cache: ["{home}/AppData/Local/NVIDIA/DXCache/shader.bin"]
+
+  - name: the OpenGL shader cache found alone on Windows
+    systems: [windows]
+    env: {LOCALAPPDATA: "{home}/AppData/Local"}
+    files: [AppData/Local/NVIDIA/GLCache/shader.bin]
+    offered:
+      gl-cache: ["{home}/AppData/Local/NVIDIA/GLCache/shader.bin"]
+
+  - name: the NV_Cache shader cache found alone on Windows
+    systems: [windows]
+    env: {LOCALAPPDATA: "{home}/AppData/Local"}
+    files: [AppData/Local/NVIDIA Corporation/NV_Cache/shader.bin]
+    offered:
+      nv-cache: ["{home}/AppData/Local/NVIDIA Corporation/NV_Cache/shader.bin"]
+
+  - name: the shader cache found alone on Linux
+    systems: [linux]
+    files: [.cache/nvidia/GLCache/shader.bin]
+    offered:
+      linux-gl-cache: ["{home}/.cache/nvidia/GLCache/shader.bin"]
+
+  - name: an older driver's shader cache in the home folder found alone
+    systems: [linux]
+    files: [.nv/GLCache/shader.bin]
+    offered:
+      linux-old-gl-cache: ["{home}/.nv/GLCache/shader.bin"]
+
+  - name: an older driver's shader cache in the cache folder found alone
+    systems: [linux]
+    files: [.cache/.nv/GLCache/shader.bin]
+    offered:
+      linux-old-xdg-gl-cache: ["{home}/.cache/.nv/GLCache/shader.bin"]

@@ -1,0 +1,18 @@
+pins:
+  tags: [kicad, cache]
+  targets:
+    models:
+      risk: safe
+      owners: [{process: kicad}, {process: pcbnew}, {process: kicad-cli}, {process: eeschema}]
+
+cases:
+  - name: only the 3D model cache of each version, unless KiCad runs
+    systems: [linux]
+    files:
+      - .cache/kicad/9.0/3d/model.3dc
+      - .cache/kicad/8.0/3d/model.3dc
+      - .cache/kicad/9.0/pcm/repository.json
+    offered:
+      models: ["{home}/.cache/kicad/8.0/3d", "{home}/.cache/kicad/9.0/3d"]
+    held_while:
+      - {name: pcbnew, command_line: /usr/bin/pcbnew board.kicad_pcb}

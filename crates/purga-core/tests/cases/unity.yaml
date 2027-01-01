@@ -1,0 +1,45 @@
+pins:
+  tags: [games, dev, cache]
+  targets:
+    package-cache:
+      risk: safe
+      owners: [{process: Unity}]
+
+    linux-package-cache:
+      risk: safe
+      owners: [{process: Unity}]
+
+    windows-package-cache:
+      risk: safe
+      owners: [{process: Unity}]
+
+cases:
+  - name: the package cache on Linux stays under the home cache folder, unless the editor runs
+    systems: [linux]
+    env: {XDG_CACHE_HOME: "{home}/xdg-cache"}
+    files:
+      - .cache/Unity/upm/db/data.mdb
+      - .cache/Unity/upm/git-lfs/object
+    offered:
+      linux-package-cache: ["{home}/.cache/Unity/upm/db", "{home}/.cache/Unity/upm/git-lfs"]
+    held_while: &editor
+      - {name: Unity, command_line: Unity -projectPath game}
+
+  - name: the package cache on macOS, unless the editor runs
+    systems: [macos]
+    files:
+      - Library/Caches/Unity/upm/db/data.mdb
+      - Library/Caches/Unity/upm/git-lfs/object
+    offered:
+      package-cache: ["{home}/Library/Caches/Unity/upm/db", "{home}/Library/Caches/Unity/upm/git-lfs"]
+    held_while: *editor
+
+  - name: the package cache on Windows, unless the editor runs
+    systems: [windows]
+    env: {LOCALAPPDATA: "{home}/AppData/Local"}
+    files:
+      - AppData/Local/Unity/cache/upm/db/data.mdb
+      - AppData/Local/Unity/cache/upm/git-lfs/object
+    offered:
+      windows-package-cache: ["{home}/AppData/Local/Unity/cache/upm/db", "{home}/AppData/Local/Unity/cache/upm/git-lfs"]
+    held_while: *editor

@@ -1,0 +1,30 @@
+pins:
+  tags: [mesa, gpu, games]
+  targets:
+    cache:
+      risk: safe
+
+    database:
+      risk: safe
+
+    single-file:
+      risk: safe
+
+cases:
+  - name: the shader cache found alone
+    systems: [linux]
+    files: [.cache/mesa_shader_cache/a1/blob]
+    offered:
+      cache: ["{home}/.cache/mesa_shader_cache/a1"]
+
+  - name: the shader cache database found alone
+    systems: [linux]
+    files: [.cache/mesa_shader_cache_db/a1/blob]
+    offered:
+      database: ["{home}/.cache/mesa_shader_cache_db/a1"]
+
+  - name: the single-file shader cache found alone
+    systems: [linux]
+    files: [.cache/mesa_shader_cache_sf/a1/blob]
+    offered:
+      single-file: ["{home}/.cache/mesa_shader_cache_sf/a1"]

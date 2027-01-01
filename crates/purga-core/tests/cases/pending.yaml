@@ -1,7 +1,6 @@
 # The built-in definitions with no case file yet. A new definition comes
 #  with its case file, so this list only gets shorter.
 ids:
-  - adobe-media-cache
   - appstream
   - apt
   - bottles
@@ -9,25 +8,19 @@ ids:
   - chromium
   - claude-code
   - coredump
-  - discord
   - discover
   - dolphin-emu
   - edge
-  - epic-games-launcher
   - firefox
   - google-chrome
   - helm
   - huggingface
   - jetbrains
   - journald
-  - kdenlive
-  - kicad
   - lutris
-  - mesa
   - mise
   - nix
   - node-gyp
-  - nvidia
   - opencode
   - pip
   - playwright-go
@@ -37,15 +30,12 @@ ids:
   - puccinialin
   - pyright
   - python-bytecode
-  - signal
   - telegram
   - terraform
   - terragrunt
   - thumbnails
   - thunderbird
   - trash
-  - unity
-  - vscode
   - vscode-cpptools
   - vulnix
   - wine
