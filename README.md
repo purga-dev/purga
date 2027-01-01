@@ -39,7 +39,7 @@ The docs at https://purga-dev.github.io/purga/ explain each command and how to c
 
 ## Principles
 
-`purga` stays small, and what it cleans is described in definition files, not in code. The rules for contributors are in [`AGENTS.md`](https://github.com/purga-dev/purga/blob/main/AGENTS.md).
+`purga` is lightweight and declarative. What it cleans for each app or tool (what it deletes or which of the tool's own clean commands it runs, and how risky that is) lives in YAML definition files, not in the program's code. The rules for contributors are in [`AGENTS.md`](https://github.com/purga-dev/purga/blob/main/AGENTS.md).
 
 ## License
 
