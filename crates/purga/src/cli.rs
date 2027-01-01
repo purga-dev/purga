@@ -33,6 +33,7 @@ pub const USAGE: u8 = 2;
     name = "purga",
     version,
     about = "Safe, declarative disk cleanup; with no command, the interactive tree",
+    after_help = concat!("Docs: ", env!("CARGO_PKG_HOMEPAGE")),
     help_expected = true
 )]
 struct Arguments {
