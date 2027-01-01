@@ -1,0 +1,52 @@
+pins:
+  tags: [go, cache, dev]
+  targets:
+    build-cache:
+      risk: safe
+      commands: [Clean go clean -cache]
+
+    module-download-cache:
+      risk: safe
+      commands: [Query go env GOMODCACHE]
+
+cases:
+  - name: the build cache and the module download cache on Linux
+    systems: [linux]
+    programs: [go]
+    files:
+      - .cache/go-build/blob
+      - go/pkg/mod/cache/download/blob
+    offered:
+      build-cache: [run go clean -cache]
+      module-download-cache: ["{home}/go/pkg/mod/cache"]
+
+  - name: the build cache and the module download cache on macOS
+    systems: [macos]
+    programs: [go]
+    files:
+      - Library/Caches/go-build/blob
+      - go/pkg/mod/cache/download/blob
+    offered:
+      build-cache: [run go clean -cache]
+      module-download-cache: ["{home}/go/pkg/mod/cache"]
+
+  - name: the build cache and the module download cache on Windows
+    systems: [windows]
+    programs: [go]
+    env: {LOCALAPPDATA: "{home}/AppData/Local"}
+    files:
+      - AppData/Local/go-build/blob
+      - go/pkg/mod/cache/download/blob
+    offered:
+      build-cache: [run go clean -cache]
+      module-download-cache: ["{home}/go/pkg/mod/cache"]
+
+  - name: the module cache is where go says
+    systems: [linux]
+    files:
+      - elsewhere/mod/cache/download/blob
+    tools:
+      - argv: [go, env, GOMODCACHE]
+        stdout: "{home}/elsewhere/mod\n"
+    offered:
+      module-download-cache: ["{home}/elsewhere/mod/cache"]

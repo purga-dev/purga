@@ -1,0 +1,46 @@
+pins:
+  tags: [javascript, cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners: [{command: "npm "}, {command: /_npx/}]
+      commands: [Clean npm cache clean --force]
+
+    npx:
+      risk: safe
+      owners: [{command: "npm "}, {command: /_npx/}]
+
+    logs:
+      risk: safe
+
+cases:
+  - name: with only pnpm running, the caches are offered, and npm or an npx package holds them
+    systems: [linux]
+    programs: [npm]
+    processes:
+      - {name: pnpm, command_line: pnpm vitest run}
+    files:
+      - .npm/_cacache/index
+      - .npm/_npx/0123abcd/node_modules/.bin/server
+    offered:
+      cache: [run npm cache clean --force]
+      npx: ["{home}/.npm/_npx"]
+    held_while:
+      - {name: npm install, command_line: npm install}
+      - {name: npm exec server, command_line: npm exec server}
+      - {name: node-MainThread, command_line: "node {home}/.npm/_npx/0123abcd/node_modules/.bin/server"}
+
+  - name: the debug logs
+    systems: [linux]
+    files: [.npm/_logs/2024-01-01T00_00_00_000Z-debug-0.log]
+    offered:
+      logs: ["{home}/.npm/_logs"]
+
+  - name: the debug logs under NPM_CONFIG_CACHE, not the default ones
+    systems: [linux]
+    env: {NPM_CONFIG_CACHE: "{home}/npm-cache"}
+    files:
+      - npm-cache/_logs/a-debug-0.log
+      - .npm/_logs/b-debug-0.log
+    offered:
+      logs: ["{home}/npm-cache/_logs"]

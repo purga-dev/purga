@@ -1,0 +1,19 @@
+pins:
+  tags: [dev, cache]
+  targets:
+    cache:
+      risk: safe
+      owners: [{command: "bin/pod "}, {command: "ruby -S pod "}]
+
+cases:
+  - name: the pod cache, held while pod runs but not while a program with a longer name runs
+    systems: [macos]
+    processes:
+      - {name: podman, command_line: /opt/homebrew/bin/podman machine start}
+    files:
+      - Library/Caches/CocoaPods/Pods/Release/Alamofire/pod.tar
+    offered:
+      cache: ["{home}/Library/Caches/CocoaPods/Pods"]
+    held_while:
+      - {name: ruby, command_line: ruby /opt/homebrew/bin/pod install}
+      - {name: ruby, command_line: ruby -S pod install}

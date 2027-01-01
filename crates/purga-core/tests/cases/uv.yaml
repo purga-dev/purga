@@ -1,0 +1,27 @@
+pins:
+  tags: [python, cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners: [{process: uv}, {process: uvx}]
+      commands: [Clean uv cache clean]
+
+cases:
+  - name: a folder UV_CACHE_DIR names is not offered without the tag uv writes there
+    systems: [linux]
+    programs: [uv]
+    env: {UV_CACHE_DIR: "{home}/uv"}
+    files:
+      - uv/CACHEDIR.TAG.bak
+    offered:
+      cache: []
+
+  - name: a folder UV_CACHE_DIR names is offered with the tag uv writes there
+    systems: [linux]
+    programs: [uv]
+    env: {UV_CACHE_DIR: "{home}/uv"}
+    files:
+      - uv/CACHEDIR.TAG.bak
+      - uv/CACHEDIR.TAG
+    offered:
+      cache: [run uv cache clean]

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use common::{DAY, FakeHost, home, write};
-use purga_core::definitions::{self, Definition, Owner};
+use purga_core::definitions::{self, Definition, Os, Owner};
 use purga_core::detect::{self, ScanReport};
 use purga_core::host::{Process, ToolError};
 use purga_core::model::{Action, Risk};
@@ -56,7 +56,10 @@ struct Case {
     name: String,
     #[serde(default)]
     unix_only: bool,
-    #[serde(default = "thirty")]
+    /// Each system the scan runs as, on the same files.
+    systems: Vec<Os>,
+    /// How many days after the files were written the scan runs.
+    #[serde(default)]
     days_later: u32,
     #[serde(default)]
     env: BTreeMap<String, String>,
@@ -100,10 +103,6 @@ struct Tool {
     error: Option<String>,
 }
 
-const fn thirty() -> u32 {
-    30
-}
-
 fn cases_folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases")
 }
@@ -131,6 +130,30 @@ fn every_definition_keeps_what_its_case_file_pins_and_offers_what_it_expects()
 
         check_pins(definition, &file.pins, &mut failures);
 
+        let checked: Vec<(&String, Os)> = file
+            .cases
+            .iter()
+            .flat_map(|case| {
+                expecting(&case.offered)
+                    .chain(expecting(&case.sizes))
+                    .chain(expecting(&case.held))
+                    .flat_map(|target| case.systems.iter().map(move |system| (target, *system)))
+            })
+            .collect();
+
+        let unchecked = definition
+            .targets
+            .iter()
+            .flat_map(|target| target.os.iter().map(move |system| (&target.id, *system)))
+            .filter(|pair| !checked.contains(pair));
+
+        for (target, system) in unchecked {
+            failures.push(format!(
+                "{}: no case checks {target} on {system:?}",
+                definition.id
+            ));
+        }
+
         for (number, case) in file.cases.iter().enumerate() {
             let expected = case
                 .offered
@@ -145,13 +168,16 @@ fn every_definition_keeps_what_its_case_file_pins_and_offers_what_it_expects()
                 ));
             }
 
+            for problem in checks_nothing(case) {
+                failures.push(format!("{} \"{}\" {problem}", definition.id, case.name));
+            }
+
             if case.unix_only && cfg!(not(unix)) {
                 continue;
             }
 
-            let test = format!("case-{}-{number}", definition.id);
-            for problem in run(&definition.id, case, &home(&test)?)? {
-                failures.push(format!("{} \"{}\": {problem}", definition.id, case.name));
+            for problem in run_everywhere(&definition.id, number, case)? {
+                failures.push(format!("{} \"{}\" {problem}", definition.id, case.name));
             }
         }
     }
@@ -206,6 +232,13 @@ fn every_definition_has_a_case_file_or_is_pending() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
+fn expecting<Expected>(entries: &BTreeMap<String, Vec<Expected>>) -> impl Iterator<Item = &String> {
+    entries
+        .iter()
+        .filter(|(_, expected)| !expected.is_empty())
+        .map(|(target, _)| target)
+}
+
 fn check_pins(definition: &Definition, pins: &Pins, failures: &mut Vec<String>) {
     if definition.tags != pins.tags {
         failures.push(format!(
@@ -240,7 +273,36 @@ fn check_pins(definition: &Definition, pins: &Pins, failures: &mut Vec<String>) 
     }
 }
 
-fn run(id: &str, case: &Case, home: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+fn checks_nothing(case: &Case) -> Vec<&'static str> {
+    let mut problems = Vec::new();
+    if case.systems.is_empty() {
+        problems.push("names no system under `systems`, so it never runs");
+    }
+
+    if case.offered.is_empty() && case.sizes.is_empty() && case.held.is_empty() {
+        problems.push("expects nothing under `offered`, `sizes` or `held`");
+    }
+
+    problems
+}
+
+fn run_everywhere(id: &str, number: usize, case: &Case) -> Result<Vec<String>, Box<dyn Error>> {
+    let mut problems = Vec::new();
+    for system in &case.systems {
+        let home = home(&format!("case-{id}-{number}-{system:?}"))?;
+        let found = run(id, case, *system, &home)?;
+
+        problems.extend(
+            found
+                .iter()
+                .map(|problem| format!("on {system:?}: {problem}")),
+        );
+    }
+
+    Ok(problems)
+}
+
+fn run(id: &str, case: &Case, system: Os, home: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let fill = |text: &str| fill(text, home);
 
     for file in &case.files {
@@ -252,6 +314,7 @@ fn run(id: &str, case: &Case, home: &Path) -> Result<Vec<String>, Box<dyn Error>
     }
 
     let mut host = FakeHost::new(home);
+    host.operating_system = system;
     host.now = SystemTime::now() + case.days_later * DAY;
 
     for program in &case.programs {

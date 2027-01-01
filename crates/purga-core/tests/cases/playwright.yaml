@@ -1,0 +1,24 @@
+pins:
+  tags: [testing, cache, dev]
+  targets:
+    cache:
+      risk: risky
+      owners: [{command: ms-playwright}]
+
+cases:
+  - name: a folder PLAYWRIGHT_BROWSERS_PATH names is not offered without the links Playwright writes there
+    systems: [linux]
+    env: {PLAYWRIGHT_BROWSERS_PATH: "{home}/playwright"}
+    files:
+      - playwright/links/notes.txt
+    offered:
+      cache: []
+
+  - name: a folder PLAYWRIGHT_BROWSERS_PATH names is offered with the links Playwright writes there
+    systems: [linux]
+    env: {PLAYWRIGHT_BROWSERS_PATH: "{home}/playwright"}
+    files:
+      - playwright/links/notes.txt
+      - playwright/.links/project
+    offered:
+      cache: ["{home}/playwright"]

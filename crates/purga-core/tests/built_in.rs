@@ -4,9 +4,8 @@
 mod common;
 
 use std::path::Path;
-use std::time::{Duration, SystemTime};
 
-use common::{DAY, FakeHost, TestResult, delete, home, write};
+use common::{FakeHost, TestResult, delete, home, write};
 use purga_core::definitions::{self, Os};
 use purga_core::detect::{self, ScanReport};
 use purga_core::host::Process;
@@ -125,300 +124,11 @@ fn only_these_commands_run() {
         [
             "Clean apt-get autoremove --assumeyes",
             "Clean apt-get clean",
-            "Clean go clean -cache",
             "Clean journalctl --vacuum-size=200M",
             "Clean nix-collect-garbage",
-            "Clean npm cache clean --force",
-            "Clean uv cache clean",
-            "Query go env GOMODCACHE",
             "Query nix-store --gc --print-dead",
         ]
     );
-}
-
-#[test]
-fn go_offers_its_caches_on_macos_and_windows() -> TestResult {
-    let home = home("built-in-go-elsewhere")?;
-    let local = home.join("AppData/Local");
-    write(&home.join("go/pkg/mod/cache/download/blob"), "x")?;
-
-    let mut macos = FakeHost::new(&home).with_program("go");
-    macos.operating_system = Os::Macos;
-
-    let mut windows = FakeHost::new(&home).with_program("go");
-    windows.operating_system = Os::Windows;
-    windows
-        .env
-        .insert(String::from("LOCALAPPDATA"), local.display().to_string());
-
-    for (host, cache) in [(macos, home.join("Library/Caches")), (windows, local)] {
-        write(&cache.join("go-build/blob"), "x")?;
-        let report = scan(&host);
-
-        assert_eq!(
-            offered(&report, "go", "build-cache"),
-            [Action::RunTool {
-                argv: vec![
-                    String::from("go"),
-                    String::from("clean"),
-                    String::from("-cache")
-                ],
-            }]
-        );
-
-        assert_eq!(
-            offered(&report, "go", "module-download-cache"),
-            [delete(home.join("go/pkg/mod/cache"))]
-        );
-
-        std::fs::remove_dir_all(cache.join("go-build"))?;
-    }
-
-    Ok(())
-}
-
-#[test]
-fn go_module_cache_is_where_go_says() -> TestResult {
-    let home = home("built-in-go-moved")?;
-    let modules = home.join("elsewhere/mod");
-    write(&modules.join("cache/download/blob"), "x")?;
-    let host = FakeHost::new(&home).with_program("go").with_tool(
-        &["go", "env", "GOMODCACHE"],
-        Ok(&format!("{}\n", modules.display())),
-    );
-
-    let report = scan(&host);
-
-    assert_eq!(
-        offered(&report, "go", "module-download-cache"),
-        [delete(modules.join("cache"))]
-    );
-
-    Ok(())
-}
-
-#[test]
-fn cargo_offers_its_caches_on_macos_and_windows_unless_cargo_runs() -> TestResult {
-    let home = home("built-in-cargo-elsewhere")?;
-    for directory in ["registry/cache", "registry/src", "git/checkouts"] {
-        write(&home.join(".cargo").join(directory).join("blob"), "x")?;
-    }
-
-    for system in [Os::Macos, Os::Windows] {
-        let mut host = FakeHost::new(&home).with_program("cargo");
-        host.operating_system = system;
-
-        let idle = scan(&host);
-        host.processes = Some(vec![Process {
-            name: String::from("cargo"),
-            command_line: String::from("cargo build"),
-        }]);
-
-        let building = scan(&host);
-
-        assert_eq!(
-            offered(&idle, "cargo", "registry-cache"),
-            [delete(home.join(".cargo/registry/cache"))]
-        );
-
-        assert_eq!(
-            offered(&idle, "cargo", "registry-src"),
-            [delete(home.join(".cargo/registry/src"))]
-        );
-
-        assert_eq!(
-            offered(&idle, "cargo", "git-checkouts"),
-            [delete(home.join(".cargo/git/checkouts"))]
-        );
-
-        assert_eq!(offered(&building, "cargo", "registry-cache"), []);
-    }
-
-    Ok(())
-}
-
-#[test]
-fn npm_holds_back_its_caches_while_npm_or_an_npx_package_runs() -> TestResult {
-    let home = home("built-in-npm-running")?;
-    let npx_package = home.join(".npm/_npx/0123abcd/node_modules/.bin/server");
-    write(&home.join(".npm/_cacache/index"), "x")?;
-    write(&npx_package, "x")?;
-
-    let mut host = FakeHost::new(&home).with_program("npm");
-    host.operating_system = Os::Linux;
-
-    for running in [
-        vec![Process {
-            name: String::from("npm install"),
-            command_line: String::from("npm install"),
-        }],
-        vec![Process {
-            name: String::from("npm exec server"),
-            command_line: String::from("npm exec server"),
-        }],
-        vec![Process {
-            name: String::from("node-MainThread"),
-            command_line: format!("node {}", npx_package.display()),
-        }],
-    ] {
-        host.processes = Some(running);
-        let report = scan(&host);
-
-        assert_eq!(offered(&report, "npm", "cache"), []);
-        assert_eq!(offered(&report, "npm", "npx"), []);
-    }
-
-    Ok(())
-}
-
-#[test]
-fn a_running_pnpm_leaves_the_npm_caches_on_offer() -> TestResult {
-    let home = home("built-in-npm-under-pnpm")?;
-    write(&home.join(".npm/_cacache/index"), "x")?;
-    write(&home.join(".npm/_npx/0123abcd/package.json"), "x")?;
-
-    let mut host = FakeHost::new(&home).with_program("npm");
-    host.operating_system = Os::Linux;
-    host.processes = Some(vec![Process {
-        name: String::from("pnpm"),
-        command_line: String::from("pnpm vitest run"),
-    }]);
-
-    let report = scan(&host);
-
-    assert_eq!(offered(&report, "npm", "cache").len(), 1);
-    assert_eq!(offered(&report, "npm", "npx").len(), 1);
-
-    Ok(())
-}
-
-#[test]
-fn virtualenv_offers_its_cache_unless_a_new_environment_is_being_made() -> TestResult {
-    let home = home("built-in-virtualenv")?;
-    let cache = home.join(".cache/virtualenv");
-    write(&cache.join("wheel/3.13/embed/pip.whl"), "x")?;
-
-    let mut host = FakeHost::new(&home);
-    host.operating_system = Os::Linux;
-
-    assert_eq!(
-        offered(&scan(&host), "virtualenv", "cache"),
-        [delete(cache)]
-    );
-
-    for (name, command_line) in [
-        (
-            "python3",
-            "/usr/bin/python3 -mvirtualenv /home/user/.cache/pre-commit/repo/py_env-python3 -p python3",
-        ),
-        ("python3", "python3 -m virtualenv .venv"),
-        ("python3", "python3 /home/user/virtualenv.pyz .venv"),
-        ("virtualenv", "/usr/bin/python3 /usr/bin/virtualenv .venv"),
-        (
-            "python",
-            "/home/user/.cache/uv/env/bin/python /home/user/.cache/uv/env/bin/virtualenv env1",
-        ),
-        ("tox", "/home/user/.local/bin/tox"),
-        (
-            "python",
-            "/home/user/.cache/uv/env/bin/python /home/user/.cache/uv/env/bin/tox",
-        ),
-        ("python3", "python3 -m tox"),
-        ("python3", "python3 -mtox"),
-        (
-            "python",
-            "/home/user/.cache/uv/env/bin/python /home/user/.cache/uv/env/bin/poetry install",
-        ),
-        (
-            "python",
-            "/home/user/.cache/uv/env/bin/python /home/user/.cache/uv/env/bin/hatch env create",
-        ),
-    ] {
-        host.processes = Some(vec![Process {
-            name: String::from(name),
-            command_line: String::from(command_line),
-        }]);
-
-        assert_eq!(
-            offered(&scan(&host), "virtualenv", "cache"),
-            [],
-            "{command_line}"
-        );
-    }
-
-    Ok(())
-}
-
-#[test]
-fn a_folder_a_variable_names_is_offered_only_with_what_the_tool_writes_there() -> TestResult {
-    let home = home("built-in-env-markers")?;
-
-    for (variable, entity, target, folder, loose, written) in [
-        (
-            "VIRTUALENV_OVERRIDE_APP_DATA",
-            "virtualenv",
-            "cache",
-            "virtualenv-wheels",
-            "wheel/notes.txt",
-            "wheel/house/pip.whl",
-        ),
-        (
-            "VIRTUALENV_OVERRIDE_APP_DATA",
-            "virtualenv",
-            "cache",
-            "virtualenv-interpreters",
-            "py_notes.txt",
-            "py_info/5/interpreter.json",
-        ),
-        (
-            "CYPRESS_CACHE_FOLDER",
-            "cypress",
-            "cache",
-            "cypress",
-            "cypress-14.0.0/Cypress/notes.txt",
-            "14.0.0/Cypress/resources/app/package.json",
-        ),
-        (
-            "UV_CACHE_DIR",
-            "uv",
-            "cache",
-            "uv",
-            "CACHEDIR.TAG.bak",
-            "CACHEDIR.TAG",
-        ),
-        (
-            "PRE_COMMIT_HOME",
-            "pre-commit",
-            "environments",
-            "pre-commit",
-            "db.db-journal",
-            "db.db",
-        ),
-        (
-            "PLAYWRIGHT_BROWSERS_PATH",
-            "playwright",
-            "cache",
-            "playwright",
-            "links/notes.txt",
-            ".links/project",
-        ),
-    ] {
-        let folder = home.join(folder);
-        write(&folder.join(loose), "x")?;
-
-        let mut host = FakeHost::new(&home).with_program(entity);
-        host.operating_system = Os::Linux;
-        host.env
-            .insert(String::from(variable), folder.display().to_string());
-
-        assert_eq!(offered(&scan(&host), entity, target), [], "{loose}");
-
-        write(&folder.join(written), "x")?;
-
-        assert_ne!(offered(&scan(&host), entity, target), [], "{written}");
-    }
-
-    Ok(())
 }
 
 const OWNERS: &[&str] = &[
@@ -438,14 +148,8 @@ const OWNERS: &[&str] = &[
     r#"brave/beta-cache Process("brave")"#,
     r#"brave/nightly-cache Process("brave")"#,
     r#"brave/dev-cache Process("brave")"#,
-    r#"cargo/registry-cache Process("cargo")"#,
-    r#"cargo/registry-src Process("cargo")"#,
-    r#"cargo/git-checkouts Process("cargo")"#,
     r#"chromium/cache Process("chromium")"#,
     r#"chromium/cache Process("chromium-browser")"#,
-    r#"cocoapods/cache Command("bin/pod ")"#,
-    r#"cocoapods/cache Command("ruby -S pod ")"#,
-    r#"cypress/cache Process("Cypress")"#,
     r#"discord/cache Process("Discord")"#,
     r#"discord/code-cache Process("Discord")"#,
     r#"discord/gpu-cache Process("Discord")"#,
@@ -469,8 +173,6 @@ const OWNERS: &[&str] = &[
     r#"firefox/cache Process("firefox-devedition")"#,
     r#"google-chrome/cache Process("chrome")"#,
     r#"helm/cache Process("helm")"#,
-    r#"homebrew/cache Command("Homebrew/brew.sh")"#,
-    r#"homebrew/cache Command("Homebrew/brew.rb")"#,
     r#"jetbrains/cache Command("JetBrains")"#,
     r#"kdenlive/proxy Process("kdenlive")"#,
     r#"kdenlive/proxy Process("kdenlive_render")"#,
@@ -485,18 +187,12 @@ const OWNERS: &[&str] = &[
     r#"mise/cache Process("mise")"#,
     r#"nix/eval-cache Process("nix")"#,
     r#"node-gyp/cache Command("node-gyp")"#,
-    r#"npm/cache Command("npm ")"#,
-    r#"npm/cache Command("/_npx/")"#,
-    r#"npm/npx Command("npm ")"#,
-    r#"npm/npx Command("/_npx/")"#,
     r#"opencode/cache Process("opencode")"#,
     r#"pip/cache Process("pip")"#,
     r#"pip/cache Process("pip3")"#,
     r#"pip/cache Command("-m pip ")"#,
     r#"playwright-go/cache Command("ms-playwright-go")"#,
-    r#"playwright/cache Command("ms-playwright")"#,
     r#"poetry/cache Process("poetry")"#,
-    r#"pre-commit/environments Process("pre-commit")"#,
     r#"prismlauncher/cache Process("prismlauncher")"#,
     r#"prismlauncher/flatpak-cache Process("prismlauncher")"#,
     r#"pyright/cache Command("pyright")"#,
@@ -523,17 +219,6 @@ const OWNERS: &[&str] = &[
     r#"unity/package-cache Process("Unity")"#,
     r#"unity/linux-package-cache Process("Unity")"#,
     r#"unity/windows-package-cache Process("Unity")"#,
-    r#"uv/cache Process("uv")"#,
-    r#"uv/cache Process("uvx")"#,
-    r#"virtualenv/cache Command("bin/virtualenv")"#,
-    r#"virtualenv/cache Command("-mvirtualenv ")"#,
-    r#"virtualenv/cache Command("-m virtualenv ")"#,
-    r#"virtualenv/cache Command("virtualenv.pyz")"#,
-    r#"virtualenv/cache Command("bin/tox")"#,
-    r#"virtualenv/cache Command("-m tox")"#,
-    r#"virtualenv/cache Command("-mtox")"#,
-    r#"virtualenv/cache Command("poetry ")"#,
-    r#"virtualenv/cache Command("hatch ")"#,
     r#"vscode-cpptools/cache Process("cpptools")"#,
     r#"vscode/cache Process("Code")"#,
     r#"vscode/code-cache Process("Code")"#,
@@ -543,8 +228,6 @@ const OWNERS: &[&str] = &[
     r#"wine/add-ons Process("wineserver32")"#,
     r#"wine/add-ons Process("wineserver64")"#,
     r#"winetricks/cache Process("winetricks")"#,
-    r#"xcode/derived-data Process("Xcode")"#,
-    r#"xcode/derived-data Process("xcodebuild")"#,
     r#"yarn/cache Command("yarn")"#,
     r#"zig/cache Process("zig")"#,
 ];
@@ -739,178 +422,6 @@ fn adobe_media_cache_offers_its_files_unless_an_adobe_app_runs() -> TestResult {
         assert_eq!(offered(&editing, "adobe-media-cache", "files"), []);
         assert_eq!(offered(&editing, "adobe-media-cache", "database"), []);
     }
-
-    Ok(())
-}
-
-#[test]
-fn xcode_offers_derived_data_a_week_old_unless_it_builds() -> TestResult {
-    let home = home("built-in-xcode")?;
-    let derived = home.join("Library/Developer/Xcode/DerivedData");
-    write(&derived.join("App-abc/Build/app.o"), "x")?;
-
-    let mut host = FakeHost::new(&home);
-    host.operating_system = Os::Macos;
-
-    assert_eq!(
-        offered(&scan(&host), "xcode", "derived-data"),
-        [delete(derived.join("App-abc"))]
-    );
-
-    for (name, command_line) in [
-        ("Xcode", "/Applications/Xcode.app/Contents/MacOS/Xcode"),
-        ("xcodebuild", "xcodebuild -scheme App build"),
-    ] {
-        host.processes = Some(vec![Process {
-            name: String::from(name),
-            command_line: String::from(command_line),
-        }]);
-
-        assert_eq!(offered(&scan(&host), "xcode", "derived-data"), []);
-    }
-
-    let risks: Vec<Risk> = scan(&host)
-        .entities
-        .iter()
-        .filter(|entity| entity.id == "xcode")
-        .flat_map(|entity| &entity.targets)
-        .filter(|target| target.id == "derived-data")
-        .map(|target| target.risk)
-        .collect();
-
-    assert_eq!(risks, [Risk::Risky]);
-
-    let mut newest = SystemTime::UNIX_EPOCH;
-    for path in [
-        derived.join("App-abc"),
-        derived.join("App-abc/Build"),
-        derived.join("App-abc/Build/app.o"),
-    ] {
-        newest = newest.max(path.metadata()?.modified()?);
-    }
-
-    host.processes = Some(Vec::new());
-    host.now = newest + 7 * DAY - Duration::from_secs(1);
-
-    assert_eq!(offered(&scan(&host), "xcode", "derived-data"), []);
-
-    host.now = newest + 7 * DAY;
-
-    assert_eq!(
-        offered(&scan(&host), "xcode", "derived-data"),
-        [delete(derived.join("App-abc"))]
-    );
-
-    Ok(())
-}
-
-#[test]
-fn cocoapods_offers_its_cache_unless_pod_runs() -> TestResult {
-    let home = home("built-in-cocoapods")?;
-    let cache = home.join("Library/Caches/CocoaPods");
-    write(&cache.join("Pods/Release/Alamofire/pod.tar"), "x")?;
-
-    let mut host = FakeHost::new(&home);
-    host.operating_system = Os::Macos;
-
-    assert_eq!(
-        offered(&scan(&host), "cocoapods", "cache"),
-        [delete(cache.join("Pods"))]
-    );
-
-    host.processes = Some(vec![Process {
-        name: String::from("podman"),
-        command_line: String::from("/opt/homebrew/bin/podman machine start"),
-    }]);
-
-    assert_eq!(
-        offered(&scan(&host), "cocoapods", "cache"),
-        [delete(cache.join("Pods"))]
-    );
-
-    host.processes = Some(vec![Process {
-        name: String::from("ruby"),
-        command_line: String::from("ruby /opt/homebrew/bin/pod install"),
-    }]);
-
-    assert_eq!(offered(&scan(&host), "cocoapods", "cache"), []);
-
-    host.processes = Some(vec![Process {
-        name: String::from("ruby"),
-        command_line: String::from("ruby -S pod install"),
-    }]);
-
-    assert_eq!(offered(&scan(&host), "cocoapods", "cache"), []);
-
-    Ok(())
-}
-
-#[test]
-fn homebrew_offers_its_download_cache_unless_brew_runs() -> TestResult {
-    let home = home("built-in-homebrew")?;
-
-    let mut linux = FakeHost::new(&home);
-    linux.operating_system = Os::Linux;
-
-    let mut macos = FakeHost::new(&home);
-    macos.operating_system = Os::Macos;
-
-    for (mut host, cache) in [
-        (linux, home.join(".cache/Homebrew")),
-        (macos, home.join("Library/Caches/Homebrew")),
-    ] {
-        write(&cache.join("downloads/abc--wget.bottle.tar.gz"), "x")?;
-        write(&cache.join("api/formula.jws.json"), "x")?;
-        write(&cache.join("Logs/wget/01.configure"), "x")?;
-
-        assert_eq!(
-            offered(&scan(&host), "homebrew", "cache"),
-            [
-                delete(cache.join("Logs")),
-                delete(cache.join("api")),
-                delete(cache.join("downloads")),
-            ]
-        );
-
-        for (name, command_line) in [
-            (
-                "bash",
-                "/bin/bash -p /opt/homebrew/Library/Homebrew/brew.sh update",
-            ),
-            (
-                "ruby",
-                "/opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby -W1 -- /opt/homebrew/Library/Homebrew/brew.rb install wget",
-            ),
-        ] {
-            host.processes = Some(vec![Process {
-                name: String::from(name),
-                command_line: String::from(command_line),
-            }]);
-
-            assert_eq!(offered(&scan(&host), "homebrew", "cache"), []);
-        }
-    }
-
-    let documents = home.join("Documents");
-    write(&documents.join("notes/thesis.txt"), "x")?;
-
-    let mut moved = FakeHost::new(&home);
-    moved.operating_system = Os::Linux;
-    moved.env.insert(
-        String::from("HOMEBREW_CACHE"),
-        documents.display().to_string(),
-    );
-
-    let cache = home.join(".cache/Homebrew");
-
-    assert_eq!(
-        offered(&scan(&moved), "homebrew", "cache"),
-        [
-            delete(cache.join("Logs")),
-            delete(cache.join("api")),
-            delete(cache.join("downloads")),
-        ]
-    );
 
     Ok(())
 }

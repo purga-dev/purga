@@ -1,0 +1,73 @@
+pins:
+  tags: [python, cache, dev]
+  targets:
+    cache:
+      risk: safe
+      owners:
+        - {command: bin/virtualenv}
+        - {command: "-mvirtualenv "}
+        - {command: "-m virtualenv "}
+        - {command: virtualenv.pyz}
+        - {command: bin/tox}
+        - {command: "-m tox"}
+        - {command: "-mtox"}
+        - {command: "poetry "}
+        - {command: "hatch "}
+
+cases:
+  - name: the cache, unless a new environment is being made
+    systems: [linux]
+    files:
+      - .cache/virtualenv/wheel/3.13/embed/pip.whl
+    offered:
+      cache: ["{home}/.cache/virtualenv"]
+    held_while:
+      - {name: python3, command_line: "/usr/bin/python3 -mvirtualenv /home/user/.cache/pre-commit/repo/py_env-python3 -p python3"}
+      - {name: python3, command_line: python3 -m virtualenv .venv}
+      - {name: python3, command_line: python3 /home/user/virtualenv.pyz .venv}
+      - {name: virtualenv, command_line: /usr/bin/python3 /usr/bin/virtualenv .venv}
+      - {name: python, command_line: /home/user/.cache/uv/env/bin/python /home/user/.cache/uv/env/bin/virtualenv env1}
+      - {name: tox, command_line: /home/user/.local/bin/tox}
+      - {name: python, command_line: /home/user/.cache/uv/env/bin/python /home/user/.cache/uv/env/bin/tox}
+      - {name: python3, command_line: python3 -m tox}
+      - {name: python3, command_line: python3 -mtox}
+      - {name: python, command_line: /home/user/.cache/uv/env/bin/python /home/user/.cache/uv/env/bin/poetry install}
+      - {name: python, command_line: /home/user/.cache/uv/env/bin/python /home/user/.cache/uv/env/bin/hatch env create}
+
+  - name: a folder VIRTUALENV_OVERRIDE_APP_DATA names is not offered without what virtualenv writes there
+    systems: [linux]
+    programs: [virtualenv]
+    env: {VIRTUALENV_OVERRIDE_APP_DATA: "{home}/virtualenv-wheels"}
+    files:
+      - virtualenv-wheels/wheel/notes.txt
+    offered:
+      cache: []
+
+  - name: a folder VIRTUALENV_OVERRIDE_APP_DATA names is offered with the wheels virtualenv writes there
+    systems: [linux]
+    programs: [virtualenv]
+    env: {VIRTUALENV_OVERRIDE_APP_DATA: "{home}/virtualenv-wheels"}
+    files:
+      - virtualenv-wheels/wheel/notes.txt
+      - virtualenv-wheels/wheel/house/pip.whl
+    offered:
+      cache: ["{home}/virtualenv-wheels"]
+
+  - name: a folder VIRTUALENV_OVERRIDE_APP_DATA names is not offered with a loose file beside where virtualenv keeps interpreters
+    systems: [linux]
+    programs: [virtualenv]
+    env: {VIRTUALENV_OVERRIDE_APP_DATA: "{home}/virtualenv-interpreters"}
+    files:
+      - virtualenv-interpreters/py_notes.txt
+    offered:
+      cache: []
+
+  - name: a folder VIRTUALENV_OVERRIDE_APP_DATA names is offered with the interpreter data virtualenv writes there
+    systems: [linux]
+    programs: [virtualenv]
+    env: {VIRTUALENV_OVERRIDE_APP_DATA: "{home}/virtualenv-interpreters"}
+    files:
+      - virtualenv-interpreters/py_notes.txt
+      - virtualenv-interpreters/py_info/5/interpreter.json
+    offered:
+      cache: ["{home}/virtualenv-interpreters"]

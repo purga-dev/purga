@@ -1,0 +1,26 @@
+pins:
+  tags: [dev, cache]
+  targets:
+    derived-data:
+      risk: risky
+      owners: [{process: Xcode}, {process: xcodebuild}]
+
+cases:
+  - name: derived data a week old, unless Xcode builds
+    systems: [macos]
+    days_later: 7
+    files:
+      - Library/Developer/Xcode/DerivedData/App-abc/Build/app.o
+    offered:
+      derived-data: ["{home}/Library/Developer/Xcode/DerivedData/App-abc"]
+    held_while:
+      - {name: Xcode, command_line: /Applications/Xcode.app/Contents/MacOS/Xcode}
+      - {name: xcodebuild, command_line: xcodebuild -scheme App build}
+
+  - name: no derived data before a week
+    systems: [macos]
+    days_later: 6
+    files:
+      - Library/Developer/Xcode/DerivedData/App-abc/Build/app.o
+    offered:
+      derived-data: []

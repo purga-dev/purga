@@ -15,6 +15,7 @@ pins:
 
 cases:
   - name: the estimate counts what prune removes, not the volumes
+    systems: [linux, macos, windows]
     tools:
       - argv: [docker, system, df, --format, json]
         stdout: |
@@ -26,3 +27,11 @@ cases:
       unused: [run docker system prune --all --force]
     sizes:
       unused: [1500002250]
+
+  - name: each dangling volume on its own
+    systems: [linux, macos, windows]
+    tools:
+      - argv: [docker, volume, ls, --filter, dangling=true, --quiet]
+        stdout: "first\nsecond\n"
+    offered:
+      dangling-volumes: [run docker volume rm first, run docker volume rm second]
