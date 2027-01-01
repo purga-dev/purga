@@ -1,15 +1,18 @@
 //! Definition loading: every malformed file is reported and skipped, the
 //! load-time checks refuse what the executor would, and layers replace by id.
 
+use std::any::type_name;
 use std::path::Path;
 
 mod common;
 
-use common::Sample;
+use common::{Sample, TestResult};
 
 use purga_core::definitions::{
-    self, Catalog, Invalid, Layer, LayerFiles, LoadProblem, Origin, PathInvalid, Source,
-    TargetInvalid,
+    self, Catalog, Children, Clean, Definition, Detect, EnvPath, Estimate, Guard, ITEM_PLACEHOLDER,
+    Invalid, Kind, Layer, LayerFiles, LoadProblem, Origin, Os, Owner, PATH_BASES, PathInvalid,
+    Probe, Projects, Selector, Source, Target, TargetInvalid, ToolPath, ToolSizes, Unlisted, Usage,
+    Versions,
 };
 use purga_core::model::Risk;
 use purga_core::validator::{CommandPolicy, ValidationError};
@@ -847,4 +850,228 @@ fn loads_an_elevated_target_that_also_queries() {
         }
         .yaml(),
     );
+}
+
+const FIELDS_PAGE: &str = include_str!("../../../docs/definition-fields.md");
+
+/// A name no definition type accepts, so the parser lists the ones it does.
+const UNKNOWN_NAME: &str = "not_a_field";
+
+/// Where the fields page names what a type accepts.
+#[derive(Clone, Copy)]
+enum Named {
+    /// A field, named at the start of its own table row.
+    AsRow,
+    /// A value, named anywhere in the section.
+    InText,
+}
+
+/// A type the fields page describes, and the section of the page that names
+/// every field or value it accepts.
+struct Described {
+    name: &'static str,
+    section: &'static str,
+    named: Named,
+    accepted: Vec<String>,
+}
+
+fn described<T: serde::de::DeserializeOwned>(
+    section: &'static str,
+    named: Named,
+) -> Result<Described, String> {
+    let full_name = type_name::<T>();
+    let name = full_name.rsplit("::").next().unwrap_or(full_name);
+
+    let error = serde_saphyr::from_str::<T>(&format!("{UNKNOWN_NAME}: 0\n"))
+        .err()
+        .ok_or_else(|| format!("{name} accepts an unknown name"))?;
+
+    let message = error.to_string();
+    let (_, list) = message
+        .split_once("expected one of ")
+        .ok_or_else(|| format!("the parser names nothing {name} accepts: {message}"))?;
+
+    let list = list.lines().next().unwrap_or(list);
+    let accepted = list.split(", ").map(String::from).collect();
+
+    Ok(Described {
+        name,
+        section,
+        named,
+        accepted,
+    })
+}
+
+/// The text under a heading of the fields page, up to the next heading.
+fn section<'page>(heading: &str) -> Option<&'page str> {
+    let (_, after) = FIELDS_PAGE.split_once(&format!("# {heading}\n"))?;
+
+    Some(after.split_once("\n#").map_or(after, |(body, _)| body))
+}
+
+/// The structs and enums of a source file that derive `Deserialize`.
+fn deserialized_types(source: &str) -> Vec<&str> {
+    let mut types = Vec::new();
+    let mut derives = false;
+    let mut in_derive = false;
+
+    for line in source.lines() {
+        if line.starts_with("#[derive(") {
+            derives = false;
+            in_derive = true;
+        }
+
+        if in_derive {
+            derives |= line.contains("Deserialize");
+            in_derive = !line.contains(")]");
+            continue;
+        }
+
+        let Some(declaration) = line
+            .strip_prefix("pub struct ")
+            .or_else(|| line.strip_prefix("pub enum "))
+        else {
+            continue;
+        };
+
+        if derives {
+            types.extend(declaration.split([' ', '{', '(', '<']).next());
+        }
+
+        derives = false;
+    }
+
+    types
+}
+
+#[test]
+fn the_fields_page_names_every_field_in_the_section_of_its_type() -> TestResult {
+    let described = [
+        described::<Definition>("Definition", Named::AsRow)?,
+        described::<Kind>("Definition", Named::InText)?,
+        described::<Detect>("Detect", Named::AsRow)?,
+        described::<Probe>("Detect", Named::AsRow)?,
+        described::<Target>("Target", Named::AsRow)?,
+        described::<Risk>("Target", Named::InText)?,
+        described::<Os>("Target", Named::InText)?,
+        described::<Owner>("Target", Named::InText)?,
+        described::<Clean>("Target", Named::InText)?,
+        described::<EnvPath>("A path from a variable", Named::AsRow)?,
+        described::<ToolPath>("A path from a command", Named::AsRow)?,
+        described::<Selector>("Select", Named::AsRow)?,
+        described::<Children>("Children", Named::AsRow)?,
+        described::<Versions>("Versions", Named::AsRow)?,
+        described::<Projects>("Projects", Named::AsRow)?,
+        described::<Guard>("Projects", Named::InText)?,
+        described::<Unlisted>("Unlisted", Named::AsRow)?,
+        described::<Estimate>("Estimate", Named::AsRow)?,
+        described::<Usage>("Estimate", Named::InText)?,
+        described::<ToolSizes>("Tool sizes", Named::AsRow)?,
+    ];
+
+    for kind in &described {
+        let text = section(kind.section).ok_or_else(|| format!("no {} section", kind.section))?;
+
+        for name in &kind.accepted {
+            let mention = match kind.named {
+                Named::AsRow => format!("| `{name}` |"),
+                Named::InText => format!("`{name}`"),
+            };
+
+            assert!(
+                text.contains(&mention),
+                "`{name}` of {} is missing from the {} section",
+                kind.name,
+                kind.section
+            );
+        }
+
+        let fields: Vec<&String> = described
+            .iter()
+            .filter(|other| other.section == kind.section && matches!(other.named, Named::AsRow))
+            .flat_map(|other| &other.accepted)
+            .collect();
+
+        let rows = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("| `")?.split_once('`'));
+
+        for (row, _) in rows {
+            assert!(
+                fields.iter().any(|field| *field == row),
+                "the {} section has a row for `{row}`, which the parser doesn't accept there",
+                kind.section
+            );
+        }
+    }
+
+    let paths = section("Paths").ok_or("no Paths section")?;
+    for base in PATH_BASES {
+        assert!(
+            paths.contains(&format!("`{base}`")),
+            "path base `{base}` is missing from the Paths section"
+        );
+    }
+
+    let select = section("Select").ok_or("no Select section")?;
+    assert!(
+        select.contains(&format!("`{ITEM_PLACEHOLDER}`")),
+        "`{ITEM_PLACEHOLDER}` is missing from the Select section"
+    );
+
+    // `PathSpec` is untagged, so it has no names of its own: its forms are
+    //  the plain template, `EnvPath` and `ToolPath`.
+    let covered: Vec<&str> = described
+        .iter()
+        .map(|kind| kind.name)
+        .chain(["PathSpec"])
+        .collect();
+
+    let declared = deserialized_types(include_str!("../src/definitions.rs"));
+
+    for name in &declared {
+        assert!(
+            covered.contains(name),
+            "{name} derives Deserialize, but the fields page test doesn't cover it"
+        );
+    }
+
+    // `Risk` is declared in `model.rs`, every other type in `definitions.rs`.
+    for name in covered.iter().filter(|name| **name != "Risk") {
+        assert!(
+            declared.contains(name),
+            "{name} isn't found deriving Deserialize in definitions.rs"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn the_fields_page_examples_load() -> TestResult {
+    let blocks: Vec<&str> = FIELDS_PAGE.split("```yaml\n").skip(1).collect();
+    assert!(!blocks.is_empty(), "no yaml example");
+
+    assert_eq!(
+        FIELDS_PAGE.matches("```").count(),
+        blocks.len() * 2,
+        "a code block on the fields page isn't a plain yaml block"
+    );
+
+    assert!(
+        !FIELDS_PAGE.contains("~~~"),
+        "a code block on the fields page isn't a plain yaml block"
+    );
+
+    for block in blocks {
+        let (indented, _) = block.split_once("    ```").ok_or("unclosed yaml example")?;
+        let example: String = indented
+            .lines()
+            .map(|line| format!("{}\n", line.strip_prefix("    ").unwrap_or(line)))
+            .collect();
+
+        assert_loads(&example);
+    }
+
+    Ok(())
 }

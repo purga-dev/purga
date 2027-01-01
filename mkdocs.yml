@@ -71,6 +71,7 @@ nav:
 
   - Configure:
       - definitions.md
+      - definition-fields.md
       - files.md
 
   - Contribute: contributing.md
