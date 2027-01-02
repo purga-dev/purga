@@ -110,9 +110,7 @@ struct PathRule {
 impl PathRule {
     /// Whether `inner` lies in `outer`. macOS and Windows disks ignore case
     /// by default, so there a deny rule matches in any case; an allow rule
-    /// always matches exactly, so folding never allows more. Uppercasing
-    /// first folds more letters together than lowercasing alone (`ſ` with
-    /// `s`, `ı` with `i`), which can only refuse more.
+    /// always matches exactly, so folding never allows more.
     /// <https://support.apple.com/guide/disk-utility/file-system-formats-dsku19ed921c/mac>
     /// <https://learn.microsoft.com/en-us/windows/wsl/case-sensitivity>
     fn contains(&self, outer: &Path, inner: &Path) -> bool {
@@ -122,13 +120,7 @@ impl PathRule {
 
         let folded = |path: &Path| -> Vec<String> {
             path.components()
-                .map(|component| {
-                    component
-                        .as_os_str()
-                        .to_string_lossy()
-                        .to_uppercase()
-                        .to_lowercase()
-                })
+                .map(|component| crate::fold_case(&component.as_os_str().to_string_lossy()))
                 .collect()
         };
 
