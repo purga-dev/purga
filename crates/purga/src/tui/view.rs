@@ -230,16 +230,6 @@ fn header_line(app: &App) -> Line<'static> {
         )),
     ];
 
-    if !app.problems.is_empty() {
-        spans.push(Span::styled(
-            format!(
-                "  {} skipped, purga lint says why",
-                count(app.problems.len(), "definition file")
-            ),
-            Style::new().fg(Color::Yellow),
-        ));
-    }
-
     let held = left_out(&app.report);
     if held > 0 {
         spans.push(Span::styled(

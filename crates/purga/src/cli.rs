@@ -137,6 +137,8 @@ fn usage_error(error: &clap::Error, console: &mut Console) -> u8 {
 
 #[derive(Debug, thiserror::Error)]
 enum CliError {
+    #[error("{0}")]
+    Definitions(String),
     #[error("cannot write the output: {0}")]
     Output(#[from] io::Error),
     #[error("cannot read the selection `{path}`: {message}")]
@@ -153,7 +155,7 @@ struct Context<'run> {
 
 impl Context<'_> {
     fn scan(&self, json: bool, console: &mut Console) -> Result<u8, CliError> {
-        let catalog = self.catalog(console)?;
+        let catalog = load_catalog(self.host).map_err(CliError::Definitions)?;
         let report = detect::scan(&catalog, self.host, &self.validator());
 
         if json {
@@ -173,6 +175,7 @@ impl Context<'_> {
         dry_run: bool,
         console: &mut Console,
     ) -> Result<u8, CliError> {
+        let catalog = load_catalog(self.host).map_err(CliError::Definitions)?;
         let selection_error = |message: String| CliError::Selection {
             path: selection_path.display().to_string(),
             message,
@@ -185,7 +188,6 @@ impl Context<'_> {
             serde_json::from_str(&text).map_err(|error| selection_error(error.to_string()))?;
 
         let mode = if dry_run { Mode::DryRun } else { Mode::Apply };
-        let catalog = self.catalog(console)?;
         let plan = apply::plan(&selection, &catalog, self.host).map_err(CliError::Apply)?;
 
         self.run_plan(&plan, mode, console)
@@ -202,7 +204,7 @@ impl Context<'_> {
     }
 
     fn clean(&self, yes: bool, names: &[String], console: &mut Console) -> Result<u8, CliError> {
-        let catalog = self.catalog(console)?;
+        let catalog = load_catalog(self.host).map_err(CliError::Definitions)?;
 
         let unknown: Vec<&String> = names
             .iter()
@@ -258,7 +260,7 @@ impl Context<'_> {
 
     fn lint(&self, files: &[PathBuf], console: &mut Console) -> Result<u8, CliError> {
         let catalog = if files.is_empty() {
-            load_catalog(self.host)
+            definitions::load_installed(&Places::for_host(self.host).config)
         } else {
             load_files(files)
         };
@@ -284,22 +286,21 @@ impl Context<'_> {
     fn validator(&self) -> Validator {
         Validator::for_host(self.host)
     }
-
-    /// Every layer, its problems reported as warnings; a bad file is skipped.
-    fn catalog(&self, console: &mut Console) -> Result<Catalog, CliError> {
-        let catalog = load_catalog(self.host);
-        for problem in &catalog.problems {
-            writeln!(console.stderr, "warning: {problem}")?;
-        }
-
-        Ok(catalog)
-    }
 }
 
-/// The built-in definitions and the user layer in `purga`'s config
-/// directory; a bad file is a problem in the catalog, never a stop.
-pub fn load_catalog(host: &dyn Host) -> Catalog {
-    definitions::load_installed(&Places::for_host(host).config)
+/// Reject a partial catalog before a scan or clean can use it.
+pub fn load_catalog(host: &dyn Host) -> Result<Catalog, String> {
+    let catalog = definitions::load_installed(&Places::for_host(host).config);
+    if catalog.problems.is_empty() {
+        return Ok(catalog);
+    }
+
+    Err(catalog
+        .problems
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 /// The named files as one user layer.

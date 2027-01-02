@@ -79,8 +79,11 @@ struct Session<'run> {
 /// before each definition is read; once it fails it is not called again and
 /// the scan goes on, since the tree drawn next returns the error of a
 /// terminal that stays broken.
-pub fn scan(host: &dyn Host, show: &mut dyn FnMut(ScanProgress<'_>) -> io::Result<()>) -> App {
-    let catalog = cli::load_catalog(host);
+pub fn scan(
+    host: &dyn Host,
+    show: &mut dyn FnMut(ScanProgress<'_>) -> io::Result<()>,
+) -> io::Result<App> {
+    let catalog = cli::load_catalog(host).map_err(io::Error::other)?;
 
     let mut drawing = true;
     let report = detect::scan_with(
@@ -94,10 +97,9 @@ pub fn scan(host: &dyn Host, show: &mut dyn FnMut(ScanProgress<'_>) -> io::Resul
         },
     );
 
-    let problems = catalog.problems.iter().map(ToString::to_string).collect();
     let keys = Keymap::load(&Places::for_host(host).config.join("config.yaml"));
 
-    App::new(report, problems).with_keys(keys)
+    Ok(App::new(report).with_keys(keys))
 }
 
 /// A fresh [`scan`] shown in the order `previous` was sorted by, with its
@@ -106,15 +108,15 @@ pub fn rescan(
     host: &dyn Host,
     previous: &App,
     show: &mut dyn FnMut(ScanProgress<'_>) -> io::Result<()>,
-) -> App {
-    let mut app = scan(host, show);
+) -> io::Result<App> {
+    let mut app = scan(host, show)?;
     app.order = previous.order;
 
     if app.keys_problem.is_some() {
         app.keys = previous.keys.clone();
     }
 
-    app
+    Ok(app)
 }
 
 impl Session<'_> {
@@ -143,14 +145,17 @@ impl Session<'_> {
     /// a bar.
     fn scanning(
         &mut self,
-        scan: impl FnOnce(&dyn Host, &mut dyn FnMut(ScanProgress<'_>) -> io::Result<()>) -> App,
+        scan: impl FnOnce(
+            &dyn Host,
+            &mut dyn FnMut(ScanProgress<'_>) -> io::Result<()>,
+        ) -> io::Result<App>,
     ) -> io::Result<App> {
         self.terminal
             .draw(|frame| view::draw_message(frame, "Scanning…"))?;
 
-        Ok(scan(self.host, &mut |progress| {
+        scan(self.host, &mut |progress| {
             draw_or_clear(self.terminal, |frame| view::draw_scan(frame, progress))
-        }))
+        })
     }
 
     /// Apply `selection` behind a message, drawing each item as it starts and
@@ -277,7 +282,7 @@ pub fn clean(
         })
     };
 
-    let catalog = cli::load_catalog(host);
+    let catalog = cli::load_catalog(host).map_err(io::Error::other)?;
     let plan = match apply::plan(selection, &catalog, host) {
         Ok(plan) => plan,
         Err(error) => return unchanged(format!("nothing was changed: {error}")),

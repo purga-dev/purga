@@ -83,3 +83,7 @@ Check definition files, the YAML files described under [Definitions](../definiti
 purga lint
 purga lint my-tool.yaml
 ```
+
+Without a filename, `purga lint` checks the installed definitions. It prints each problem with its filename and exits with code 1 if any file fails.
+
+`scan`, `clean`, `apply` and the terminal tree also stop with code 1 if an installed definition fails to load. They report the problems on standard error before scanning or cleaning anything. Fix the files and run `purga lint` again.
