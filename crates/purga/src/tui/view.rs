@@ -803,8 +803,8 @@ fn risk_cell(risk: Risk) -> Cell<'static> {
 
 fn risk_meaning(risk: Risk) -> &'static str {
     match risk {
-        Risk::Safe => "the tool rebuilds it by itself",
-        Risk::Risky => "it comes back by downloading or building again",
+        Risk::Safe => "routine cleanup by clean --yes",
+        Risk::Risky => "clean --yes; hard to recover",
         Risk::Unsafe => "it may hold data you want",
         Risk::Protected => "it may hold data you want, so purga asks before checking it",
     }

@@ -25,10 +25,12 @@ Each line shows a target, its risk, its size and what it is:
 
 | Risk | Meaning |
 | --- | --- |
-| `safe` | such as a package cache, which its tool fetches again on the next run |
-| `risky` | such as downloaded models, test browsers and crash dumps |
-| `unsafe` | `purga clean` never takes it: use the [tree](../tui/index.md) or [`purga apply`](#apply) |
-| `protected` | the same, and you confirm it first |
+| `safe` | Routine cleanup. A package manager, for example, can fetch its cached packages again. |
+| `risky` | Recovery may be costly or impossible. A model may take hours to download again, and a deleted crash dump is gone. |
+| `unsafe` | May hold data you want to keep. Select it in the [tree](../tui/index.md) or with [`purga apply`](#apply). |
+| `protected` | May hold data you want to keep. The tree asks before checking it, and `apply` requires an explicit override. |
+
+`purga clean --yes` includes both `safe` and `risky` targets for the names you give it, even on a schedule. Preview them with `purga clean` before setting up a timer. It skips `unsafe` and `protected` targets.
 
 A `held back` line counts what the scan found but won't offer, such as a cache whose program is running.
 
