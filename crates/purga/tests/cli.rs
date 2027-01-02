@@ -138,20 +138,36 @@ fn scan_json_is_the_scan_report() -> TestResult {
 }
 
 #[test]
-fn scan_warns_about_a_bad_definition_and_goes_on() -> TestResult {
-    let Fixture { home, .. } = sample_cache("scan-warns")?;
+fn a_bad_definition_stops_the_run_before_scanning_or_cleaning() -> TestResult {
+    let Fixture { home, item } = sample_cache("bad-definition")?;
+    let selection = selection_file(&home, &delete_item(&item))?;
     write(&definitions(&home).join("broken.yaml"), "schema: 1\nid: [")?;
+    write(&definitions(&home).join("other.yaml"), "schema: 1\n")?;
 
-    let ran = run(&FakeHost::new(&home), &["scan"])?;
+    let host = FakeHost::new(&home);
+    let lint = run(&host, &["lint"])?;
+    assert_eq!(lint.code, FAILURE);
+    assert!(lint.stdout.contains("broken.yaml: cannot parse"));
+    assert!(lint.stdout.contains("other.yaml: cannot parse"));
 
-    assert_eq!(ran.code, SUCCESS);
-    assert!(
-        ran.stderr.contains("broken.yaml: cannot parse"),
-        "{}",
-        ran.stderr
-    );
-
-    assert!(ran.stdout.contains("sample/cache"), "{}", ran.stdout);
+    for args in [
+        &["clean", "--yes", "sample"][..],
+        &["apply", &selection],
+        &["scan"],
+        &["scan", "--json"],
+    ] {
+        let ran = run(&host, args)?;
+        assert!(item.exists(), "{args:?} deleted the cache");
+        assert_eq!(ran.code, FAILURE, "{args:?}");
+        assert!(ran.stdout.is_empty(), "{}", ran.stdout);
+        for problem in lint
+            .stdout
+            .lines()
+            .filter(|line| line.contains(".yaml: cannot parse"))
+        {
+            assert!(ran.stderr.contains(problem), "{}", ran.stderr);
+        }
+    }
 
     Ok(())
 }

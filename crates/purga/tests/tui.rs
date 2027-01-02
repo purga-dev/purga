@@ -76,7 +76,7 @@ fn scanned(test: &str) -> Result<Scanned, Box<dyn std::error::Error>> {
     let report = detect::scan(&catalog, &host, &Validator::for_host(&host));
 
     Ok(Scanned {
-        app: App::new(report, Vec::new()),
+        app: App::new(report),
         catalog,
         host,
     })
@@ -249,7 +249,7 @@ fn expand_all_shows_every_item_and_both_keep_the_cursor_on_its_row() -> TestResu
     let mut report = app.report;
     report.entities.extend(report.entities.clone());
 
-    let mut app = App::new(report, Vec::new());
+    let mut app = App::new(report);
     let entities = app.report.entities.len();
     let every_row: usize = app
         .report
@@ -290,7 +290,7 @@ fn collapsing_every_row_of_a_scrolled_tree_scrolls_back_to_the_top() -> TestResu
     let mut report = app.report;
     report.entities.extend(report.entities.clone());
 
-    let mut app = App::new(report, Vec::new());
+    let mut app = App::new(report);
     let entities = app.report.entities.len();
 
     press(&mut app, "Zj");
@@ -458,16 +458,46 @@ fn a_rescan_reads_the_definitions_again() -> TestResult {
             .any(|entity| entity.id == "sample")
     };
 
-    let mut first = tui::scan(&host, &mut |_| Ok(()));
+    let mut first = tui::scan(&host, &mut |_| Ok(()))?;
     assert!(!has_sample(&first));
     assert_eq!(press(&mut first, "r"), Request::Rescan);
 
     write(&definitions(&home).join("sample.yaml"), TWO_TARGETS)?;
-    write(&definitions(&home).join("broken.yaml"), "schema: 1\nid: [")?;
-
-    let again = tui::scan(&host, &mut |_| Ok(()));
+    let again = tui::rescan(&host, &first, &mut |_| Ok(()))?;
     assert!(has_sample(&again));
-    assert_eq!(again.problems.len(), 1, "{:?}", again.problems);
+
+    write(&definitions(&home).join("broken.yaml"), "schema: 1\nid: [")?;
+    let mut started = false;
+    let error = tui::rescan(&host, &again, &mut |_| {
+        started = true;
+        Ok(())
+    })
+    .err()
+    .ok_or("accepted an invalid definition")?;
+    assert!(!started);
+    assert!(error.to_string().contains("broken.yaml: cannot parse"));
+
+    Ok(())
+}
+
+#[test]
+fn a_bad_definition_added_after_the_scan_stops_the_clean() -> TestResult {
+    let Scanned { mut app, host, .. } = scanned("tui-invalid-clean")?;
+    let selection = applied(press(&mut app, "ady"))?;
+    write(
+        &definitions(&host.home).join("broken.yaml"),
+        "schema: 1\nid: [",
+    )?;
+    let error = tui::clean(
+        &selection,
+        &host,
+        &mut || Err(std::io::Error::other("asked for permission")),
+        &mut |_| Err(std::io::Error::other("clean started")),
+    )
+    .err()
+    .ok_or("accepted an invalid definition")?;
+    assert!(error.to_string().contains("broken.yaml: cannot parse"));
+    assert!(host.home.join(".cache/sample/blob").exists());
 
     Ok(())
 }
@@ -638,10 +668,7 @@ fn an_empty_scan_says_so() -> TestResult {
     let home = home("tui-empty")?;
     let host = FakeHost::new(&home);
     let catalog = catalog(TWO_TARGETS);
-    let mut app = App::new(
-        detect::scan(&catalog, &host, &Validator::for_host(&host)),
-        Vec::new(),
-    );
+    let mut app = App::new(detect::scan(&catalog, &host, &Validator::for_host(&host)));
 
     let empty = screen_text(&mut app)?;
     assert!(
@@ -824,7 +851,7 @@ fn the_scan_announces_each_definition_it_reads() -> TestResult {
         names.push(progress.name.to_owned());
 
         Ok(())
-    });
+    })?;
 
     assert!(names.contains(&String::from("Sample")), "{names:?}");
 
@@ -852,7 +879,7 @@ fn a_scan_whose_screen_cannot_be_drawn_still_returns_the_tree() -> TestResult {
         draws += 1;
 
         Err(std::io::Error::other("the terminal is gone"))
-    });
+    })?;
 
     assert!(
         app.report
@@ -1272,7 +1299,7 @@ fn a_checks_only_the_safe_targets() -> TestResult {
 
     let host = FakeHost::new(&home);
     let report = detect::scan(&catalog(THREE_RISKS), &host, &Validator::for_host(&host));
-    let mut app = App::new(report, Vec::new());
+    let mut app = App::new(report);
 
     press(&mut app, "a");
 
@@ -1330,7 +1357,7 @@ fn sortable(test: &str) -> Result<App, Box<dyn std::error::Error>> {
 
     report.entities.push(another);
 
-    let mut app = App::new(report, Vec::new());
+    let mut app = App::new(report);
     press(&mut app, "jl");
 
     Ok(app)
@@ -1429,7 +1456,7 @@ fn a_rescan_keeps_the_order() -> TestResult {
     let Scanned { mut app, host, .. } = scanned("tui-sort-rescan")?;
     press(&mut app, "sS");
 
-    let mut app = tui::rescan(&host, &app, &mut |_| Ok(()));
+    let mut app = tui::rescan(&host, &app, &mut |_| Ok(()))?;
 
     let screen = screen_at(&mut app, 140, 20)?;
     assert!(screen.contains("Risk ▲"), "{screen}");
@@ -1451,10 +1478,11 @@ fn the_details_draw_a_code_span_in_cyan_without_its_backticks() -> TestResult {
             &format!("description: \"{description}\""),
         );
 
-        let mut app = App::new(
-            detect::scan(&catalog(&yaml), &host, &Validator::for_host(&host)),
-            Vec::new(),
-        );
+        let mut app = App::new(detect::scan(
+            &catalog(&yaml),
+            &host,
+            &Validator::for_host(&host),
+        ));
 
         press(&mut app, "j");
 
@@ -1565,7 +1593,7 @@ fn space_on_a_partly_checked_entity_checks_the_rest() -> TestResult {
 
     let host = FakeHost::new(&home);
     let report = detect::scan(&catalog(THREE_RISKS), &host, &Validator::for_host(&host));
-    let mut app = App::new(report, Vec::new());
+    let mut app = App::new(report);
 
     press(&mut app, "j k y");
 
@@ -1583,7 +1611,7 @@ fn space_on_an_entity_asks_before_it_checks_an_unsafe_target() -> TestResult {
 
     let host = FakeHost::new(&home);
     let report = detect::scan(&catalog(THREE_RISKS), &host, &Validator::for_host(&host));
-    let mut app = App::new(report, Vec::new());
+    let mut app = App::new(report);
 
     press(&mut app, "jjj kkk ");
     assert_eq!(app.screen, Screen::Browse);
@@ -1633,7 +1661,7 @@ fn a_click_opens_the_unsafe_question_at_its_top() -> TestResult {
 
     let host = FakeHost::new(&home);
     let report = detect::scan(&catalog(THREE_RISKS), &host, &Validator::for_host(&host));
-    let mut app = App::new(report, Vec::new());
+    let mut app = App::new(report);
 
     screen_at(&mut app, 60, 7)?;
     press(&mut app, "A");
@@ -1664,7 +1692,7 @@ fn a_target_of_unknown_size_comes_after_an_empty_one() -> TestResult {
     );
 
     assert_eq!(
-        App::new(report, Vec::new()).rows(),
+        App::new(report).rows(),
         [Row::Entity(0), Row::Target(0, 1), Row::Target(0, 0)]
     );
 
@@ -1687,7 +1715,7 @@ fn the_largest_target_comes_first() -> TestResult {
         let host = FakeHost::new(&home);
         let report = detect::scan(&catalog(TWO_TARGETS), &host, &Validator::for_host(&host));
 
-        assert_eq!(App::new(report, Vec::new()).rows(), order, "{test}");
+        assert_eq!(App::new(report).rows(), order, "{test}");
     }
 
     Ok(())
@@ -1703,21 +1731,6 @@ fn space_unchecks_an_entity_whose_protected_target_stays_unchecked() -> TestResu
     press(&mut app, " ");
     assert_eq!(app.check(Row::Entity(0)), Check::Unchecked);
     assert_eq!(app.checked_targets(), []);
-
-    Ok(())
-}
-
-#[test]
-fn skipped_definition_files_show_in_yellow() -> TestResult {
-    let Scanned { app, .. } = scanned("tui-skipped-definitions")?;
-    let mut app = App::new(app.report, vec![String::from("broken.yaml: bad key")]);
-
-    assert!(screen_text(&mut app)?.contains("1 definition file"));
-
-    assert_eq!(
-        style_of(&mut app, "skipped, purga lint", "1 definition file")?,
-        Some(Style::new().fg(Color::Yellow))
-    );
 
     Ok(())
 }
@@ -1760,7 +1773,7 @@ fn a_narrow_tree_shortens_the_size_words() -> TestResult {
         &Validator::for_host(&host),
     );
 
-    let mut app = App::new(report, Vec::new());
+    let mut app = App::new(report);
 
     let wide = screen_at(&mut app, 100, 20)?;
     assert!(has_line(&wide, &["▾ Sample", "at least "]), "{wide}");
@@ -1796,7 +1809,7 @@ fn a_target_with_two_checked_items_counts_once() -> TestResult {
     .yaml();
 
     let report = detect::scan(&catalog(&yaml), &host, &Validator::for_host(&host));
-    let mut app = App::new(report, Vec::new());
+    let mut app = App::new(report);
 
     press(&mut app, " ");
     assert_eq!(app.checked_items().len(), 2);
@@ -1878,7 +1891,7 @@ fn a_target_cleaned_under_sudo_says_so() -> TestResult {
         &Validator::for_host(&host),
     );
 
-    let mut app = App::new(report, Vec::new());
+    let mut app = App::new(report);
 
     press(&mut app, "j");
     let text = screen_at(&mut app, 300, 20)?;
@@ -2447,7 +2460,7 @@ fn the_review_warns_about_an_unsafe_target_and_not_a_risky_one() -> TestResult {
         .yaml();
 
         let report = detect::scan(&catalog(&yaml), &host, &Validator::for_host(&host));
-        let mut app = App::new(report, Vec::new());
+        let mut app = App::new(report);
 
         press(&mut app, "j d");
         let review = screen_text(&mut app)?;
@@ -2493,7 +2506,7 @@ fn a_symbol_typed_with_altgr_runs_its_rebound_key() -> TestResult {
     let Scanned { host, .. } = scanned("tui-altgr")?;
     write(&config_file(&host), "keys:\n  help: ['#']\n")?;
 
-    let mut app = tui::scan(&host, &mut |_| Ok(()));
+    let mut app = tui::scan(&host, &mut |_| Ok(()))?;
     let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
 
     press(&mut app, "a");
@@ -2521,7 +2534,7 @@ fn a_rebound_key_runs_its_action_and_is_listed() -> TestResult {
         "keys:\n  down: [n]\n  check: [c]\n  check_safe: [v]\n  quit: [x]\n",
     )?;
 
-    let mut app = tui::scan(&host, &mut |_| Ok(()));
+    let mut app = tui::scan(&host, &mut |_| Ok(()))?;
 
     press(&mut app, "d");
     let notice = screen_text(&mut app)?;
@@ -2558,11 +2571,11 @@ fn a_rebound_key_runs_its_action_and_is_listed() -> TestResult {
 #[test]
 fn a_rescan_reads_config_yaml_again() -> TestResult {
     let Scanned { host, .. } = scanned("tui-keys-file")?;
-    let mut first = tui::scan(&host, &mut |_| Ok(()));
+    let mut first = tui::scan(&host, &mut |_| Ok(()))?;
     assert_eq!(press(&mut first, "q"), Request::Quit);
 
     write(&config_file(&host), "keys:\n  quit: [x]\n")?;
-    let mut app = tui::rescan(&host, &first, &mut |_| Ok(()));
+    let mut app = tui::rescan(&host, &first, &mut |_| Ok(()))?;
 
     assert!(matches!(press(&mut app, "q"), Request::Nothing));
     assert!(matches!(press(&mut app, "x"), Request::Quit));
@@ -2580,16 +2593,16 @@ fn a_rescan_with_a_refused_config_file_keeps_the_last_keys() -> TestResult {
         "layouts:\n  - letters: \"нНкКщЩ\"\n    keys: \"kKuUyY\"\n",
     )?;
 
-    let read = tui::scan(&host, &mut |_| Ok(()));
+    let read = tui::scan(&host, &mut |_| Ok(()))?;
     write(&config_file(&host), "keys:\n  jump: [x]\n")?;
 
-    let mut refused = tui::rescan(&host, &read, &mut |_| Ok(()));
+    let mut refused = tui::rescan(&host, &read, &mut |_| Ok(()))?;
     assert!(!matches!(press(&mut refused, "adн"), Request::Apply(_)));
 
-    let mut refused = tui::rescan(&host, &read, &mut |_| Ok(()));
+    let mut refused = tui::rescan(&host, &read, &mut |_| Ok(()))?;
     assert!(matches!(press(&mut refused, "adщ"), Request::Apply(_)));
 
-    let mut refused = tui::rescan(&host, &read, &mut |_| Ok(()));
+    let mut refused = tui::rescan(&host, &read, &mut |_| Ok(()))?;
     press(&mut refused, "?");
     let help = screen_text(&mut refused)?;
     assert!(
@@ -2606,10 +2619,10 @@ fn a_rescan_with_a_refused_config_file_keeps_the_last_keys() -> TestResult {
 fn a_refused_reload_names_the_help_key_it_kept() -> TestResult {
     let Scanned { host, .. } = scanned("tui-keys-refused-help")?;
     write(&config_file(&host), "keys:\n  help: [h]\n")?;
-    let read = tui::scan(&host, &mut |_| Ok(()));
+    let read = tui::scan(&host, &mut |_| Ok(()))?;
 
     write(&config_file(&host), "keys:\n  jump: [x]\n")?;
-    let mut refused = tui::rescan(&host, &read, &mut |_| Ok(()));
+    let mut refused = tui::rescan(&host, &read, &mut |_| Ok(()))?;
 
     let browse = screen_text(&mut refused)?;
     assert!(
@@ -2624,7 +2637,7 @@ fn a_refused_reload_names_the_help_key_it_kept() -> TestResult {
 fn a_refused_config_file_is_named_in_the_header_and_explained_in_the_help() -> TestResult {
     let Scanned { host, .. } = scanned("tui-keys-refused")?;
     write(&config_file(&host), "keys:\n  jump: [x]\n")?;
-    let mut app = tui::scan(&host, &mut |_| Ok(()));
+    let mut app = tui::scan(&host, &mut |_| Ok(()))?;
 
     let browse = screen_text(&mut app)?;
     assert!(
@@ -3293,7 +3306,7 @@ fn a_confirmation_taller_than_the_screen_scrolls_and_keeps_its_question() -> Tes
         sample.targets.push(copy);
     }
 
-    let mut app = App::new(report, Vec::new());
+    let mut app = App::new(report);
     let last = "Sample: notes copy 20";
 
     for (keys, title, question) in [
@@ -3589,7 +3602,7 @@ fn held_back(test: &str, running: bool) -> Result<App, Box<dyn std::error::Error
 
     let report = detect::scan(&catalog, &host, &Validator::for_host(&host));
 
-    Ok(App::new(report, Vec::new()))
+    Ok(App::new(report))
 }
 
 #[test]

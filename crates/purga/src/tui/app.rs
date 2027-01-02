@@ -139,8 +139,6 @@ struct RowClick {
 
 pub struct App {
     pub report: ScanReport,
-    /// Definition files that were skipped, one line each.
-    pub problems: Vec<String>,
     pub screen: Screen,
     pub table: TableState,
     open: BTreeSet<Row>,
@@ -162,12 +160,11 @@ pub struct App {
 
 impl App {
     /// Entities start open and targets closed, the cursor on the first row.
-    pub fn new(report: ScanReport, problems: Vec<String>) -> Self {
+    pub fn new(report: ScanReport) -> Self {
         let open = (0..report.entities.len()).map(Row::Entity).collect();
 
         Self {
             report,
-            problems,
             screen: Screen::Browse,
             table: TableState::default().with_selected(Some(0)),
             open,
