@@ -6,20 +6,34 @@ tags: [python, cache, dev]
 detect:
   any:
     - program: pip
-    - path: "{cache}/pip"
+    - path: &unix-cache { env: XDG_CACHE_HOME, default: "{cache}", join: pip }
+    - path: &windows-cache "{cache}/pip/Cache"
 
 targets:
+  # pip respects XDG_CACHE_HOME on Linux and, since 26.2, on macOS.
+  # Windows keeps the cache one level below the pip directory.
+  # https://github.com/pypa/pip/blob/a7ab6dae11d126342e0ec2e4e51837636d70d719/docs/html/topics/caching.md?plain=1#L76-L101
   - id: cache
     label: pip cache
-    description: >-
+    description: &description >-
       Files pip downloaded or built. It fetches or builds what it needs again
       on the next run.
     risk: safe
-    os: [linux]
-    owners:
+    os: [linux, macos]
+    owners: &pip
       - process: pip
       - process: pip3
       - command: "-m pip "
     select:
-      path: "{cache}/pip"
+      path: *unix-cache
+    clean: delete
+
+  - id: windows-cache
+    label: pip cache
+    description: *description
+    risk: safe
+    os: [windows]
+    owners: *pip
+    select:
+      path: *windows-cache
     clean: delete
