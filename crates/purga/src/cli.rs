@@ -1,4 +1,4 @@
-//! The command line: `scan`, `apply`, `clean` and `lint`, or the interactive
+//! The command line: `scan`, `apply`, `clean`, `lint` and `config`, or the interactive
 //! tree with no command. [`run`] takes the host and the output streams, so
 //! tests drive it without the machine.
 
@@ -71,6 +71,8 @@ enum Command {
         /// Definition files to check.
         files: Vec<PathBuf>,
     },
+    /// Print the built-in `config.yaml` with the default keys and layouts.
+    Config,
 }
 
 pub struct Console<'out> {
@@ -78,12 +80,13 @@ pub struct Console<'out> {
     pub stderr: &'out mut dyn Write,
 }
 
-/// Whether `arguments` ask for anything that reads the home, the tree
-/// included: help, the version, a usage error and `lint` of named files do not.
+/// Whether the command needs a usable home directory.
 pub fn reads_home(arguments: &[OsString]) -> bool {
-    Arguments::try_parse_from(arguments).is_ok_and(
-        |parsed| !matches!(parsed.command, Some(Command::Lint { files }) if !files.is_empty()),
-    )
+    Arguments::try_parse_from(arguments).is_ok_and(|parsed| match parsed.command {
+        Some(Command::Config) => false,
+        Some(Command::Lint { files }) => files.is_empty(),
+        _ => true,
+    })
 }
 
 /// What `main` does after [`run`].
@@ -111,6 +114,11 @@ pub fn run(arguments: Vec<OsString>, host: &dyn Host, console: &mut Console) -> 
         Command::Apply { selection, dry_run } => context.apply(&selection, dry_run, console),
         Command::Clean { yes, names } => context.clean(yes, &names, console),
         Command::Lint { files } => context.lint(&files, console),
+        Command::Config => console
+            .stdout
+            .write_all(crate::tui::keys::BUILT_IN.as_bytes())
+            .map(|()| SUCCESS)
+            .map_err(CliError::from),
     };
 
     Run::Exit(result.unwrap_or_else(|error| {

@@ -29,6 +29,8 @@ The keys of the [tree](index.md), each action with its default keys:
 
 ## Change them
 
+Run `purga config` to print the built-in `config.yaml` for your installed version. It prints the defaults even if you have a settings file. Copy only the actions you want to change so the others pick up new defaults when you upgrade.
+
 Write a `keys` section in `config.yaml` in the [config directory](../files.md):
 
 ```yaml

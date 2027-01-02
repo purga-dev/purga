@@ -75,6 +75,10 @@ Each item copies `entity_id`, `target_id` and `action` of one item from `purga s
 }
 ```
 
+## Config
+
+`purga config` prints the default `config.yaml` to standard output. It works without a home directory and leaves your settings untouched. See [Keys](../tui/keys.md) for how to override a key or add a layout.
+
 ## Lint
 
 Check definition files, the YAML files described under [Definitions](../definitions.md):
