@@ -17,3 +17,5 @@ Add your own to `definitions/` in the [config directory](files.md), no rebuild n
     ```yaml
     --8<-- "crates/purga-core/definitions/pip.yaml"
     ```
+
+Every field a definition file can hold is in [Definition fields](definition-fields.md).
