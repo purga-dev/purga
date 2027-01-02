@@ -19,6 +19,8 @@ denied_in_home:
   - .terraform.d/credentials.tfrc.json
   - .vault-token
   - .cache/huggingface/token
+  # https://github.com/lutris/lutris/blob/95235b7e81cb26c79249682444c0d24769f2df9b/lutris/api.py#L29
+  - .var/app/net.lutris.Lutris/cache/lutris/auth-token
   - .password-store
   - .pki
   - .local/share/keyrings
