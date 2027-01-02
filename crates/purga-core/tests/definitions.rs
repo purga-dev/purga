@@ -99,6 +99,48 @@ fn built_in_pack_loads_without_problems() {
 }
 
 #[test]
+fn installed_loads_reread_user_overrides_and_keep_the_embedded_layer_intact() -> common::TestResult
+{
+    let config = common::home("installed-reload")?;
+    let file = config.join("definitions/override.yaml");
+    let expected = load(definitions::built_in_sources());
+    let original = expected
+        .definitions
+        .first()
+        .ok_or("no built-in definition")?;
+    let sample = Sample {
+        id: &original.definition.id,
+        ..Sample::default()
+    };
+
+    common::write(&file, &sample.yaml())?;
+    let overridden = definitions::load_installed(&config);
+    assert!(overridden.problems.is_empty());
+    assert_eq!(
+        overridden
+            .definitions
+            .first()
+            .map(|entry| entry.origin.layer),
+        Some(Layer::User)
+    );
+
+    common::write(&file, "id: [")?;
+    let broken = definitions::load_installed(&config);
+    assert!(matches!(
+        broken.problems.as_slice(),
+        [LoadProblem::Parse { .. }]
+    ));
+    assert_eq!(broken.definitions, expected.definitions);
+
+    std::fs::remove_file(file)?;
+    let restored = definitions::load_installed(&config);
+    assert!(restored.problems.is_empty());
+    assert_eq!(restored.definitions, expected.definitions);
+
+    Ok(())
+}
+
+#[test]
 fn missing_risk_is_a_parse_error() {
     parse_fails(
         &Sample {

@@ -10,9 +10,8 @@ fn main() {
     divan::main();
 }
 
-/// Parsing and checking every built-in definition, which each run does first.
-/// The time grows with each definition added, so a pull request that adds
-/// definitions is expected to measure slower.
+/// Keep measuring the cost of parsing fresh sources even after the embedded
+/// definitions used by the command policy have been cached.
 #[divan::bench]
 fn load_built_in_definitions() -> Catalog {
     definitions::load(definitions::built_in_sources(), &CommandPolicy::built_in())

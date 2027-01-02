@@ -289,6 +289,17 @@ fn denies_nul_byte() {
 // --- Command policy: exactly the built-in commands, each in its role -------
 
 #[test]
+fn editing_a_returned_definition_cannot_change_the_builtin_command_policy() {
+    let mut pack = definitions::built_in_definitions();
+    for definition in &mut pack {
+        definition.targets.clear();
+    }
+
+    assert_eq!(query(&["flatpak", "ps", "--columns=application"]), Ok(()));
+    assert!(clean(&["flatpak", "ps", "--columns=application"]).is_err());
+}
+
+#[test]
 fn allows_each_built_in_command_in_its_role() {
     for definition in definitions::built_in_definitions() {
         for target in &definition.targets {
