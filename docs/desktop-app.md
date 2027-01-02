@@ -15,10 +15,10 @@
 
     In a checkout of this repository, `just install-app` runs the same two commands.
 
-2. Install the app:
+2. Install the app. Use the [release](https://github.com/purga-dev/purga/releases) number after `@`, without the leading `v`:
 
     ```sh
-    cargo install purga-app@0.0.1-beta.2 --locked
+    cargo install purga-app@VERSION --locked
     ```
 
     Or build and run it from a checkout:
