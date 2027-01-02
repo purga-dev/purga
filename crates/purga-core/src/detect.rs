@@ -352,8 +352,8 @@ impl Scanner<'_> {
         let processes = self.processes()?;
 
         // macOS and Windows disks ignore case by default, so
-        //  `EPICGAMESLAUNCHER.EXE` starts the same program as
-        //  `EpicGamesLauncher.exe`. Lowercasing, then uppercasing folds `ẞ`,
+        //  `MYAPP.EXE` starts the same program as
+        //  `MyApp.exe`. Lowercasing, then uppercasing folds `ẞ`,
         //  `ß` and `ss`, `ſ` and `s`, `ı` and `i`, and a wider match only holds
         //  more back. Folding each char alone maps every `Σ`, `σ` and `ς` to `Σ`, where
         //  `str::to_lowercase` gives `ς` at a word end and `σ` inside one.
@@ -885,8 +885,8 @@ fn same_process_name(running: &str, owner: &str) -> bool {
 }
 
 /// Whether `fragment` occurs in `text` without a letter or digit glued to
-/// its front, so that `npm ` matches `npm install` and `/usr/bin/npm install`
-/// but not `pnpm install`, while `/_npx/` still matches `.npm/_npx/`.
+/// its front, so `myapp ` matches `myapp run` and `/usr/bin/myapp run`
+/// but not `othermyapp run`, while `/bin/` still matches `.myapp/bin/`.
 fn contains_unglued(text: &str, fragment: &str) -> bool {
     let gluable = fragment.starts_with(char::is_alphanumeric);
 
@@ -1086,7 +1086,7 @@ fn sum_sizes(output: &str, sizes: &ToolSizes) -> Option<u64> {
 }
 
 /// A size such as `6.358GB (31%)` in bytes, in the decimal units of
-/// `units.HumanSize`, which `docker system df` prints.
+/// `units.HumanSize`.
 ///  https://github.com/docker/cli/blob/01a20278d3603af41da9a1b62c0d942d67066672/cli/command/formatter/disk_usage.go#L302-L306
 ///  https://github.com/docker/go-units/blob/2bd057e7d15e38a5d66bd084ffe3619027c7b8b6/size.go#L36
 fn decimal_size(text: &str) -> Option<u64> {

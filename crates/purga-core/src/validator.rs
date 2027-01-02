@@ -359,7 +359,7 @@ impl CommandPolicy {
         if program.contains('/') || program.contains('\\') {
             // A caller-supplied absolute program path would bypass PATH
             //  resolution and could point anywhere (e.g. a definition shipping
-            //  `/tmp/evil` named "docker"). Bare names only.
+            //  `/tmp/evil` named "myapp"). Bare names only.
             return Err(ValidationError::ProgramWithPath(program.clone()));
         }
 
@@ -464,7 +464,7 @@ mod tests {
         };
 
         let policy = PathPolicy::with_floor(Path::new(home), &places, None);
-        let cache = PathBuf::from(home).join(".cache").join("pip");
+        let cache = PathBuf::from(home).join(".cache").join("sample");
 
         assert!(matches!(
             policy.check(&cache),

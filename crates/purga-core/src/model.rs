@@ -43,7 +43,7 @@ impl Risk {
 pub enum Action {
     /// Remove for good.
     Delete { path: PathBuf },
-    /// Run an allowed native tool (e.g. `docker system prune --all --force`).
+    /// Run an allowed native tool.
     RunTool { argv: Vec<String> },
 }
 
