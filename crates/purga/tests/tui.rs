@@ -894,12 +894,12 @@ fn the_details_pane_fits_its_text_and_says_what_the_risk_means() -> TestResult {
     let item = screen_at(&mut app, 300, 20)?;
 
     assert!(
-        target.contains("Risk: safe (the tool rebuilds it by itself)"),
+        target.contains("Risk: safe (routine cleanup by clean --yes)"),
         "{target}"
     );
 
     assert!(
-        item.contains("Risk: safe (the tool rebuilds it by itself)"),
+        item.contains("Risk: safe (routine cleanup by clean --yes)"),
         "{item}"
     );
 
@@ -913,10 +913,29 @@ fn the_details_pane_fits_its_text_and_says_what_the_risk_means() -> TestResult {
 }
 
 #[test]
+fn a_short_terminal_shows_the_action_below_a_risky_item() -> TestResult {
+    let home = home("tui-risky-item")?;
+    write(&home.join(".cache/risky/blob"), "data")?;
+    let host = FakeHost::new(&home);
+    let report = detect::scan(&catalog(THREE_RISKS), &host, &Validator::for_host(&host));
+    let mut app = App::new(report, Vec::new());
+
+    press(&mut app, "jlj");
+    let item = screen_at(&mut app, 50, 12)?;
+    assert!(item.contains("Risk: risky"), "{item}");
+    assert!(item.contains("delete "), "{item}");
+
+    Ok(())
+}
+
+#[test]
 fn a_path_too_long_for_the_details_pane_keeps_the_risk_line() -> TestResult {
     let Scanned { mut app, .. } = scanned("tui-details-long")?;
 
     press(&mut app, "jlj");
+    let short = screen_at(&mut app, 50, 12)?;
+    assert!(short.contains("delete "), "{short}");
+
     let item = screen_at(&mut app, 30, 20)?;
 
     assert!(item.contains("Risk: safe"), "{item}");
@@ -2670,8 +2689,9 @@ fn a_long_key_list_keeps_a_gap_before_its_action() -> TestResult {
         "{help}"
     );
 
-    let safe = format!("{:<24}the tool rebuilds it by itself", "safe");
+    let safe = format!("{:<24}routine cleanup by clean --yes", "safe");
     assert!(help.contains(&safe), "{help}");
+    assert!(help.contains("hard to recover"), "{help}");
 
     Ok(())
 }
