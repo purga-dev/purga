@@ -283,11 +283,8 @@ fn clean_through_the_window(cx: &mut TestAppContext) -> TestResult {
         assert!(!closed.contains(folded), "{folded} shows folded:\n{closed}");
     }
 
-    // The built-in rows the fake tools bring push the last fold below a window
-    //  of the default height, so the folds open in a taller one.
+    // The last fold must still be reachable after the earlier folds open.
     let full = context.update(|window, _| window.viewport_size());
-    context.simulate_resize(size(full.width, full.height * 2.));
-
     assert_scanned(&open_folds(
         &mut context,
         &view,
@@ -725,10 +722,9 @@ fn toggle(context: &mut VisualTestContext, view: &Entity<ScriptView>, key: &str)
     Err(format!("no row toggles `{key}`:\n{}", draw(context, view)).into())
 }
 
-/// Presses down the left edge of the list, where each fold's caption starts,
-/// until every one of `lines` shows, scrolling down a page when they are
-/// further, then scrolls back to the top. A press that checks a row or closes
-/// a fold opened before is pressed again.
+/// Open folds down the left edge. After scrolling, try the newly exposed
+/// bottom rows first: closing an earlier fold shortens the list and moves
+/// the next button out from under the second click.
 fn open_folds(
     context: &mut VisualTestContext,
     view: &Entity<ScriptView>,
@@ -744,12 +740,18 @@ fn open_folds(
         });
     };
 
-    for _ in 0..PAGES {
-        for top in (40_u16..)
-            .step_by(4)
-            .map(|top| px(f32::from(top)))
-            .take_while(|top| *top < bottom)
+    for page in 0..PAGES {
+        let start = px(40.);
+        for offset in (0_u16..)
+            .step_by(8)
+            .map(|offset| px(f32::from(offset)))
+            .take_while(|offset| start + *offset < bottom)
         {
+            let top = if page == 0 {
+                start + offset
+            } else {
+                bottom - offset
+            };
             let before = draw(context, view);
             let spot = point(px(40.), top);
             context.simulate_click(spot, Modifiers::default());
