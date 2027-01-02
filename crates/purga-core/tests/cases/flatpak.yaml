@@ -14,6 +14,21 @@ pins:
       commands: [Query flatpak list --app --columns=application]
 
 cases:
+  - name: the login token survives cache cleanup and removal of the application
+    systems: [linux]
+    files:
+      - .var/app/net.lutris.Lutris/cache/lutris/auth-token
+      - .var/app/org.example.Idle/cache/page
+      - .var/app/org.example.Gone/config/settings
+    tools:
+      - argv: [flatpak, ps, --columns=application]
+        stdout: ""
+      - argv: [flatpak, list, --app, --columns=application]
+        stdout: "org.example.Idle\n"
+    offered:
+      app-caches: ["{home}/.var/app/org.example.Idle/cache"]
+      leftovers: ["{home}/.var/app/org.example.Gone"]
+
   - name: the data of removed applications only
     systems: [linux]
     files:
