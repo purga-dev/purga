@@ -46,7 +46,7 @@ install-docs:
     uv sync --locked --only-group docs
 
 [group("setup")]
-[doc("Install `git-cliff`, which `just changelog` runs, at the version the Release workflow uses")]
+[doc("Install `git-cliff`, which the Release workflow runs, at the version the Release workflow uses")]
 install-release:
     cargo install git-cliff --version {{ git-cliff-version }} --locked
 
@@ -89,7 +89,12 @@ format:
 
 [group("check")]
 [doc("Run every check")]
-ci: lint lint-workflows deny links test test-msrv app docs-build
+ci: lint lint-workflows test-prepare deny links test test-msrv app docs-build
+
+[group("test")]
+[doc("Test tag validation and release file preparation without publishing")]
+test-prepare:
+    python3 -B .github/test_prepare.py
 
 [group("check")]
 [doc("Build the docs site into `site/`, failing on a broken link or snippet")]
@@ -171,156 +176,6 @@ dist target:
     rm -rf "$name"
 
 [group("release")]
-[doc("Release a version: the first run opens its pull request, the run after the merge tags it and watches the Release workflow")]
-[positional-arguments]
-release version:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [[ ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-        echo "release: $1 is not a version such as 0.0.1-beta.3, so give it without the v of its tag" >&2
-        exit 1
-    fi
-
-    if [[ -n "$(git status --porcelain)" ]]; then
-        echo "release: the working tree has changes, so commit them or set them aside first" >&2
-        exit 1
-    fi
-
-    git fetch --quiet origin main
-    current="$(git show origin/main:Cargo.toml | sed -n 's/^version = "\(.*\)"$/\1/p')"
-    branch="chore/release-$1"
-    merge="$(gh pr list --head "$branch" --base main --state merged --json mergeCommit --jq '.[0].mergeCommit.oid')"
-    if [[ -n "$merge" ]] && ! git merge-base --is-ancestor "$merge" origin/main; then
-        echo "release: the merged pull request of $branch left $merge, which is not on main, so tag the release commit by hand" >&2
-        exit 1
-    fi
-
-    if [[ -z "$merge" && "$current" == "$1" ]]; then
-        echo "release: main carries $1 but no merged pull request from $branch, so tag the release commit by hand" >&2
-        exit 1
-    fi
-
-    tag="refs/tags/v$1"
-    pushed="$(git ls-remote origin "$tag" "$tag^{}" | awk '{ target = $1 } index($2, "^{}") { peeled = $1 } END { print (peeled != "" ? peeled : target) }')"
-    if [[ -z "$merge" ]]; then
-        if [[ -n "$pushed" ]] || git rev-parse --quiet --verify "$tag" > /dev/null; then
-            echo "release: v$1 already exists locally or on origin, so check the tag before preparing the release" >&2
-            exit 1
-        fi
-
-        if ! just _precedes "$current" "$1"; then
-            echo "release: main is already at $current, which is newer than $1" >&2
-            exit 1
-        fi
-
-        if ! git symbolic-ref --quiet HEAD > /dev/null; then
-            echo "release: HEAD is detached, so switch to a branch first" >&2
-            exit 1
-        fi
-
-        if [[ "$(git symbolic-ref --quiet --short HEAD)" == "$branch" ]]; then
-            echo "release: the checkout is already on $branch, so switch to main first" >&2
-            exit 1
-        fi
-
-        if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
-            echo "release: $branch is already pushed, so merge its pull request, or open it with gh pr create if the last run stopped first, then run just release $1 again" >&2
-            exit 1
-        fi
-
-        if git rev-parse --quiet --verify "refs/heads/$branch" > /dev/null; then
-            echo "release: a local $branch already exists, so delete it first" >&2
-            exit 1
-        fi
-
-        bumped=(Cargo.toml Cargo.lock README.md docs/desktop-app.md docs/changelog.md)
-        versioned=(Cargo.toml README.md docs/desktop-app.md)
-        undo() {
-            set +e
-            rm -f -- "${versioned[@]/%/.new}"
-            git restore --staged --worktree -- "${bumped[@]}"
-            if [[ "$(git symbolic-ref --quiet --short HEAD)" == "$branch" ]]; then
-                git switch --quiet -
-            fi
-
-            if git rev-parse --quiet --verify "refs/heads/$branch" > /dev/null; then
-                git branch --quiet --delete --force "$branch"
-            fi
-
-            echo "release: stopped, so the checkout is back where it was" >&2
-        }
-
-        trap 'undo; exit 1' ERR
-        trap 'undo; exit 130' INT TERM
-        git switch --quiet --create "$branch" origin/main
-        for file in "${versioned[@]}"; do
-            sed -e "s/^version = \"$current\"$/version = \"$1\"/" -e "s/version = \"=$current\"/version = \"=$1\"/" -e "s/@$current /@$1 /" "$file" > "$file.new"
-            mv "$file.new" "$file"
-            if grep -qF -e "\"$current\"" -e "\"=$current\"" -e "@$current " "$file"; then
-                echo "release: $file still names $current, so set $1 there by hand" >&2
-                false
-            fi
-        done
-
-        cargo check --quiet
-        just changelog
-        git add "${bumped[@]}"
-        git commit --quiet -m "chore(release): $1"
-        git push --quiet --set-upstream origin "$branch"
-        gh pr create --base main --head "$branch" --title "chore(release): $1" --body "Bumps the version to $1 and writes its changelog section."
-        echo "release: merge the pull request once CI passes, then run just release $1 again"
-        exit 0
-    fi
-
-    if [[ -n "$pushed" && "$pushed" != "$merge" ]]; then
-        echo "release: v$1 on origin points at another commit than the release commit $merge, so check the tag by hand" >&2
-        exit 1
-    fi
-
-    if git rev-parse --quiet --verify "$tag" > /dev/null && [[ "$(git rev-parse "$tag^{commit}")" != "$merge" ]]; then
-        echo "release: a local v$1 points at another commit than the release commit $merge, so check the tag by hand" >&2
-        exit 1
-    fi
-
-    if [[ -n "$pushed" ]]; then
-        echo "release: v$1 is already pushed, so this run only watches its Release workflow"
-    else
-        if ! git rev-parse --quiet --verify "$tag" > /dev/null; then
-            git tag --annotate "v$1" --message "v$1" "$merge"
-        fi
-
-        git push origin "$tag"
-    fi
-
-    for _ in $(seq 60); do
-        sleep 5
-        run="$(gh run list --workflow release.yml --branch "v$1" --limit 1 --json databaseId --jq '.[0].databaseId')"
-        if [[ -n "$run" ]]; then
-            gh run watch "$run" --exit-status
-            exit 0
-        fi
-    done
-
-    echo "release: no Release workflow run started for v$1 in five minutes, so look at the Actions tab" >&2
-    exit 1
-
-[group("release")]
-[doc("Check that the tag names the version in `Cargo.toml` and that `docs/changelog.md` has its section")]
-[positional-arguments]
-release-check tag:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [[ "$1" != "v{{ version }}" ]]; then
-        echo "release-check: tag $1 does not name version {{ version }} from Cargo.toml; bump the version or move the tag" >&2
-        exit 1
-    fi
-
-    if ! awk -v heading='## [{{ version }}] ' 'index($0, heading) == 1 { found = 1 } END { exit !found }' docs/changelog.md; then
-        echo "release-check: docs/changelog.md has no section for {{ version }}, so run just changelog and commit it" >&2
-        exit 1
-    fi
-
-[group("release")]
 [doc("Check that the tag is the newest version tag, so a rerun of an older release never replaces the docs site")]
 [positional-arguments]
 release-newest tag:
@@ -386,24 +241,6 @@ _precedes left right:
 
     precedes "${1%%+*}" "${2%%+*}"
 
-[group("release")]
-[doc("Print the notes of the latest release, one line per change, a merge only when its branch lists none")]
-release-notes:
-    @just _cliff --latest
-
-[group("release")]
-[doc("Write `docs/changelog.md`, the notes of every release up to the version in `Cargo.toml`, for the release commit")]
-changelog:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    notes="$(just _cliff --tag v{{ version }})"
-    printf '# Changelog\n\n%s\n' "$notes" > docs/changelog.md
-
-    if ! awk -v heading='## [{{ version }}] ' 'index($0, heading) == 1 { found = 1 } END { exit !found }' docs/changelog.md; then
-        echo "changelog: no change for {{ version }} is listed, as cliff.toml skips chore, style and test commits, so the release needs another commit" >&2
-        exit 1
-    fi
-
 [positional-arguments]
 _cliff *args:
     #!/usr/bin/env bash
@@ -428,7 +265,7 @@ release-github tag:
     (cd dist && sha256sum -- * > SHA256SUMS)
     prerelease=""
     if [[ "$1" == *-* ]]; then prerelease="--prerelease"; fi
-    notes="$(just release-notes)"
+    notes="$(just _cliff --current)"
     gh release create "$1" dist/* --verify-tag --title "$1" --notes "$notes" $prerelease
 
 [group("release")]

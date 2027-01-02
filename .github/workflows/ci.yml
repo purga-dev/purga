@@ -33,6 +33,9 @@ jobs:
       - name: Lint the workflows
         run: just lint-workflows
 
+      - name: Test release preparation
+        run: just test-prepare
+
   deps-and-links:
     name: Dependencies and links
     runs-on: ubuntu-latest
