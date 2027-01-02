@@ -684,8 +684,8 @@ fn push_text(lines: &mut Vec<Line<'static>>, text: &str, style: Style) {
     }
 }
 
-/// Where a definition comes from, as "built-in npm definition" or
-/// "your own npm definition".
+/// Where a definition comes from, as "built-in sample definition" or
+/// "your own sample definition".
 fn source(origin: &Origin) -> String {
     let layer = match origin.layer {
         Layer::BuiltIn => "built-in",

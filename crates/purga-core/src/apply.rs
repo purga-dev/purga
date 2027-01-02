@@ -636,14 +636,14 @@ mod tests {
     #[test]
     fn elevated_rm_removes_one_file_without_a_prompt() {
         assert_eq!(
-            elevated_rm("/var/lib/systemd/coredump/core.1").unwrap_or_default(),
+            elevated_rm("/var/lib/sample/dumps/core.1").unwrap_or_default(),
             [
                 "sudo",
                 "--non-interactive",
                 "--",
                 "rm",
                 "--",
-                "/var/lib/systemd/coredump/core.1"
+                "/var/lib/sample/dumps/core.1"
             ]
         );
     }

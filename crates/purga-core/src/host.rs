@@ -304,9 +304,9 @@ mod tests {
 
     #[test]
     fn drops_exe_from_a_windows_process_name() {
-        assert_eq!(bare_name("cargo.exe"), "cargo");
-        assert_eq!(bare_name("Cargo.EXE"), "Cargo");
-        assert_eq!(bare_name("cargo"), "cargo");
+        assert_eq!(bare_name("myapp.exe"), "myapp");
+        assert_eq!(bare_name("MyApp.EXE"), "MyApp");
+        assert_eq!(bare_name("myapp"), "myapp");
         assert_eq!(bare_name(".exe"), ".exe");
     }
 }
