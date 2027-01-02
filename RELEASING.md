@@ -4,16 +4,9 @@ The crates share one version, set in the root `Cargo.toml`. A release is a `v<ve
 
 ## Steps
 
-1. Set `version` in `[workspace.package]` and in the `purga-core` line of `[workspace.dependencies]` in the root `Cargo.toml`, then run `cargo check` so `Cargo.lock` follows. Set it too in the `cargo install` lines of `README.md` and `docs/desktop-app.md`. Then run `just changelog` with `git-cliff` `2.14.2` to write the release into `docs/changelog.md`. The recipe fails when no change since the last release is listed, as `chore`, `style` and `test` commits are left out, and the release refuses a tag whose section is missing.
-2. Commit as `chore(release): <version>` and push `main`; wait for CI to pass.
-3. Tag that commit and push the tag:
-
-   ```sh
-   git tag -a v<version> -m v<version>
-   git push origin v<version>
-   ```
-
-4. Watch the Release workflow to the end.
+1. On a clean checkout, run `just release <version>`, such as `just release 0.0.1-beta.3`. It needs `cargo`, `gh`, `jq` and `git-cliff`, and `just install-release` installs `git-cliff` at the version the Release workflow uses. Before creating the branch, it stops if `v<version>` already exists locally or on GitHub, or if the version is lower than the one on `main`. It sets the version in the root `Cargo.toml`, `Cargo.lock` and the `cargo install` lines of `README.md` and `docs/desktop-app.md`, and runs `just changelog` to write the release into `docs/changelog.md`. Then it commits `chore(release): <version>` on the branch `chore/release-<version>`, pushes it and opens its pull request. `just changelog` fails when no change since the last release is listed, as `chore`, `style` and `test` commits are left out, and the release refuses a tag whose section is missing.
+2. Merge the pull request once `CI` passes. The Release workflow runs the macOS tests itself and stops on a failure, before it builds anything.
+3. Run `just release <version>` again. It asks GitHub which commit the merged pull request from `chore/release-<version>` left on `main`: the merge commit, the squash commit or the last rebased commit, so a fix pushed to that pull request after the version bump is in the release. It tags that commit `v<version>`, even when `main` has moved on or carries a newer version since. It stops when a `v<version>` tag already points at another commit, here or on GitHub. Then it pushes the tag and watches the Release workflow to the end.
 
 ## The first release
 
