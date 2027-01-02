@@ -37,6 +37,8 @@ purga clean --yes npm
 
 Run `purga` with no command to see what it found as a tree and pick what to clean by hand.
 
+`purga config` prints the built-in keys and keyboard layouts. Copy just the settings you want to change into your own [`config.yaml`](https://purga-dev.github.io/purga/tui/keys/).
+
 Without `--yes`, `purga clean` only prints the plan. With it, the files are deleted for good: there's no undo.
 <!-- --8<-- [end:start] -->
 

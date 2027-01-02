@@ -744,6 +744,26 @@ fn lint_without_files_checks_every_layer() -> TestResult {
 }
 
 #[test]
+fn config_prints_the_built_in_file_byte_for_byte_without_a_home() -> TestResult {
+    let output = Command::new(env!("CARGO_BIN_EXE_purga"))
+        .arg("config")
+        .env_clear()
+        .env("HOME", "/")
+        .env("USERPROFILE", "/")
+        .output()?;
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, include_bytes!("../config.yaml").as_slice());
+
+    Ok(())
+}
+
+#[test]
 fn the_binary_needs_no_home_for_help_or_a_named_file() -> TestResult {
     let definition = concat!(
         env!("CARGO_MANIFEST_DIR"),

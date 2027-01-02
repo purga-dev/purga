@@ -10,7 +10,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde::Deserialize;
 
 /// The built-in settings, which a user's `config.yaml` of the same shape overrides.
-const BUILT_IN: &str = include_str!("../../config.yaml");
+pub(crate) const BUILT_IN: &str = include_str!("../../config.yaml");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
