@@ -11,17 +11,30 @@ detect:
 targets:
   - id: cache
     label: uv cache
-    description: >-
+    description: &description >-
       Wheels, source distributions and Git checkouts uv downloaded. The next
       install that needs one downloads it again. With `link-mode = "symlink"`,
       environments and tools point into the cache: run `uv sync --reinstall`
       and `uv tool upgrade --reinstall --all` after a clean.
     risk: safe
     os: [linux]
-    owners:
+    owners: &owners
       - process: uv
       - process: uvx
     select:
       path: { env: UV_CACHE_DIR, default: "{cache}/uv", markers: [CACHEDIR.TAG] }
-    clean:
+    clean: &clean
       run_tool: [uv, cache, clean]
+
+  # On Windows the cache is one level below the uv folder. UV_CACHE_DIR
+  # names the cache itself on every system.
+  # https://github.com/astral-sh/uv/blob/26bb5c78b06c26b55bf29f766eeb5ab703ad0f1d/docs/concepts/cache.md?plain=1#L200-L208
+  - id: windows-cache
+    label: uv cache
+    description: *description
+    risk: safe
+    os: [windows]
+    owners: *owners
+    select:
+      path: { env: UV_CACHE_DIR, default: "{cache}/uv/cache", markers: [CACHEDIR.TAG] }
+    clean: *clean

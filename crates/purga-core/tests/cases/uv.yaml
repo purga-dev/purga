@@ -1,10 +1,11 @@
 pins:
   tags: [python, cache, dev]
   targets:
-    cache:
+    cache: &cache
       risk: safe
       owners: [{process: uv}, {process: uvx}]
       commands: [Clean uv cache clean]
+    windows-cache: *cache
 
 cases:
   - name: a folder UV_CACHE_DIR names is not offered without the tag uv writes there
@@ -25,3 +26,38 @@ cases:
       - uv/CACHEDIR.TAG
     offered:
       cache: [run uv cache clean]
+
+  - name: the Windows cache lives below uv
+    systems: [windows]
+    programs: [uv]
+    env: {LOCALAPPDATA: "{home}/Local"}
+    files: [Local/uv/cache/archive/blob]
+    offered:
+      windows-cache: [run uv cache clean]
+    held_while:
+      - {name: uv, command_line: uv sync}
+      - {name: uvx, command_line: uvx sample}
+
+  - name: a sibling of the Windows cache is not enough
+    systems: [windows]
+    programs: [uv]
+    env: {LOCALAPPDATA: "{home}/Local"}
+    files: [Local/uv/other/blob]
+    offered:
+      windows-cache: []
+
+  - name: an unmarked override hides even an existing Windows cache
+    systems: [windows]
+    programs: [uv]
+    env: {LOCALAPPDATA: "{home}/Local", UV_CACHE_DIR: "{home}/custom"}
+    files: [Local/uv/cache/archive/blob, custom/CACHEDIR.TAG.bak]
+    offered:
+      windows-cache: []
+
+  - name: a tagged override works without the default Windows cache
+    systems: [windows]
+    programs: [uv]
+    env: {UV_CACHE_DIR: "{home}/custom"}
+    files: [custom/CACHEDIR.TAG]
+    offered:
+      windows-cache: [run uv cache clean]
