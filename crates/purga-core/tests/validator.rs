@@ -180,6 +180,29 @@ fn denies_a_credential_store_in_another_case_where_disks_ignore_case() {
 }
 
 #[test]
+fn a_denied_folder_matches_both_forms_of_sharp_s_on_case_insensitive_systems() {
+    let moved = Places {
+        denied: vec![home("Straße")],
+        ..places()
+    };
+    let policy = PathPolicy::with_defaults(&home(""), &moved);
+
+    for spelling in ["STRAẞE", "STRASSE"] {
+        let denied = matches!(
+            policy.check(&home(spelling).join("private")),
+            Err(ValidationError::DeniedPath { .. })
+        );
+        assert_eq!(
+            denied,
+            cfg!(any(target_os = "macos", windows)),
+            "{spelling}"
+        );
+    }
+
+    assert!(policy.check(&home("STRASSEN/private")).is_ok());
+}
+
+#[test]
 fn allows_sibling_of_sensitive_dir() {
     // Component-wise prefix matching: `.sshx` must not be caught by the
     //  `.ssh` deny rule.

@@ -351,21 +351,11 @@ impl Scanner<'_> {
     fn is_running(&self, owner: &Owner) -> Option<bool> {
         let processes = self.processes()?;
 
-        // macOS and Windows disks ignore case by default, so
-        //  `EPICGAMESLAUNCHER.EXE` starts the same program as
-        //  `EpicGamesLauncher.exe`. Lowercasing, then uppercasing folds `ẞ`,
-        //  `ß` and `ss`, `ſ` and `s`, `ı` and `i`, and a wider match only holds
-        //  more back. Folding each char alone maps every `Σ`, `σ` and `ς` to `Σ`, where
-        //  `str::to_lowercase` gives `ς` at a word end and `σ` inside one.
-        //  https://doc.rust-lang.org/std/primitive.str.html#method.to_lowercase
+        // macOS and Windows disks ignore case by default.
         //  https://support.apple.com/guide/disk-utility/file-system-formats-dsku19ed921c/mac
         //  https://learn.microsoft.com/en-us/windows/wsl/case-sensitivity
         let folded = |text: &str| match self.host.operating_system() {
-            Os::Macos | Os::Windows => text
-                .chars()
-                .flat_map(char::to_lowercase)
-                .flat_map(char::to_uppercase)
-                .collect(),
+            Os::Macos | Os::Windows => crate::fold_case(text),
             Os::Linux => text.to_owned(),
         };
 
