@@ -312,8 +312,7 @@ struct AllowedCommand {
 
 impl CommandPolicy {
     pub fn built_in() -> Self {
-        let commands = definitions::built_in_definitions()
-            .iter()
+        let commands = definitions::embedded()
             .flat_map(|definition| &definition.targets)
             .flat_map(|target: &Target| {
                 target.commands().into_iter().map(|command| AllowedCommand {

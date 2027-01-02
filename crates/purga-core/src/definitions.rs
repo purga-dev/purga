@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use include_dir::{Dir, include_dir};
 use serde::{Deserialize, Serialize};
@@ -951,49 +952,56 @@ fn is_component(value: &str) -> bool {
 /// Merge the layers: parse, check, report and skip bad files, then let a
 /// higher layer's definition replace a lower one with the same id.
 pub fn load(sources: Vec<Source>, commands: &CommandPolicy) -> Catalog {
-    let mut catalog = Catalog::default();
+    merge(sources.into_iter().map(parsed), commands, Vec::new())
+}
+
+type Parsed = (Origin, Result<Definition, String>);
+
+fn parsed(source: Source) -> Parsed {
+    (
+        source.origin,
+        parse(&source.text).map_err(|error| error.to_string()),
+    )
+}
+
+// Only embedded bytes are immutable. Keep parse failures too, so lint and
+// installed loads report them in the same order as a fresh parse.
+static BUILT_INS: LazyLock<Vec<Parsed>> =
+    LazyLock::new(|| built_in_sources().into_iter().map(parsed).collect());
+
+fn merge(
+    sources: impl Iterator<Item = Parsed>,
+    commands: &CommandPolicy,
+    mut problems: Vec<LoadProblem>,
+) -> Catalog {
     let mut by_layer: BTreeMap<Layer, BTreeMap<String, Loaded>> = BTreeMap::new();
 
-    for source in sources {
-        let definition = match parse(&source.text) {
+    for (origin, result) in sources {
+        let definition = match result {
             Ok(definition) => definition,
-            Err(error) => {
-                catalog.problems.push(LoadProblem::Parse {
-                    origin: source.origin,
-                    message: error.to_string(),
-                });
-
+            Err(message) => {
+                problems.push(LoadProblem::Parse { origin, message });
                 continue;
             }
         };
 
         if let Err(reason) = definition.check(commands) {
-            catalog.problems.push(LoadProblem::Invalid {
-                origin: source.origin,
-                reason,
-            });
-
+            problems.push(LoadProblem::Invalid { origin, reason });
             continue;
         }
 
-        let layer = by_layer.entry(source.origin.layer).or_default();
+        let layer = by_layer.entry(origin.layer).or_default();
         if let Some(first) = layer.get(&definition.id) {
-            catalog.problems.push(LoadProblem::DuplicateId {
+            problems.push(LoadProblem::DuplicateId {
                 id: definition.id,
                 first: first.origin.clone(),
-                origin: source.origin,
+                origin,
             });
 
             continue;
         }
 
-        layer.insert(
-            definition.id.clone(),
-            Loaded {
-                definition,
-                origin: source.origin,
-            },
-        );
+        layer.insert(definition.id.clone(), Loaded { definition, origin });
     }
 
     let mut merged: BTreeMap<String, Loaded> = BTreeMap::new();
@@ -1003,9 +1011,10 @@ pub fn load(sources: Vec<Source>, commands: &CommandPolicy) -> Catalog {
         }
     }
 
-    catalog.definitions = merged.into_values().collect();
-
-    catalog
+    Catalog {
+        definitions: merged.into_values().collect(),
+        problems,
+    }
 }
 
 /// The built-in pack as sources, sorted by file name.
@@ -1029,10 +1038,13 @@ pub fn built_in_sources() -> Vec<Source> {
 /// The parsed built-in definitions; a file that does not parse is left out
 /// here and reported by [`load`].
 pub fn built_in_definitions() -> Vec<Definition> {
-    built_in_sources()
+    embedded().cloned().collect()
+}
+
+pub(crate) fn embedded() -> impl Iterator<Item = &'static Definition> {
+    BUILT_INS
         .iter()
-        .filter_map(|source| parse(&source.text).ok())
-        .collect()
+        .filter_map(|(_, result)| result.as_ref().ok())
 }
 
 /// Read every `*.yaml` file directly inside `directory`, sorted by name, so
@@ -1094,18 +1106,19 @@ pub fn read_layer(layer: Layer, directory: &Path) -> LayerFiles {
 /// The built-in definitions and the user layer in `config`, `purga`'s config
 /// directory; a bad file is a problem in the catalog, never a stop.
 pub fn load_installed(config: &Path) -> Catalog {
-    let mut sources = built_in_sources();
     let user = read_layer(Layer::User, &config.join(USER_DEFINITIONS));
-    sources.extend(user.sources);
-
-    load_with_problems(sources, user.problems)
+    let sources = BUILT_INS
+        .iter()
+        .cloned()
+        .chain(user.sources.into_iter().map(parsed));
+    merge(sources, &CommandPolicy::built_in(), user.problems)
 }
 
 /// The loaded catalog, the files that could not be read listed first.
-pub fn load_with_problems(sources: Vec<Source>, mut problems: Vec<LoadProblem>) -> Catalog {
-    let mut catalog = load(sources, &CommandPolicy::built_in());
-    problems.append(&mut catalog.problems);
-    catalog.problems = problems;
-
-    catalog
+pub fn load_with_problems(sources: Vec<Source>, problems: Vec<LoadProblem>) -> Catalog {
+    merge(
+        sources.into_iter().map(parsed),
+        &CommandPolicy::built_in(),
+        problems,
+    )
 }
