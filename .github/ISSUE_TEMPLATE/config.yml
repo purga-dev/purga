@@ -1,4 +1,8 @@
 contact_links:
+  - name: Documentation
+    url: https://purga-dev.github.io/purga/
+    about: How each command works, how to write a definition and what the safety rules refuse.
+
   - name: Security vulnerability
     url: https://github.com/purga-dev/purga/security/advisories/new
     about: Report it privately. SECURITY.md says what to include.

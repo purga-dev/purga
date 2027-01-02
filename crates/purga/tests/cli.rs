@@ -751,7 +751,7 @@ fn the_binary_needs_no_home_for_help_or_a_named_file() -> TestResult {
     );
 
     for (arguments, expected) in [
-        (vec!["--help"], "clean"),
+        (vec!["--help"], "Docs: https://purga-dev.github.io/purga/"),
         (vec!["lint", definition], "1 definition"),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_purga"))

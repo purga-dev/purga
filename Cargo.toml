@@ -13,6 +13,7 @@ edition = "2024"
 rust-version = "1.89"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/purga-dev/purga"
+homepage = "https://purga-dev.github.io/purga/"
 
 [workspace.dependencies]
 purga-core = { path = "crates/purga-core", version = "=0.0.1-beta.2" }
