@@ -3,11 +3,11 @@ pins:
   targets:
     cache:
       risk: safe
-      owners: [{command: pnpm}]
+      owners: [{command: pnpm}, {command: pnpx}, {command: pnx}, {command: /pn}, {process: pn}]
 
     store:
       risk: safe
-      owners: [{command: pnpm}]
+      owners: [{command: pnpm}, {command: pnpx}, {command: pnx}, {command: /pn}, {process: pn}]
       commands: [Clean pnpm store prune]
 
     old-stores:
@@ -265,10 +265,11 @@ cases:
     offered:
       versions: []
 
-  - name: with no pnpm alias running, the old stores and pinned versions are offered, and any alias holds them
+  - name: pnpm and its aliases hold back all four targets
     systems: [linux]
     days_later: 30
     files:
+      - .cache/pnpm/metadata/registry.npmjs.org/a.json
       - .local/share/pnpm/store/v10/index.db
       - .local/share/pnpm/store/v11/index.db
       - .local/share/pnpm/package-manager-store/v11/index.db
@@ -276,9 +277,12 @@ cases:
       - argv: [pnpm, store, path]
         stdout: "{home}/.local/share/pnpm/store/v11\n"
     offered:
+      cache: ["{home}/.cache/pnpm"]
+      store: [run pnpm store prune]
       old-stores: ["{home}/.local/share/pnpm/store/v10"]
       versions: ["{home}/.local/share/pnpm/package-manager-store"]
     held_while:
+      - {name: pnpm, command_line: pnpm install}
       - {name: pn, command_line: "pn"}
       - {name: pn, command_line: "pn exec sleep 2"}
       - {name: node, command_line: "node /usr/local/bin/pn exec sleep 2"}
@@ -287,13 +291,3 @@ cases:
       - {name: node, command_line: "node /usr/local/bin/pnpx cowsay"}
       - {name: pnx, command_line: "/usr/local/bin/pnx"}
       - {name: pnx, command_line: "pnx cowsay"}
-
-  - name: the metadata cache and the store prune, held while pnpm runs
-    systems: [linux]
-    programs: [pnpm]
-    files: [.cache/pnpm/metadata/registry.npmjs.org/a.json]
-    offered:
-      cache: ["{home}/.cache/pnpm"]
-      store: [run pnpm store prune]
-    held_while:
-      - {name: pnpm, command_line: pnpm install}

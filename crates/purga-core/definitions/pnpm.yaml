@@ -17,6 +17,10 @@ targets:
     os: [linux]
     owners:
       - command: pnpm
+      - command: pnpx
+      - command: pnx
+      - command: /pn
+      - process: pn
     select:
       path: "{cache}/pnpm"
     clean: delete
@@ -30,6 +34,10 @@ targets:
     os: [linux]
     owners:
       - command: pnpm
+      - command: pnpx
+      - command: pnx
+      - command: /pn
+      - process: pn
     select: none
     clean:
       run_tool: [pnpm, store, prune]
